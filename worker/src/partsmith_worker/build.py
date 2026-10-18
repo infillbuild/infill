@@ -20,6 +20,7 @@ from typing import Any
 
 import partsmith
 from partsmith_worker.checks import check_part, warnings_for
+from partsmith_worker.entities import describe, match
 from partsmith_worker.tessellate import tessellate_part
 
 ENTRY = "model.py"
@@ -49,8 +50,11 @@ def build_key(files: dict[str, str], overrides: dict[str, Any], profile: dict[st
     return hashlib.sha256(blob).hexdigest()
 
 
-def run_build(files: dict[str, str], overrides: dict[str, Any], profile: dict[str, Any] | None) -> dict[str, Any]:
-    """Execute the model and return the payload described by WorkerBuildResultSchema."""
+def run_build(files: dict[str, str], overrides: dict[str, Any], profile: dict[str, Any] | None, preview: bool = False) -> dict[str, Any]:
+    """Execute the model and return the payload described by WorkerBuildResultSchema.
+
+    Preview builds (slider drags) skip the overhang and thin-wall checks, which cost more than the build itself.
+    """
     global _last
     started = time.perf_counter()
     try:
@@ -75,7 +79,7 @@ def run_build(files: dict[str, str], overrides: dict[str, Any], profile: dict[st
     for p, summary in zip(build.parts, summaries):
         mesh, faces = tessellate_part(p.name, p.color, p.shape)
         meshes.append(mesh)
-        if summary["solids"] == 0:
+        if preview or summary["solids"] == 0:
             continue
         checks = check_part(p.shape, faces, prof)
         summary["overhangArea"] = round(sum(f.area for f in checks.overhang_faces), 1)
@@ -94,10 +98,12 @@ def run_build(files: dict[str, str], overrides: dict[str, Any], profile: dict[st
 
 
 def cached_or_build(files: dict[str, str], overrides: dict[str, Any], profile: dict[str, Any] | None) -> Build:
+    global _last
     key = build_key(files, overrides, profile)
     if _last is not None and _last.key == key:
         return _last
-    return execute(files, overrides, profile)
+    _last = execute(files, overrides, profile)
+    return _last
 
 
 class ModelError(Exception):
@@ -332,6 +338,18 @@ def _round(x: float) -> float:
 
 def _ms(started: float) -> float:
     return round((time.perf_counter() - started) * 1000, 1)
+
+
+def run_describe(files: dict[str, str], overrides: dict[str, Any], profile: dict[str, Any] | None, entities: list[dict[str, Any]]) -> dict[str, Any]:
+    """Stable descriptions of picked entities (for links and the selection panel)."""
+    build = cached_or_build(files, overrides, profile)
+    return {"entities": describe({p.name: p.shape for p in build.parts}, entities)}
+
+
+def run_match(files: dict[str, str], overrides: dict[str, Any], profile: dict[str, Any] | None, descriptors: list[dict[str, Any]]) -> dict[str, Any]:
+    """Find described entities again in this build."""
+    build = cached_or_build(files, overrides, profile)
+    return {"matches": match({p.name: p.shape for p in build.parts}, descriptors)}
 
 
 # ---------------------------------------------------------------------------

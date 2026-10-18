@@ -1,9 +1,12 @@
 // Multi-view composite renders (for the agent, and later thumbnails).
 import * as THREE from "three";
-import type { PartScene, ViewName } from "./index.ts";
+import type { CameraSpec } from "@partsmith/schemas";
+import type { PartScene, RenderView } from "./index.ts";
 
 export type RenderViewsOptions = {
-  views?: ViewName[];
+  views?: RenderView[];
+  /** Camera for the "user" view. */
+  camera?: CameraSpec;
   tileWidth?: number;
   tileHeight?: number;
   /** CSS color behind the model. */
@@ -12,7 +15,8 @@ export type RenderViewsOptions = {
   ink?: string;
 };
 
-const VIEW_TITLES: Record<ViewName, string> = {
+const VIEW_TITLES: Record<RenderView, string> = {
+  user: "USER'S VIEW · when the link was made",
   iso: "ISO",
   front: "FRONT · looking +Y",
   top: "TOP · looking −Z",
@@ -28,7 +32,7 @@ const AXIS_COLORS = { X: "#e5484d", Y: "#30a46c", Z: "#3e63dd" };
  * The renderer should be created with preserveDrawingBuffer: true.
  */
 export function renderViews(renderer: THREE.WebGLRenderer, scene: PartScene, options: RenderViewsOptions = {}): HTMLCanvasElement {
-  const views = options.views?.length ? options.views : (["iso", "front", "top", "right"] as ViewName[]);
+  const views = options.views?.length ? options.views : (["iso", "front", "top", "right"] as RenderView[]);
   const tw = options.tileWidth ?? 512;
   const th = options.tileHeight ?? 384;
   const cols = views.length === 1 ? 1 : 2;
@@ -51,9 +55,9 @@ export function renderViews(renderer: THREE.WebGLRenderer, scene: PartScene, opt
     const row = Math.floor(i / cols);
     const x = col * tw;
     const y = (rows - 1 - row) * th; // WebGL origin is bottom-left
-    const cam = scene.cameraFor(view, tw / th);
+    const cam = scene.cameraFor(view, tw / th, options.camera);
     cameras.push(cam);
-    scene.setShadows(view === "iso");
+    scene.setShadows(view === "iso" || view === "user");
     scene.setLabelScale(cam instanceof THREE.OrthographicCamera ? (cam.right - cam.left) / tw : null);
     renderer.setViewport(x, y, tw, th);
     renderer.setScissor(x, y, tw, th);
@@ -98,7 +102,7 @@ export function renderViews(renderer: THREE.WebGLRenderer, scene: PartScene, opt
   return canvas;
 }
 
-function dimensionText(view: ViewName, s: THREE.Vector3): string {
+function dimensionText(view: RenderView, s: THREE.Vector3): string {
   const f = (n: number) => (Number.isInteger(Math.round(n * 10) / 10) ? Math.round(n).toString() : n.toFixed(1));
   if (view === "front") return `X ${f(s.x)} × Z ${f(s.z)} mm`;
   if (view === "top" || view === "bottom") return `X ${f(s.x)} × Y ${f(s.y)} mm`;

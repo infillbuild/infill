@@ -1,13 +1,42 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { profileKey, type Param, type PartSummary, type PrinterProfile, type ProjectSummary, type VersionSummary } from "@partsmith/schemas";
+import {
+  profileKey,
+  type CameraSpec,
+  type EntityDescriptor,
+  type Param,
+  type PartSummary,
+  type PrinterProfile,
+  type ProjectSummary,
+  type VersionSummary,
+} from "@partsmith/schemas";
 
 export type VersionRecord = VersionSummary & {
   files: Record<string, string>;
   overrides: Record<string, unknown>;
   /** The printer profile the version was built with (null for versions from before profiles existed). */
   profile: PrinterProfile | null;
+};
+
+/** A link as stored; the URL is derived from the server's public URL when served. */
+export type StoredLink = {
+  id: string;
+  projectId: string;
+  seq: number;
+  createdAt: string;
+  label: string;
+  entities: EntityDescriptor[];
+  camera: CameraSpec | null;
+};
+
+/** Something the human did to a project (or globally, projectId null), reported to agents in since_last. */
+export type ChangeRecord = {
+  id: number;
+  projectId: string | null;
+  at: string;
+  kind: "param" | "code" | "revert" | "takeover" | "profile";
+  text: string;
 };
 
 type ProjectRow = { id: string; name: string; created_at: string; updated_at: string; latest: number | null };
@@ -63,6 +92,22 @@ export class Store {
       CREATE TABLE IF NOT EXISTS state (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS links (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        seq INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        label TEXT NOT NULL,
+        entities TEXT NOT NULL,
+        camera TEXT
+      );
+      CREATE TABLE IF NOT EXISTS changes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id TEXT,
+        at TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        text TEXT NOT NULL
       );
     `);
   }
@@ -178,6 +223,51 @@ export class Store {
       | { data: string }
       | undefined;
     return row?.data ?? null;
+  }
+
+  // -- links (immutable) ------------------------------------------------------
+
+  addLink(link: StoredLink): void {
+    this.db
+      .prepare(`INSERT INTO links (id, project_id, seq, created_at, label, entities, camera) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      .run(link.id, link.projectId, link.seq, link.createdAt, link.label, JSON.stringify(link.entities), link.camera ? JSON.stringify(link.camera) : null);
+  }
+
+  getLink(id: string): StoredLink | null {
+    const row = this.db.prepare(`SELECT * FROM links WHERE id = ?`).get(id) as
+      | { id: string; project_id: string; seq: number; created_at: string; label: string; entities: string; camera: string | null }
+      | undefined;
+    if (!row) return null;
+    return {
+      id: row.id,
+      projectId: row.project_id,
+      seq: row.seq,
+      createdAt: row.created_at,
+      label: row.label,
+      entities: JSON.parse(row.entities) as EntityDescriptor[],
+      camera: row.camera ? (JSON.parse(row.camera) as CameraSpec) : null,
+    };
+  }
+
+  // -- human changes (since_last) ---------------------------------------------
+
+  addChange(projectId: string | null, kind: ChangeRecord["kind"], text: string): ChangeRecord {
+    const at = new Date().toISOString();
+    const res = this.db.prepare(`INSERT INTO changes (project_id, at, kind, text) VALUES (?, ?, ?, ?)`).run(projectId, at, kind, text);
+    return { id: Number(res.lastInsertRowid), projectId, at, kind, text };
+  }
+
+  /** Changes after `cursor` for one project, plus global ones (projectId null). */
+  changesSince(cursor: number, projectId: string | null): ChangeRecord[] {
+    const rows = this.db
+      .prepare(`SELECT id, project_id, at, kind, text FROM changes WHERE id > ? AND (project_id IS NULL OR project_id = ?) ORDER BY id`)
+      .all(cursor, projectId) as unknown as { id: number; project_id: string | null; at: string; kind: ChangeRecord["kind"]; text: string }[];
+    return rows.map((r) => ({ id: r.id, projectId: r.project_id, at: r.at, kind: r.kind, text: r.text }));
+  }
+
+  latestChangeId(): number {
+    const row = this.db.prepare(`SELECT MAX(id) AS id FROM changes`).get() as { id: number | null };
+    return row.id ?? 0;
   }
 
   // -- app state ------------------------------------------------------------

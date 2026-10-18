@@ -8,18 +8,46 @@ import {
   makeProfile,
   profileKey,
   type BuildError,
+  type CameraSpec,
+  type EditLock,
+  type EntityDescriptor,
+  type EntityMatch,
+  type EntityRef,
+  type LinkRecord,
   type PrinterProfile,
   type ProjectDetail,
   type ProjectSummary,
   type WorkerBuildResult,
 } from "@partsmith/schemas";
 import { config } from "./config.ts";
+import { changedRanges, compactDiff, diffLines } from "./diff.ts";
 import { events } from "./events.ts";
 import { GeometryWorker, WorkerError } from "./geometry.ts";
-import { Store, type VersionRecord } from "./store.ts";
+import { Store, type ChangeRecord, type StoredLink, type VersionRecord } from "./store.ts";
 import { STARTER_MODEL } from "./templates.ts";
 
 export class UserFacingError extends Error {}
+
+/** The file changed since the browser loaded it. Carries the current text so the UI can offer a reload. */
+export class ConflictError extends UserFacingError {
+  constructor(
+    message: string,
+    readonly path: string,
+    readonly current: string,
+  ) {
+    super(message);
+  }
+}
+
+/** The agent is mid-change; the user has to take over first. */
+export class LockedError extends UserFacingError {}
+
+export type ResolvedLink = {
+  link: LinkRecord;
+  latest: VersionRecord;
+  /** Per linked entity, where it is in the latest version (null when the link is on the latest version). */
+  matches: EntityMatch[] | null;
+};
 
 export type BuildOutcome = {
   result: WorkerBuildResult;
@@ -31,6 +59,7 @@ export type BuildOutcome = {
 type Author = "agent" | "user";
 
 const MAX_UNDO = 50;
+const LINK_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789";
 
 /**
  * The workspace service: the one place that reads and writes projects.
@@ -75,7 +104,7 @@ export class Workspace {
     const project = this.store.getProject(projectId);
     if (!project) throw new UserFacingError(`No project "${projectId}".`);
     const versions = this.store.listVersions(projectId).map(({ files: _f, overrides: _o, profile: _p, ...v }) => v);
-    return { ...project, files: this.store.getFiles(projectId), versions };
+    return { ...project, files: this.store.getFiles(projectId), versions, editLock: this.editLock(projectId) };
   }
 
   focus(projectId: string): void {
@@ -96,9 +125,18 @@ export class Workspace {
   setProfile(printerId: string, materialId: string): PrinterProfile {
     if (!PRINTERS.some((p) => p.id === printerId)) throw new UserFacingError(`Unknown printer "${printerId}".`);
     if (!MATERIALS.some((m) => m.id === materialId)) throw new UserFacingError(`Unknown material "${materialId}".`);
+    const before = this.profile();
     this.store.setState("printer", printerId);
     this.store.setState("material", materialId);
     const profile = this.profile();
+    if (profileKey(before) !== profileKey(profile)) {
+      const c = profile.material.clearances;
+      this.store.addChange(
+        null,
+        "profile",
+        `changed the printer profile to ${profile.printer.name} · ${profile.material.name} (clearance per side: press ${c.press}, snug ${c.snug}, sliding ${c.sliding}, loose ${c.loose} mm; build volume ${profile.printer.buildVolume.join(" × ")} mm). The next build uses it.`,
+      );
+    }
     events.emit({ type: "profile.changed", profile });
     return profile;
   }
@@ -121,6 +159,7 @@ export class Workspace {
     const files = this.store.getFiles(projectId);
     if (p in files) this.pushUndo(projectId, p, files[p]!);
     this.store.putFile(projectId, p, content);
+    this.noteEdit(projectId, by);
     events.emit({ type: "files.changed", projectId, path: p, by });
   }
 
@@ -163,6 +202,7 @@ export class Workspace {
     const previous = stack?.pop();
     if (previous === undefined) throw new UserFacingError(`No edits to undo for ${p}.`);
     this.store.putFile(projectId, p, previous);
+    this.noteEdit(projectId, by);
     events.emit({ type: "files.changed", projectId, path: p, by });
     return previous;
   }
@@ -175,49 +215,250 @@ export class Workspace {
     this.undo.set(key, stack);
   }
 
+  // -- edit lock ----------------------------------------------------------------
+  // The agent is "mid-change" while it has edits that are not built into a version yet. The browser
+  // editor and sliders are read-only then, until the agent builds or the user takes over.
+
+  editLock(projectId: string): EditLock | null {
+    const last = this.lastEdit(projectId);
+    if (!last || last.by !== "agent" || !this.hasUnbuiltEdits(projectId)) return null;
+    return { by: "agent", since: last.at };
+  }
+
+  /** The user takes over editing from the agent. Its unbuilt edits stay in the files. */
+  takeOver(projectId: string): void {
+    if (!this.editLock(projectId)) return;
+    const changed = this.unbuiltPaths(projectId);
+    this.store.setState(`edit:${projectId}`, JSON.stringify({ by: "user", at: new Date().toISOString() }));
+    this.store.addChange(
+      projectId,
+      "takeover",
+      `took over editing while you had unbuilt edits${changed.length ? ` (${changed.join(", ")})` : ""}. Your edits are still in the files, but the user may change or build them; view the files before editing again.`,
+    );
+    events.emit({ type: "project.changed", projectId });
+  }
+
+  private noteEdit(projectId: string, by: Author): void {
+    const before = this.editLock(projectId);
+    this.store.setState(`edit:${projectId}`, JSON.stringify({ by, at: new Date().toISOString() }));
+    if (Boolean(before) !== Boolean(this.editLock(projectId))) events.emit({ type: "project.changed", projectId });
+  }
+
+  private lastEdit(projectId: string): { by: Author; at: string } | null {
+    const raw = this.store.getState(`edit:${projectId}`);
+    return raw ? (JSON.parse(raw) as { by: Author; at: string }) : null;
+  }
+
+  private hasUnbuiltEdits(projectId: string): boolean {
+    return this.unbuiltPaths(projectId).length > 0;
+  }
+
+  private unbuiltPaths(projectId: string): string[] {
+    const latest = this.store.getVersion(projectId, this.store.latestSeq(projectId));
+    const files = this.store.getFiles(projectId);
+    const base = latest?.files ?? {};
+    return [...new Set([...Object.keys(files), ...Object.keys(base)])].filter((p) => files[p] !== base[p]).sort();
+  }
+
+  private assertUnlocked(projectId: string): void {
+    if (this.editLock(projectId)) throw new LockedError("The agent is in the middle of a change (it has unbuilt edits). Take over to edit anyway.");
+  }
+
+  // -- human changes: sliders, code edits, reverts ------------------------------
+
+  /** A temporary build with parameter overrides, for live slider previews. Nothing is saved. */
+  async preview(projectId: string, overrides: Record<string, unknown>): Promise<WorkerBuildResult> {
+    const files = this.store.getFiles(projectId);
+    try {
+      return await this.geometry.build(files, overrides, this.profile(), true);
+    } catch (err) {
+      const e = workerFailure(err);
+      throw new UserFacingError(`${e.type}: ${e.message}`);
+    }
+  }
+
+  /** Slider release: rewrite the param() default in the code and build a version authored by the user. */
+  setParam(projectId: string, name: string, value: unknown): Promise<BuildOutcome & { old: unknown }> {
+    return this.withLock(projectId, async () => {
+      this.assertUnlocked(projectId);
+      const files = this.store.getFiles(projectId);
+      let edit;
+      try {
+        edit = await this.geometry.setParamDefault(files, name, value);
+      } catch (err) {
+        throw new UserFacingError(err instanceof Error ? err.message : String(err));
+      }
+      if (edit.content === files[edit.path]) {
+        return { ...(await this.buildNow(projectId, `Set ${name} to ${edit.newText}`, "user")), old: edit.old };
+      }
+      this.writeFile(projectId, edit.path, edit.content, "user");
+      const change = `${name} ${edit.oldText} → ${edit.newText}${this.paramUnit(projectId, name)}`;
+      const outcome = await this.buildNow(projectId, `Set ${change}`, "user");
+      this.recordHumanBuild(projectId, "param", `set param ${change} (${edit.path} line ${edit.line})`, outcome);
+      return { ...outcome, old: edit.old };
+    });
+  }
+
+  /**
+   * Code saved in the browser. Each file carries the text the editor started from (base); if the file
+   * changed since, the save is refused unless forced, so nobody's edits are silently lost.
+   */
+  saveFiles(projectId: string, edits: { path: string; content: string; base: string | null }[], force = false): Promise<BuildOutcome> {
+    return this.withLock(projectId, async () => {
+      this.assertUnlocked(projectId);
+      const current = this.store.getFiles(projectId);
+      const normalized = edits.map((e) => ({ ...e, path: normalizePath(e.path) }));
+      // Check every file before writing any, so a conflict never leaves a half-applied save.
+      for (const e of normalized) {
+        const now = current[e.path] ?? null;
+        if (!force && e.base !== null && now !== e.base) throw new ConflictError(`${e.path} changed while you were editing it.`, e.path, now ?? "");
+      }
+      const changes: string[] = [];
+      const diffs: string[] = [];
+      for (const e of normalized) {
+        const p = e.path;
+        const now = current[p] ?? null;
+        if (now === e.content) continue;
+        const hunks = diffLines(now ?? "", e.content);
+        changes.push(now === null ? `created ${p}` : `edited ${p} ${changedRanges(hunks)}`);
+        const d = now === null ? null : compactDiff(hunks);
+        if (d) diffs.push(edits.length > 1 ? `${p}\n${d}` : d);
+        this.writeFile(projectId, p, e.content, "user");
+      }
+      if (changes.length === 0) {
+        const latest = this.store.getVersion(projectId, this.store.latestSeq(projectId));
+        if (latest && !this.hasUnbuiltEdits(projectId)) {
+          return { result: emptyResult(latest), version: latest, unchanged: true };
+        }
+      }
+      const summary = changes.length ? capitalize(changes.join(", ")) : "Rebuilt";
+      const outcome = await this.buildNow(projectId, summary, "user");
+      if (changes.length) this.recordHumanBuild(projectId, "code", changes.join(", "), outcome, diffs.join("\n"));
+      return outcome;
+    });
+  }
+
+  private recordHumanBuild(projectId: string, kind: ChangeRecord["kind"], what: string, outcome: BuildOutcome, detail = ""): void {
+    let result: string;
+    if (outcome.version && !outcome.unchanged) result = ` → v${outcome.version.seq}`;
+    else if (outcome.version) result = ` (no geometry change, still v${outcome.version.seq})`;
+    else {
+      const e = outcome.result.error;
+      result = `; the build FAILED${e ? ` (${e.type}: ${e.message}${e.line ? `, ${e.file ?? "model.py"} line ${e.line}` : ""})` : ""}, so no version was saved and the files contain the broken edit`;
+    }
+    this.store.addChange(projectId, kind, `${what}${result}${detail ? `:\n${detail}` : ""}`);
+  }
+
+  private paramUnit(projectId: string, name: string): string {
+    const latest = this.store.getVersion(projectId, this.store.latestSeq(projectId));
+    const unit = latest?.params.find((p) => p.name === name)?.unit;
+    return unit ? ` ${unit}` : "";
+  }
+
+  /** Human changes since an agent's cursor, for since_last. */
+  changesSince(cursor: number, projectId: string | null): ChangeRecord[] {
+    return this.store.changesSince(cursor, projectId);
+  }
+
+  latestChangeId(): number {
+    return this.store.latestChangeId();
+  }
+
+  // -- links ----------------------------------------------------------------------
+
+  async describe(projectId: string, seq: number, entities: EntityRef[]): Promise<EntityDescriptor[]> {
+    const v = this.version(projectId, seq);
+    try {
+      return await this.geometry.describe(v.files, v.overrides, v.profile ?? this.profile(), entities);
+    } catch (err) {
+      const e = workerFailure(err);
+      throw new UserFacingError(`Could not describe the selection: ${e.message}`);
+    }
+  }
+
+  /** Store an immutable link to picked entities of a version. */
+  async createLink(projectId: string, seq: number, entities: EntityRef[], camera: CameraSpec | null): Promise<LinkRecord> {
+    if (entities.length === 0) throw new UserFacingError("Select at least one face, edge or vertex.");
+    if (entities.length > 50) throw new UserFacingError("A link can hold at most 50 entities.");
+    const descriptors = await this.describe(projectId, seq, entities);
+    let id = linkId();
+    while (this.store.getLink(id)) id = linkId();
+    const stored: StoredLink = { id, projectId, seq, createdAt: new Date().toISOString(), label: linkLabel(descriptors), entities: descriptors, camera };
+    this.store.addLink(stored);
+    return this.toLinkRecord(stored);
+  }
+
+  link(id: string): LinkRecord {
+    const stored = this.store.getLink(id);
+    if (!stored) throw new UserFacingError(`No link "${id}". Links look like ${config.publicUrl}/l/k3f9x2.`);
+    return this.toLinkRecord(stored);
+  }
+
+  /** A link plus where its entities are in the latest version, re-matched geometrically if the model changed. */
+  async resolveLink(id: string): Promise<ResolvedLink> {
+    const link = this.link(id);
+    const latest = this.version(link.projectId);
+    if (latest.seq === link.seq) return { link, latest, matches: null };
+    try {
+      const matches = await this.geometry.match(latest.files, latest.overrides, latest.profile ?? this.profile(), link.entities);
+      return { link, latest, matches };
+    } catch (err) {
+      const e = workerFailure(err);
+      throw new UserFacingError(`Could not find the linked entities in v${latest.seq}: ${e.message}`);
+    }
+  }
+
+  private toLinkRecord(s: StoredLink): LinkRecord {
+    const project = this.store.getProject(s.projectId);
+    return { ...s, url: `${config.publicUrl}/l/${s.id}`, projectName: project?.name ?? s.projectId };
+  }
+
   // -- builds and versions --------------------------------------------------
 
   build(projectId: string, summary: string, author: Author): Promise<BuildOutcome> {
-    return this.withLock(projectId, async () => {
-      const files = this.store.getFiles(projectId);
-      const profile = this.profile();
-      events.emit({ type: "build.started", projectId });
-      let result: WorkerBuildResult;
-      try {
-        result = await this.geometry.build(files, {}, profile);
-      } catch (err) {
-        const error = workerFailure(err);
-        events.emit({ type: "build.finished", projectId, ok: false, version: null, error });
-        throw new UserFacingError(`${error.type}: ${error.message}`);
-      }
+    return this.withLock(projectId, () => this.buildNow(projectId, summary, author));
+  }
 
-      if (!result.ok || !result.mesh) {
-        events.emit({ type: "build.finished", projectId, ok: false, version: null, error: result.error });
-        return { result, version: null, unchanged: false };
-      }
+  /** Build the working files. Callers hold the project lock. */
+  private async buildNow(projectId: string, summary: string, author: Author): Promise<BuildOutcome> {
+    const files = this.store.getFiles(projectId);
+    const profile = this.profile();
+    events.emit({ type: "build.started", projectId });
+    let result: WorkerBuildResult;
+    try {
+      result = await this.geometry.build(files, {}, profile);
+    } catch (err) {
+      const error = workerFailure(err);
+      events.emit({ type: "build.finished", projectId, ok: false, version: null, error });
+      throw new UserFacingError(`${error.type}: ${error.message}`);
+    }
 
-      const latest = this.store.getVersion(projectId, this.store.latestSeq(projectId));
-      if (latest && sameFiles(latest.files, files) && latest.profileKey === profileKey(profile)) {
-        events.emit({ type: "build.finished", projectId, ok: true, version: latest.seq, error: null });
-        return { result, version: latest, unchanged: true };
-      }
+    if (!result.ok || !result.mesh) {
+      events.emit({ type: "build.finished", projectId, ok: false, version: null, error: result.error });
+      return { result, version: null, unchanged: false };
+    }
 
-      const version = this.store.addVersion({
-        projectId,
-        author,
-        summary: summary.trim() || "Update",
-        files,
-        overrides: {},
-        parts: result.parts,
-        params: result.params,
-        warnings: result.warnings,
-        profile,
-        mesh: result.mesh,
-      });
-      events.emit({ type: "build.finished", projectId, ok: true, version: version.seq, error: null });
-      events.emit({ type: "projects.changed" });
-      return { result, version, unchanged: false };
+    const latest = this.store.getVersion(projectId, this.store.latestSeq(projectId));
+    if (latest && sameFiles(latest.files, files) && latest.profileKey === profileKey(profile)) {
+      events.emit({ type: "build.finished", projectId, ok: true, version: latest.seq, error: null });
+      return { result, version: latest, unchanged: true };
+    }
+
+    const version = this.store.addVersion({
+      projectId,
+      author,
+      summary: summary.trim() || "Update",
+      files,
+      overrides: {},
+      parts: result.parts,
+      params: result.params,
+      warnings: result.warnings,
+      profile,
+      mesh: result.mesh,
     });
+    events.emit({ type: "build.finished", projectId, ok: true, version: version.seq, error: null });
+    events.emit({ type: "projects.changed" });
+    return { result, version, unchanged: false };
   }
 
   versions(projectId: string): VersionRecord[] {
@@ -231,15 +472,21 @@ export class Workspace {
     return v;
   }
 
-  async revert(projectId: string, seq: number, author: Author): Promise<BuildOutcome> {
-    const v = this.version(projectId, seq);
-    const current = this.store.getFiles(projectId);
-    for (const [p, c] of Object.entries(current)) this.pushUndo(projectId, p, c);
-    this.store.replaceFiles(projectId, v.files);
-    for (const p of new Set([...Object.keys(current), ...Object.keys(v.files)])) {
-      events.emit({ type: "files.changed", projectId, path: p, by: author });
-    }
-    return this.build(projectId, `Reverted to v${seq}`, author);
+  revert(projectId: string, seq: number, author: Author): Promise<BuildOutcome> {
+    return this.withLock(projectId, async () => {
+      if (author === "user") this.assertUnlocked(projectId);
+      const v = this.version(projectId, seq);
+      const current = this.store.getFiles(projectId);
+      for (const [p, c] of Object.entries(current)) this.pushUndo(projectId, p, c);
+      this.store.replaceFiles(projectId, v.files);
+      this.noteEdit(projectId, author);
+      for (const p of new Set([...Object.keys(current), ...Object.keys(v.files)])) {
+        events.emit({ type: "files.changed", projectId, path: p, by: author });
+      }
+      const outcome = await this.buildNow(projectId, `Reverted to v${seq}`, author);
+      if (author === "user") this.recordHumanBuild(projectId, "revert", `reverted the files to v${seq}`, outcome);
+      return outcome;
+    });
   }
 
   async export(projectId: string, format: "3mf" | "stl" | "step", seq?: number, parts?: string[]) {
@@ -350,6 +597,30 @@ function slugify(s: string): string {
       .replace(/^-+|-+$/g, "")
       .slice(0, 40) || "project"
   );
+}
+
+function capitalize(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+function linkId(): string {
+  const bytes = randomBytes(6);
+  return Array.from(bytes, (b) => LINK_ALPHABET[b % LINK_ALPHABET.length]).join("");
+}
+
+/** "Body · top face (planar, +Z, 60 × 40 mm)", or a count for several entities. */
+function linkLabel(entities: EntityDescriptor[]): string {
+  const parts = [...new Set(entities.map((e) => e.part))];
+  if (entities.length === 1) return `${entities[0]!.part} · ${entities[0]!.label}`;
+  const counts = (["face", "edge", "vertex"] as const)
+    .map((k) => [k, entities.filter((e) => e.kind === k).length] as const)
+    .filter(([, n]) => n > 0)
+    .map(([k, n]) => `${n} ${k === "vertex" ? (n === 1 ? "vertex" : "vertices") : n === 1 ? k : `${k}s`}`);
+  return `${parts.join(", ")} · ${counts.join(", ")}`;
+}
+
+function emptyResult(v: VersionRecord): WorkerBuildResult {
+  return { ok: true, parts: v.parts, params: v.params, warnings: v.warnings, stdout: "", error: null, mesh: null, durationMs: 0 };
 }
 
 function workerFailure(err: unknown): BuildError {

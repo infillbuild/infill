@@ -343,7 +343,7 @@ Selecting something adds it to the message input as a chip automatically, becaus
 | M0 | Spike: can agents write good build123d? (2–3 evenings) | Claude Code + plain build123d + a small render script, on the three test parts | Go/no-go, plus a list of what the tools and docs must cover | Done: go ([findings](../spike/m0/FINDINGS.md)) |
 | M1 | Walking skeleton | TS server, store, edit tools, `build` via one Python worker, live viewport, 3MF export | First part printed through the app | Done (printing not yet tried) |
 | M2 | Agent feedback quality | Renders, `query`, error explanations, printability, `docs`, `partsmith` helpers, printer profile | The agent fixes its own mistakes | Done, see notes below |
-| M3 | Human side | Picking + copy links, parameters, code editor + lock, timeline, activity feed, measure and section | You can steer by pointing and tweaking |
+| M3 | Human side | Picking + copy links, parameters, code editor + lock, timeline, activity feed, measure and section | You can steer by pointing and tweaking | Done, see notes below |
 | M4 | Complete the MVP | Imports, requirements, slicer handoff, visual polish | MVP done |
 
 ### M2 implementation notes
@@ -366,10 +366,32 @@ How M2 was built, and where it differs from the plan above:
 - **`query`** runs REPL-style: it returns printed output plus the value of a trailing expression. Shapes and lists of shapes are summarized with their bounding boxes.
 - **`docs`** has five topics. `npm run check-docs` executes every code example through the worker.
 
+### M3 implementation notes
+How M3 was built, and where it differs from the plan above:
+
+- **Picking** (scene package, `PartScene.pick`).
+  - Vertices within 8 px of the pointer win over edges within 6 px, which win over the face under the pointer. Vertex positions are a new mesh field (`vertexPositions`); meshes stored before M3 lack it, so their vertices can't be picked.
+  - Edges and vertices are matched in screen space, then checked for occlusion with a raycast, so hidden ones are never picked. Raycasting is brute force (no BVH); fine for the test parts, worth revisiting for very large meshes.
+  - With a section active, cut-away geometry can't be picked, and clicking the cap gives a point on the section plane (no entity).
+  - Click selects, shift- or ⌘-click adds, right-click opens a menu (copy link, clear, measure), Esc clears. Selected edges are drawn as thin tubes and vertices as dots, sized in screen pixels; highlights for the agent use the same yellow.
+- **Links.**
+  - The worker describes each picked entity (`entities.py`): type, label ("hole Ø4 mm (axis Z, 10 mm deep)", "top face (planar, +Z, 59 × 38.87 mm)"), center, a point on the entity, bounding box, area/length, normal or axis, radius, concave or convex, adjacent faces, and a selector that runs in `query`. The selector is the simplest form that is verified to select exactly that entity (`.sort_by(Axis.Z)[-1]`, `.filter_by(GeomType.CYLINDER).sort_by(Axis.X)[0]`), else nearest-center.
+  - The server stores the descriptors plus the camera of the view the link was made in. The clipboard gets `Body · top face (planar, +Z, 60 × 40 mm) http://localhost:7777/l/k3f9x2`. When the browser refuses the clipboard (embedded browsers do), the link is shown in a field to copy by hand.
+  - Matching after a rebuild scores candidates of the same type by position (in absolute terms or relative to the part's bounding box, whichever is closer, so a parametric resize still matches), size, radius and orientation. Results are `same`, `changed` (with what changed, e.g. "moved +2 mm in Z") or `missing`, and flag near-ties as ambiguous.
+  - `resolve_link` also opens the link's project in the session. Its render shows the latest version from the link's camera ("user's view") plus front, top (or bottom, for downward faces) and right; highlighted edges and vertices also show faintly through the model. `render(link=…)` gives the same image.
+  - `/l/<id>` serves the app to browsers (the link's version, entities selected, from the link's camera) and the record to JSON clients.
+- **Sliders.** Numeric params with min and max get a slider, others a field, choices a dropdown, booleans a checkbox. While dragging, preview builds run with overrides (one in flight, the latest value wins; they skip the overhang and thin-wall checks). On release, the worker rewrites the literal default with Python's `ast` (`params.py`, keeps int/float and quote style, refuses expressions and duplicate declarations) and the server builds a user version, e.g. "Set height 18.0 → 27.0 mm". The view doesn't re-frame during a preview.
+- **Code editor.** Monaco is loaded on first use of the Code tab (core API, editor features and the Python grammar only; one ~4 MB chunk). Saving (⌘S) sends each file with the text it was loaded from; the server refuses the save with 409 if the file changed since, and the editor offers keep mine / load theirs. Failed builds are marked on their line. The editor keeps unsaved edits across tab switches and warns before the page closes.
+- **Edit lock.** The agent is mid-change while the working files differ from the latest version and the last edit was the agent's. Then the editor and sliders are read-only (the server answers 423), and the agent's edits stream into the editor live. Take over records the switch; the agent's unbuilt edits stay in the files.
+- **since_last.** Human changes are stored as text in a `changes` table: param changes (with file and line), code edits (line ranges plus a short diff), reverts, take-overs and printer profile changes (global). Each MCP session keeps a cursor; every tool result, including errors, starts with the changes for the session's project since its previous call. Failed human builds are reported as such ("the build FAILED (NameError …), so no version was saved and the files contain the broken edit").
+- **Measure and section.** Measure (M) snaps to vertices and the centers of circular edges (hole spacing), else to the surface or the section plane; it shows the distance in the scene and ΔX/ΔY/ΔZ in a panel. The section control picks the axis, moves the plane within the model's bounds and can flip which side is kept.
+- **Timeline.** Older versions can be restored from the History tab or the "Viewing vN" bar; a restore is a user version and shows up in `since_last`.
+- **Testing.** `PARTSMITH_WEB_DIST` points the server at another build of the web app, so a test server can run a new UI while another server keeps serving the old one. `npm run smoke` drives links, previews, slider releases, code saves (including a stale one), the lock and a revert through the browser API, and checks what the agent sees.
+
 ## 10. Risks to test early
 1. **Can agents write good build123d?** M0 answers this before any app code exists.
 2. **Headless rendering:** WebGL speed and reliability in headless Chromium. Hosted containers have no GPU, so they need software rendering (SwiftShader), which recent Chrome versions only allow with explicit flags. *M2: works locally with installed Chrome; a 4-view render takes well under a second once warm. The SwiftShader fallback is untested.*
-3. **Face picking:** mapping viewport triangles to OpenCASCADE faces; whether linked faces can be found again after a rebuild.
+3. **Face picking:** mapping viewport triangles to OpenCASCADE faces; whether linked faces can be found again after a rebuild. *M3: triangle → face id works through `faceRanges`. Re-matching found every face of the test parts again after width, height and wall changes, and reports removed features as missing.*
 4. **Build latency and transfer size:** warm-worker build times plus sending meshes from Python to Node to the browser. This decides whether sliders feel live.
 5. **Install footprint:** a reliable one-command start with Node, a uv-managed Python environment and Playwright's Chromium.
 6. **MCP client limits:** image content in tool results and output size limits in Claude Code. *M2: renders are 100–150 KB PNGs (1024 × 768), checked with the MCP SDK client; not yet tried in Claude Code itself.*

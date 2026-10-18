@@ -1,10 +1,17 @@
-import { useState } from "react";
-import type { ProjectDetail, VersionSummary } from "@partsmith/schemas";
-import { PART_PALETTE } from "@partsmith/scene";
-import { AlertTriangle, Bot, Check, User } from "lucide-react";
+import { lazy, Suspense, useEffect, useState } from "react";
+import type { BuildError, ProjectDetail, VersionSummary } from "@partsmith/schemas";
+import { PART_PALETTE, type Theme } from "@partsmith/scene";
+import { AlertTriangle, Bot, Check, RotateCcw, User } from "lucide-react";
+import { LockBanner } from "@/components/LockBanner";
+import { Params } from "@/components/Params";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Tabs } from "@/components/ui/tabs";
+import type { ParamValue } from "@/lib/api";
 import { cn, mm, relativeTime } from "@/lib/utils";
+
+// Monaco is large: load it when the Code tab first opens.
+const CodeEditor = lazy(() => import("@/components/CodeEditor").then((m) => ({ default: m.CodeEditor })));
 
 type Tab = "model" | "code" | "history";
 
@@ -16,12 +23,28 @@ type Props = {
   viewingSeq: number | null;
   onViewVersion: (seq: number | null) => void;
   now: number;
+  theme: Theme;
+  /** The latest build's error, if it failed (marked in the code). */
+  buildError: BuildError | null;
+  onPreviewParam: (name: string, value: ParamValue | null) => void;
+  onCommitParam: (name: string, value: ParamValue) => Promise<void>;
+  onRestore: (seq: number) => void;
 };
 
-export function Inspector({ project, partColors, shown, viewingSeq, onViewVersion, now }: Props) {
+export function Inspector({ project, partColors, shown, viewingSeq, onViewVersion, now, theme, buildError, onPreviewParam, onCommitParam, onRestore }: Props) {
   const [tab, setTab] = useState<Tab>("model");
+  // Once opened, the editor stays mounted (hidden on other tabs) so unsaved edits survive tab switches.
+  const [codeOpened, setCodeOpened] = useState(false);
+  useEffect(() => {
+    if (tab === "code") setCodeOpened(true);
+  }, [tab]);
+  const paramsDisabled = viewingSeq
+    ? `Viewing v${viewingSeq}. Go back to the latest version to change parameters.`
+    : project.editLock
+      ? "Read-only while the agent is mid-change."
+      : null;
   return (
-    <aside className="flex h-full w-[340px] shrink-0 flex-col border-l bg-card">
+    <aside className={cn("flex h-full shrink-0 flex-col border-l bg-card transition-[width]", tab === "code" ? "w-[min(600px,46vw)]" : "w-[340px]")}>
       <div className="p-3">
         <Tabs
           value={tab}
@@ -33,10 +56,34 @@ export function Inspector({ project, partColors, shown, viewingSeq, onViewVersio
           ]}
         />
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {tab === "model" && <ModelTab version={shown} partColors={partColors} />}
-        {tab === "code" && <CodeTab files={viewingSeq ? null : project.files} />}
-        {tab === "history" && <HistoryTab versions={project.versions} viewingSeq={viewingSeq} onViewVersion={onViewVersion} now={now} />}
+      <div className={cn("min-h-0 flex-1", tab === "code" ? "overflow-hidden" : "overflow-y-auto")}>
+        {tab === "model" && (
+          <ModelTab
+            version={shown}
+            partColors={partColors}
+            params={
+              shown && shown.params.length > 0 ? (
+                <>
+                  {project.editLock && !viewingSeq && <LockBanner projectId={project.id} lock={project.editLock} now={now} className="mb-3" />}
+                  <Params params={shown.params} disabled={paramsDisabled} onPreview={onPreviewParam} onCommit={onCommitParam} />
+                </>
+              ) : null
+            }
+          />
+        )}
+        {tab === "code" && viewingSeq && (
+          <p className="px-4 py-6 text-sm text-muted-foreground">The editor shows the current working files. Go back to the latest version to edit them.</p>
+        )}
+        {codeOpened && (
+          <div className={tab === "code" && !viewingSeq ? "h-full" : "hidden"}>
+            <Suspense fallback={<p className="px-4 py-6 text-xs text-muted-foreground">Loading editor…</p>}>
+              <CodeEditor key={project.id} project={project} theme={theme} buildError={buildError} now={now} />
+            </Suspense>
+          </div>
+        )}
+        {tab === "history" && (
+          <HistoryTab versions={project.versions} viewingSeq={viewingSeq} onViewVersion={onViewVersion} onRestore={onRestore} locked={Boolean(project.editLock)} now={now} />
+        )}
       </div>
     </aside>
   );
@@ -54,7 +101,7 @@ function Section({ title, children, right }: { title: string; children: React.Re
   );
 }
 
-function ModelTab({ version, partColors }: { version: VersionSummary | null; partColors: Record<string, string> }) {
+function ModelTab({ version, partColors, params }: { version: VersionSummary | null; partColors: Record<string, string>; params: React.ReactNode }) {
   if (!version) return <p className="px-4 py-6 text-sm text-muted-foreground">No successful build yet.</p>;
   return (
     <div>
@@ -102,55 +149,7 @@ function ModelTab({ version, partColors }: { version: VersionSummary | null; par
         )}
       </Section>
 
-      {version.params.length > 0 && (
-        <Section title="Parameters">
-          <dl className="space-y-1.5">
-            {version.params.map((p) => (
-              <div key={p.name} className="flex items-baseline justify-between gap-3 text-sm" title={p.doc ?? undefined}>
-                <dt className="truncate font-mono text-xs text-muted-foreground">{p.name}</dt>
-                <dd className="shrink-0 tabular-nums">
-                  {String(p.value)}
-                  {p.unit && <span className="ml-0.5 text-muted-foreground">{p.unit}</span>}
-                </dd>
-              </div>
-            ))}
-          </dl>
-          <p className="mt-3 text-xs text-muted-foreground">Ask the agent to change parameters. Sliders come in a later milestone.</p>
-        </Section>
-      )}
-    </div>
-  );
-}
-
-function CodeTab({ files }: { files: Record<string, string> | null }) {
-  const names = files ? Object.keys(files) : [];
-  const [selected, setSelected] = useState("model.py");
-  if (!files) return <p className="px-4 py-6 text-sm text-muted-foreground">Code shows the current working files. Go back to the latest version to see it.</p>;
-  const name = names.includes(selected) ? selected : (names[0] ?? "");
-  const lines = (files[name] ?? "").split("\n");
-  return (
-    <div className="pb-4">
-      {names.length > 1 && (
-        <div className="flex gap-1 px-3 pb-2">
-          {names.map((n) => (
-            <button
-              key={n}
-              onClick={() => setSelected(n)}
-              className={cn("cursor-default rounded px-2 py-0.5 font-mono text-xs", n === name ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground")}
-            >
-              {n}
-            </button>
-          ))}
-        </div>
-      )}
-      <pre className="overflow-x-auto px-1 font-mono text-[11.5px] leading-[1.6]">
-        {lines.map((line, i) => (
-          <div key={i} className="flex">
-            <span className="w-9 shrink-0 pr-3 text-right text-muted-foreground/50 select-none">{i + 1}</span>
-            <code className="whitespace-pre text-foreground/90">{line || " "}</code>
-          </div>
-        ))}
-      </pre>
+      {params && <Section title="Parameters">{params}</Section>}
     </div>
   );
 }
@@ -159,11 +158,15 @@ function HistoryTab({
   versions,
   viewingSeq,
   onViewVersion,
+  onRestore,
+  locked,
   now,
 }: {
   versions: VersionSummary[];
   viewingSeq: number | null;
   onViewVersion: (seq: number | null) => void;
+  onRestore: (seq: number) => void;
+  locked: boolean;
   now: number;
 }) {
   if (versions.length === 0) return <p className="px-4 py-6 text-sm text-muted-foreground">No versions yet.</p>;
@@ -174,10 +177,19 @@ function HistoryTab({
         const active = (viewingSeq ?? latest) === v.seq;
         return (
           <li key={v.seq}>
-            <button
+            <div
+              role="button"
+              tabIndex={0}
+              aria-current={active}
               onClick={() => onViewVersion(v.seq === latest ? null : v.seq)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onViewVersion(v.seq === latest ? null : v.seq);
+                }
+              }}
               className={cn(
-                "group flex w-full cursor-default gap-3 rounded-md px-2 py-2 text-left transition-colors",
+                "group flex w-full cursor-default gap-3 rounded-md px-2 py-2 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
                 active ? "bg-muted" : "hover:bg-muted/60",
               )}
             >
@@ -193,8 +205,23 @@ function HistoryTab({
                   <span className="ml-auto text-xs text-muted-foreground">{relativeTime(v.createdAt, now)}</span>
                 </div>
                 <p className="mt-0.5 text-sm leading-snug text-foreground/85">{v.summary}</p>
+                {active && v.seq !== latest && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="mt-1.5 h-6"
+                    disabled={locked}
+                    title={locked ? "The agent is mid-change" : "Restore these files as a new version"}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onRestore(v.seq);
+                    }}
+                  >
+                    <RotateCcw className="size-3" /> Restore v{v.seq}
+                  </Button>
+                )}
               </div>
-            </button>
+            </div>
           </li>
         );
       })}

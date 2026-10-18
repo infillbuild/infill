@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { MeshPayload, ProjectDetail, ServerEvent } from "@partsmith/schemas";
+import type { CameraSpec, EntityRef, LinkRecord, MeshPayload, ProjectDetail, ServerEvent } from "@partsmith/schemas";
 import { PART_PALETTE, type DisplayOptions } from "@partsmith/scene";
-import { Bot, Check, Copy, Download, ExternalLink, History, Loader2, User } from "lucide-react";
+import { Bot, Check, Copy, Download, ExternalLink, History, Link2, Loader2, RotateCcw, SlidersHorizontal, User, X } from "lucide-react";
 import { ActivityFeed, type ActivityItem, type BuildState } from "@/components/Activity";
 import { Inspector } from "@/components/Inspector";
 import { Sidebar } from "@/components/Sidebar";
 import { Viewport } from "@/components/Viewport";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { api, loadMesh, type AppState, type ProfileState } from "@/lib/api";
+import { api, loadMesh, type AppState, type ParamValue, type ProfileState } from "@/lib/api";
 import { useNow, useServerEvents, useSystemTheme } from "@/lib/hooks";
 import { cn, relativeTime } from "@/lib/utils";
 
@@ -17,6 +17,14 @@ function projectIdFromUrl(): string | null {
   return m ? decodeURIComponent(m[1]!) : null;
 }
 
+function linkIdFromUrl(): string | null {
+  const m = location.pathname.match(/^\/l\/([a-z0-9]+)/i);
+  return m ? m[1]!.toLowerCase() : null;
+}
+
+/** A slider being dragged: the latest preview build, shown instead of the saved version. */
+type Preview = { name: string; value: ParamValue; mesh: MeshPayload | null; busy: boolean; error: string | null; awaitSeq: number | null };
+
 export default function App() {
   const theme = useSystemTheme();
   const now = useNow();
@@ -24,7 +32,13 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(projectIdFromUrl);
   const [project, setProject] = useState<ProjectDetail | null>(null);
   const [viewingSeq, setViewingSeq] = useState<number | null>(null);
-  const [mesh, setMesh] = useState<MeshPayload | null>(null);
+  const [loaded, setLoaded] = useState<{ seq: number; mesh: MeshPayload } | null>(null);
+  /** Picked entities. Ids belong to one version, so the selection only shows on that version. */
+  const [selection, setSelection] = useState<{ seq: number; refs: EntityRef[] }>({ seq: 0, refs: [] });
+  const [link, setLink] = useState<LinkRecord | null>(null);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const previewWanted = useRef<{ name: string; value: ParamValue } | null>(null);
+  const previewBusy = useRef(false);
   const [build, setBuild] = useState<BuildState>({ state: "idle" });
   const [activity, setActivity] = useState<ActivityItem[]>([]);
   const [slicerBusy, setSlicerBusy] = useState(false);
@@ -71,41 +85,148 @@ export default function App() {
     setSelectedId(id);
     setViewingSeq(null);
     setBuild({ state: "idle" });
-    if (push && projectIdFromUrl() !== id) history.pushState(null, "", `/p/${id}`);
+    setPreview(null);
+    previewWanted.current = null;
+    if (push && projectIdFromUrl() !== id) {
+      setLink(null);
+      history.pushState(null, "", `/p/${id}`);
+    }
   }, []);
+
+  // Opened from a link (/l/<id>): show its project and version, with the entities selected, from the link's view.
+  const openLink = useCallback(
+    async (id: string) => {
+      try {
+        const l = await api.link(id);
+        select(l.projectId, false);
+        setLink(l);
+        setViewingSeq(l.seq);
+        setSelection({ seq: l.seq, refs: l.entities.map(({ part, kind, id: entity }) => ({ part, kind, id: entity })) });
+      } catch (err) {
+        setNotice(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [select],
+  );
+
+  useEffect(() => {
+    const id = linkIdFromUrl();
+    if (id) void openLink(id);
+  }, [openLink]);
 
   useEffect(() => {
     const onPop = () => {
+      const l = linkIdFromUrl();
+      if (l) return void openLink(l);
+      setLink(null);
       const id = projectIdFromUrl();
       if (id) select(id, false);
     };
     addEventListener("popstate", onPop);
     return () => removeEventListener("popstate", onPop);
-  }, [select]);
+  }, [select, openLink]);
 
   useEffect(() => {
     if (!selectedId) return;
     setProject(null);
-    setMesh(null);
-    if (projectIdFromUrl() !== selectedId) history.replaceState(null, "", `/p/${selectedId}`);
+    setLoaded(null);
+    if (projectIdFromUrl() !== selectedId && !linkIdFromUrl()) history.replaceState(null, "", `/p/${selectedId}`);
     void refreshProject(selectedId);
   }, [selectedId, refreshProject]);
+
+  // A link on the latest version is just the latest version.
+  useEffect(() => {
+    if (project && viewingSeq !== null && viewingSeq === project.latestVersion) setViewingSeq(null);
+  }, [project, viewingSeq]);
 
   // Load the mesh of the version being shown.
   const shownSeq = viewingSeq ?? project?.latestVersion ?? null;
   useEffect(() => {
     if (!project || !shownSeq) {
-      setMesh(null);
+      setLoaded(null);
       return;
     }
     let cancelled = false;
     loadMesh(project.id, shownSeq)
-      .then((m) => !cancelled && setMesh(m))
-      .catch(() => !cancelled && setMesh(null));
+      .then((m) => !cancelled && setLoaded({ seq: shownSeq, mesh: m }))
+      .catch(() => !cancelled && setLoaded(null));
     return () => {
       cancelled = true;
     };
   }, [project?.id, shownSeq]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // After a slider release, keep showing the preview until the new version's mesh is on screen.
+  useEffect(() => {
+    if (preview?.awaitSeq && loaded && loaded.seq >= preview.awaitSeq) setPreview(null);
+  }, [preview?.awaitSeq, loaded]);
+
+  // -- sliders: live previews while dragging, a user version on release ------------------------
+
+  const pumpPreview = useCallback(async () => {
+    const want = previewWanted.current;
+    const id = selectedRef.current;
+    if (previewBusy.current || !want || !id) return;
+    previewBusy.current = true;
+    setPreview((p) => (p ? { ...p, busy: true } : p));
+    try {
+      const r = await api.preview(id, { [want.name]: want.value });
+      if (previewWanted.current && selectedRef.current === id) {
+        setPreview((p) =>
+          p && !p.awaitSeq
+            ? { ...p, mesh: r.ok && r.mesh ? r.mesh : p.mesh, error: r.ok ? null : `${r.error?.type}: ${r.error?.message}`, busy: false }
+            : p,
+        );
+      }
+    } catch (err) {
+      setPreview((p) => (p ? { ...p, error: err instanceof Error ? err.message : String(err), busy: false } : p));
+    } finally {
+      previewBusy.current = false;
+      // Coalesce: only the latest slider position matters.
+      if (previewWanted.current && previewWanted.current !== want) void pumpPreview();
+    }
+  }, []);
+
+  const previewParam = useCallback(
+    (name: string, value: ParamValue | null) => {
+      if (value === null) {
+        previewWanted.current = null;
+        setPreview(null);
+        return;
+      }
+      previewWanted.current = { name, value };
+      setPreview((p) => ({ name, value, mesh: p?.mesh ?? null, busy: true, error: null, awaitSeq: null }));
+      void pumpPreview();
+    },
+    [pumpPreview],
+  );
+
+  const commitParam = useCallback(async (name: string, value: ParamValue) => {
+    const id = selectedRef.current;
+    if (!id) return;
+    previewWanted.current = null;
+    try {
+      const r = await api.setParam(id, name, value);
+      if (r.ok && r.version && !r.unchanged) setPreview((p) => (p ? { ...p, awaitSeq: r.version, busy: false } : p));
+      else {
+        setPreview(null);
+        if (!r.ok) setNotice(`${name}: the build failed${r.error ? ` (${r.error.type}: ${r.error.message})` : ""}`);
+      }
+    } catch (err) {
+      setPreview(null);
+      setNotice(err instanceof Error ? err.message : String(err));
+      throw err;
+    }
+  }, []);
+
+  async function restore(seq: number) {
+    if (!project) return;
+    try {
+      const r = await api.revert(project.id, seq);
+      if (!r.ok) setNotice(`Restored v${seq}, but the build failed`);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : String(err));
+    }
+  }
 
   const connected = useServerEvents((e: ServerEvent) => {
     const current = selectedRef.current;
@@ -118,6 +239,7 @@ export default function App() {
         void refreshState();
         break;
       case "files.changed":
+      case "project.changed":
         if (e.projectId === current) void refreshProject(e.projectId);
         break;
       case "build.started":
@@ -146,15 +268,30 @@ export default function App() {
     setActivity([]);
   }, [selectedId]);
 
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 5000);
+    return () => clearTimeout(t);
+  }, [notice]);
+
   const shownVersion = useMemo(() => project?.versions.find((v) => v.seq === shownSeq) ?? null, [project, shownSeq]);
   const display = useMemo<DisplayOptions>(
     () => ({ overhangs: showOverhangs, overhangDeg: profileState?.profile.maxOverhangDeg ?? 45 }),
     [showOverhangs, profileState?.profile.maxOverhangDeg],
   );
+  const mesh = preview?.mesh ?? (loaded && loaded.seq === shownSeq ? loaded.mesh : null);
   const partColors = useMemo(
     () => Object.fromEntries((mesh?.parts ?? []).map((p, i) => [p.name, p.color ?? PART_PALETTE[i % PART_PALETTE.length]!])),
     [mesh],
   );
+  // Picks refer to a saved version; a preview mesh has no version to point at.
+  const pickTarget = useMemo(
+    () => (project && shownSeq && !preview && loaded?.seq === shownSeq ? { projectId: project.id, seq: shownSeq } : null),
+    [project?.id, shownSeq, preview, loaded?.seq], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const selected = pickTarget && selection.seq === pickTarget.seq ? selection.refs : NO_REFS;
+  const changeSelection = useCallback((refs: EntityRef[]) => setSelection({ seq: shownSeq ?? 0, refs }), [shownSeq]);
+  const linkCamera = useMemo<{ key: string; spec: CameraSpec } | null>(() => (link?.camera ? { key: link.id, spec: link.camera } : null), [link]);
 
   async function openInSlicer() {
     if (!project) return;
@@ -167,7 +304,6 @@ export default function App() {
       setNotice(err instanceof Error ? err.message : String(err));
     } finally {
       setSlicerBusy(false);
-      setTimeout(() => setNotice(null), 4000);
     }
   }
 
@@ -205,8 +341,15 @@ export default function App() {
                   <span className="shrink-0 text-muted-foreground/70">· {relativeTime(shownVersion.createdAt, now)}</span>
                 </div>
               )}
+              {preview && (
+                <Badge variant={preview.error ? "destructive" : "accent"} title={preview.error ?? "Preview: not saved until you release the slider"}>
+                  {preview.busy ? <Loader2 className="size-3 animate-spin" /> : <SlidersHorizontal className="size-3" />}
+                  Preview · {preview.name} = {String(preview.value)}
+                  {preview.error && " · failed"}
+                </Badge>
+              )}
               <div className="ml-auto flex shrink-0 items-center gap-2">
-                {notice && <span className="text-xs text-muted-foreground">{notice}</span>}
+                {notice && <span className="max-w-96 truncate text-xs text-muted-foreground" title={notice}>{notice}</span>}
                 {project && shownSeq && (
                   <>
                     <a href={api.downloadUrl(project.id, "3mf", viewingSeq ?? undefined)} className={buttonVariants({ variant: "outline", size: "sm" })}>
@@ -229,23 +372,67 @@ export default function App() {
                   overhangs={showOverhangs}
                   onToggleOverhangs={toggleOverhangs}
                   frameKey={project?.id ?? ""}
+                  reframe={!preview}
+                  target={pickTarget}
+                  selection={selected}
+                  onSelectionChange={changeSelection}
+                  camera={linkCamera}
                   className="absolute inset-0"
                 />
-                {viewingSeq && (
-                  <div className="absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full border bg-card/90 py-1 pr-1 pl-3 text-xs shadow-sm backdrop-blur">
-                    <History className="size-3.5 text-warning" />
-                    Viewing v{viewingSeq}
-                    <Button size="sm" variant="secondary" className="h-6 rounded-full" onClick={() => setViewingSeq(null)}>
-                      Back to latest
-                    </Button>
-                  </div>
-                )}
+                {/* Centered in the space left of the activity feed (top right, w-80), so the two never overlap. */}
+                <div className="pointer-events-none absolute top-3 right-[21.5rem] left-3 flex flex-col items-center gap-1.5">
+                  {link && link.projectId === project?.id && (
+                    <div className="pointer-events-auto flex max-w-full items-center gap-2 rounded-full border bg-card/90 py-1 pr-1 pl-3 text-xs shadow-sm backdrop-blur">
+                      <Link2 className="size-3.5 shrink-0 text-accent" />
+                      <span className="truncate" title={link.url}>
+                        {link.label}
+                      </span>
+                      <span className="shrink-0 text-muted-foreground">· made on v{link.seq}</span>
+                      <button
+                        title="Close link"
+                        onClick={() => {
+                          setLink(null);
+                          history.replaceState(null, "", `/p/${link.projectId}`);
+                        }}
+                        className="flex size-6 shrink-0 cursor-default items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    </div>
+                  )}
+                  {viewingSeq && (
+                    <div className="pointer-events-auto flex items-center gap-2 rounded-full border bg-card/90 py-1 pr-1 pl-3 text-xs shadow-sm backdrop-blur">
+                      <History className="size-3.5 text-warning" />
+                      Viewing v{viewingSeq}
+                      <Button size="sm" variant="outline" className="h-6 rounded-full" disabled={Boolean(project?.editLock)} onClick={() => void restore(viewingSeq)}>
+                        <RotateCcw className="size-3" /> Restore
+                      </Button>
+                      <Button size="sm" variant="secondary" className="h-6 rounded-full" onClick={() => setViewingSeq(null)}>
+                        Back to latest
+                      </Button>
+                    </div>
+                  )}
+                </div>
                 {project && !project.latestVersion && build.state !== "building" && (
                   <div className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">No successful build yet.</div>
                 )}
                 <ActivityFeed items={activity} build={build} now={now} />
               </div>
-              {project && <Inspector project={project} partColors={partColors} shown={shownVersion} viewingSeq={viewingSeq} onViewVersion={setViewingSeq} now={now} />}
+              {project && (
+                <Inspector
+                  project={project}
+                  partColors={partColors}
+                  shown={shownVersion}
+                  viewingSeq={viewingSeq}
+                  onViewVersion={setViewingSeq}
+                  now={now}
+                  theme={theme}
+                  buildError={build.state === "failed" ? build.error : null}
+                  onPreviewParam={previewParam}
+                  onCommitParam={commitParam}
+                  onRestore={(seq) => void restore(seq)}
+                />
+              )}
             </div>
           </>
         )}
@@ -253,6 +440,8 @@ export default function App() {
     </div>
   );
 }
+
+const NO_REFS: EntityRef[] = [];
 
 // Per-browser UI preferences. Storage can be unavailable (private mode), so fail quietly.
 function readFlag(key: string): boolean {

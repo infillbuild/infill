@@ -1,21 +1,25 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { describeProfile, type ProjectSummary } from "@partsmith/schemas";
-import type { DisplayOptions, ViewName } from "@partsmith/scene";
+import { describeProfile, type EntityDescriptor, type EntityMatch, type ProjectSummary } from "@partsmith/schemas";
+import type { DisplayOptions, RenderView, ViewName } from "@partsmith/scene";
 import { config } from "./config.ts";
 import { DOC_TOPICS, DOCS, docsIndex } from "./docs.ts";
 import { events } from "./events.ts";
 import { MCP_INSTRUCTIONS } from "./instructions.ts";
 import type { AgentRenderer } from "./renderer.ts";
-import { numbered, UserFacingError, type BuildOutcome, type Workspace } from "./workspace.ts";
+import type { ChangeRecord } from "./store.ts";
+import { numbered, UserFacingError, type BuildOutcome, type ResolvedLink, type Workspace } from "./workspace.ts";
 
 type Content = CallToolResult["content"][number];
 
 const viewArg = z.enum(["iso", "front", "top", "right", "bottom"]);
 
-/** Per-MCP-session state. The agent picks its project explicitly; it never follows the UI. */
-type Session = { projectId: string | null };
+/**
+ * Per-MCP-session state. The agent picks its project explicitly; it never follows the UI.
+ * `cursor` is the last human change this session has been told about (see since_last).
+ */
+type Session = { projectId: string | null; cursor: number };
 
 const projectArg = z
   .string()
@@ -24,7 +28,7 @@ const projectArg = z
 
 export function createMcpServer(ws: Workspace, renderer: AgentRenderer): McpServer {
   const server = new McpServer({ name: "partsmith", version: "0.1.0" }, { instructions: MCP_INSTRUCTIONS });
-  const session: Session = { projectId: null };
+  const session: Session = { projectId: null, cursor: ws.latestChangeId() };
 
   const current = (ref?: string): ProjectSummary => {
     if (ref) return ws.resolveProject(ref);
@@ -40,14 +44,20 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer): McpServ
     run: (args: z.infer<z.ZodObject<Shape>>) => Promise<string | Content[]> | string | Content[],
   ) => {
     server.registerTool(name, { description, inputSchema: shape }, (async (args: z.infer<z.ZodObject<Shape>>): Promise<CallToolResult> => {
+      let result: CallToolResult;
       try {
         const out = await run(args);
-        return { content: typeof out === "string" ? [{ type: "text", text: out }] : out };
+        result = { content: typeof out === "string" ? [{ type: "text", text: out }] : out };
       } catch (err) {
         const message = err instanceof UserFacingError ? err.message : `Internal error: ${err instanceof Error ? err.message : String(err)}`;
         if (!(err instanceof UserFacingError)) console.error(`[mcp] ${name} failed`, err);
-        return { content: [{ type: "text", text: message }], isError: true };
+        result = { content: [{ type: "text", text: message }], isError: true };
       }
+      // Every result carries what the human changed since the agent's previous call.
+      const since = ws.changesSince(session.cursor, session.projectId);
+      session.cursor = Math.max(session.cursor, ws.latestChangeId());
+      if (since.length) result.content.unshift({ type: "text", text: formatSinceLast(since) });
+      return result;
     }) as never);
   };
 
@@ -219,10 +229,19 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer): McpServ
         .optional()
         .describe("Highlight parts, or faces by id (index into part.faces(), e.g. from query). Other parts are dimmed."),
       labels: z.boolean().optional().describe("Show part names."),
+      link: z
+        .string()
+        .optional()
+        .describe("A Partsmith link (…/l/<id>) the user pasted: renders the latest version from the view the link was made in, with its entities highlighted."),
       version: z.number().int().optional(),
       project: projectArg,
     },
-    async ({ views, section, overhangs, highlight, labels, version, project }) => {
+    async ({ views, section, overhangs, highlight, labels, link, version, project }) => {
+      if (link) {
+        const resolved = await ws.resolveLink(parseLinkId(link));
+        events.activity(resolved.link.projectId, "render", `link ${resolved.link.id}`);
+        return [await renderLink(resolved), { type: "text", text: `v${resolved.latest.seq} from the link's view, ${resolved.link.label} highlighted` }];
+      }
       const p = current(project);
       const v = ws.version(p.id, version);
       events.activity(p.id, "render", (views ?? ["all views"]).join(", "));
@@ -269,6 +288,47 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer): McpServ
       return formatBuild(await ws.revert(p.id, version, "agent"));
     },
   );
+
+  // -- links ------------------------------------------------------------------------
+
+  tool(
+    "resolve_link",
+    "Resolve a Partsmith link the user pasted (http://localhost:…/l/<id>, often after a short description like 'Body · top face'). Returns the project, the version the link was made on, a description of each linked face/edge/vertex (type, normal or axis, size, area, center, bounding box, a query selector), where those entities are in the latest version (re-matched geometrically if the model changed since), and a render with them highlighted. Opens the link's project in this session. Call it before acting on a link.",
+    { url: z.string().describe("The link, e.g. http://localhost:7777/l/k3f9x2 (the pasted text around it is fine too).") },
+    async ({ url }) => {
+      const resolved = await ws.resolveLink(parseLinkId(url));
+      const { link, latest } = resolved;
+      const switched = session.projectId !== link.projectId;
+      session.projectId = link.projectId;
+      if (switched) ws.focus(link.projectId);
+      events.activity(link.projectId, "resolve_link", link.label);
+      const text = formatLink(resolved, switched);
+      try {
+        return [{ type: "text", text }, await renderLink(resolved)];
+      } catch (err) {
+        return `${text}\n(Render unavailable: ${err instanceof Error ? err.message : String(err)})`;
+      }
+    },
+  );
+
+  /** The latest version, from the link's camera when it has one, with the (re-matched) entities highlighted. */
+  async function renderLink({ link, latest, matches }: ResolvedLink): Promise<Content> {
+    const current = matches ? matches.flatMap((m) => (m.current ? [m.current] : [])) : link.entities;
+    // Entities that couldn't be found are shown on the version the link was made on instead.
+    const lost = matches?.some((m) => !m.current) ?? false;
+    const seq = lost && current.length === 0 ? link.seq : latest.seq;
+    const shown = seq === link.seq ? link.entities : current;
+    const facingDown = shown.some((e) => (e.normal?.[2] ?? 0) < -0.5);
+    const views: RenderView[] = [link.camera ? "user" : "iso", "front", facingDown ? "bottom" : "top", "right"];
+    const png = await renderer.render({
+      projectId: link.projectId,
+      seq,
+      views,
+      camera: link.camera ?? undefined,
+      display: { highlight: highlights(shown), labels: new Set(latest.parts.map((p) => p.name)).size > 1 },
+    });
+    return image(png);
+  }
 
   // -- reference ----------------------------------------------------------------
 
@@ -330,6 +390,76 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer): McpServ
   }
 
   return server;
+}
+
+function highlights(entities: EntityDescriptor[]): NonNullable<DisplayOptions["highlight"]> {
+  const byPart = new Map<string, { part: string; faces: number[]; edges: number[]; vertices: number[] }>();
+  for (const e of entities) {
+    const h = byPart.get(e.part) ?? { part: e.part, faces: [], edges: [], vertices: [] };
+    (e.kind === "face" ? h.faces : e.kind === "edge" ? h.edges : h.vertices).push(e.id);
+    byPart.set(e.part, h);
+  }
+  return [...byPart.values()];
+}
+
+/** Accepts a full link, pasted text containing one, or a bare id. */
+export function parseLinkId(input: string): string {
+  const m = input.match(/\/l\/([a-z0-9]{4,32})\b/i) ?? input.trim().match(/^([a-z0-9]{4,32})$/i);
+  if (!m) throw new UserFacingError(`"${input.slice(0, 80)}" is not a Partsmith link. Links look like ${config.publicUrl}/l/k3f9x2.`);
+  return m[1]!.toLowerCase();
+}
+
+function formatSinceLast(changes: ChangeRecord[]): string {
+  const lines = changes.map((c) => {
+    const [first, ...rest] = c.text.split("\n");
+    return [`- user ${first}`, ...rest.map((l) => `    ${l}`)].join("\n");
+  });
+  const edits = changes.some((c) => c.kind !== "profile");
+  return `since_last: the user changed things since your previous call${edits ? " (the project files changed; view them again before editing)" : ""}:\n${lines.join("\n")}`;
+}
+
+function formatLink({ link, latest, matches }: ResolvedLink, switched: boolean): string {
+  const lines = [
+    `Link ${link.id}: ${link.label}`,
+    `Project "${link.projectName}" (id: ${link.projectId}). Made on v${link.seq}${latest.seq === link.seq ? " (the latest version)" : `; the latest version is v${latest.seq}`}.${switched ? " This session now works on this project." : ""}`,
+    "",
+  ];
+  link.entities.forEach((e, i) => {
+    lines.push(`${i + 1}. ${e.part} ${e.kind} ${e.id}${latest.seq === link.seq ? "" : ` (in v${link.seq})`}: ${e.label}`);
+    lines.push(`   ${entityFacts(e)}`);
+    const m: EntityMatch | null = matches?.[i] ?? null;
+    if (!matches) lines.push(`   selector: ${e.selector}`);
+    else if (!m || m.status === "missing" || !m.current) lines.push(`   in v${latest.seq}: NOT FOUND (${m?.note ?? "no match"}). The model changed; ask the user what they mean, or look at v${link.seq}.`);
+    else {
+      const c = m.current;
+      const what = m.status === "same" ? m.note : `changed: ${m.note}`;
+      lines.push(`   in v${latest.seq}: ${c.kind} ${c.id}, ${what}${m.ambiguous ? " (AMBIGUOUS: check the render)" : ""}`);
+      if (m.status !== "same") lines.push(`   now: ${c.label}; ${entityFacts(c)}`);
+      lines.push(`   selector (v${latest.seq}): ${c.selector}`);
+    }
+  });
+  const lost = matches?.some((m) => !m.current) ?? false;
+  const shownSeq = lost && !matches?.some((m) => m.current) ? link.seq : latest.seq;
+  lines.push(
+    "",
+    `Image: v${shownSeq} with the linked entities in yellow${link.camera ? "; the first view is what the user was looking at when they made the link" : ""}.`,
+    "Selectors run in query (parts[...] is available there); in model.py, select the same entity from your own variables.",
+  );
+  return lines.join("\n");
+}
+
+function entityFacts(e: EntityDescriptor): string {
+  const v = (a: [number, number, number]) => `(${a.map(f).join(", ")})`;
+  const facts = [`type ${e.type}`];
+  if (e.normal) facts.push(`normal ${v(e.normal)}`);
+  if (e.axis) facts.push(`${e.type === "line" ? "direction" : "axis"} ${v(e.axis)}`);
+  if (e.radius !== undefined) facts.push(`radius ${f(e.radius)} mm`);
+  if (e.area !== undefined) facts.push(`area ${f(e.area)} mm²`);
+  if (e.length !== undefined) facts.push(`length ${f(e.length)} mm`);
+  facts.push(`${e.kind === "vertex" ? "position" : "center"} ${v(e.center)}`);
+  if (e.kind !== "vertex") facts.push(`bbox ${e.size.map(f).join(" × ")} mm from ${v(e.bboxMin)}`);
+  if (e.adjacent) facts.push(`adjacent ${e.adjacent}`);
+  return facts.join(" · ");
 }
 
 function image(png: Buffer): Content {

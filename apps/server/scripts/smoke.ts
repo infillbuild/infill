@@ -1,4 +1,5 @@
-// End-to-end smoke test: drives a running Partsmith server through MCP like an agent would.
+// End-to-end smoke test: drives a running Partsmith server through MCP like an agent would,
+// and through the browser API like a user would (sliders, code edits, links).
 //   npx tsx apps/server/scripts/smoke.ts [http://localhost:7777/mcp] [--images <dir>]
 import fs from "node:fs";
 import path from "node:path";
@@ -10,6 +11,7 @@ const args = process.argv.slice(2);
 const imagesFlag = args.indexOf("--images");
 const imageDir = imagesFlag >= 0 ? args[imagesFlag + 1] : undefined;
 const url = args.find((a) => a.startsWith("http")) ?? "http://localhost:7777/mcp";
+const base = new URL(url).origin;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 if (imageDir) fs.mkdirSync(imageDir, { recursive: true });
 
@@ -24,7 +26,7 @@ console.log(`tools: ${tools.map((t) => t.name).join(", ")}`);
 let failures = 0;
 let imageCount = 0;
 
-type Expect = { error?: boolean; images?: number; includes?: string[] };
+type Expect = { error?: boolean; images?: number; includes?: string[]; excludes?: string[] };
 
 async function call(name: string, callArgs: Record<string, unknown>, expect: Expect = {}): Promise<string> {
   const res = await client.callTool({ name, arguments: callArgs });
@@ -39,11 +41,28 @@ async function call(name: string, callArgs: Record<string, unknown>, expect: Exp
   if (Boolean(res.isError) !== Boolean(expect.error)) problems.push(expect.error ? "expected an error" : "unexpected error");
   if (expect.images !== undefined && images.length !== expect.images) problems.push(`expected ${expect.images} image(s), got ${images.length}`);
   for (const s of expect.includes ?? []) if (!text.includes(s)) problems.push(`missing "${s}"`);
+  for (const s of expect.excludes ?? []) if (text.includes(s)) problems.push(`unexpected "${s}"`);
   if (problems.length) failures++;
   const status = problems.length ? `✗ ${problems.join("; ")}` : "✓";
   const imageNote = images.length ? ` [${images.length} image${images.length > 1 ? "s" : ""}, ${Math.round(images[0]!.data.length * 0.75 / 1024)} KB]` : "";
   console.log(`\n── ${name} ${status}${imageNote} ${JSON.stringify(callArgs).slice(0, 80)}\n${text}`);
   return text;
+}
+
+/** The browser side: REST calls as the web app makes them. */
+async function rest(method: string, route: string, body?: unknown, headers: Record<string, string> = {}): Promise<{ status: number; json: any }> {
+  const res = await fetch(`${base}${route}`, {
+    method,
+    headers: { ...(body === undefined ? {} : { "content-type": "application/json" }), ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const json = await res.json().catch(() => null);
+  return { status: res.status, json };
+}
+
+function check(label: string, ok: boolean, detail: unknown = ""): void {
+  if (!ok) failures++;
+  console.log(`\n── ${label} ${ok ? "✓" : `✗ ${typeof detail === "string" ? detail : JSON.stringify(detail).slice(0, 400)}`}`);
 }
 
 const bracket = fs.readFileSync(path.join(root, "spike/m0/parts/bracket.py"), "utf8");
@@ -55,7 +74,8 @@ await call("docs", {}, { includes: ["pitfalls"] });
 await call("docs", { topic: "printing" }, { includes: ["Overhangs"] });
 
 // M1 flow
-await call("create_project", { name: "Smoke test bracket", model: bracket }, { images: 1, includes: ["Build OK → v1"] });
+const created = await call("create_project", { name: "Smoke test bracket", model: bracket }, { images: 1, includes: ["Build OK → v1"] });
+const projectId = created.match(/\(id: ([^)]+)\)/)?.[1] ?? "";
 await call("view", { view_range: [1, 12] });
 await call("str_replace", { old_str: 'height = param("height", 15.0', new_str: 'height = param("height", 18.0' });
 await call("build", { summary: "Taller bracket (18 mm)" }, { images: 1, includes: ["v2", "thinnest wall"] });
@@ -72,6 +92,66 @@ await call("query", { code: 'b = parts["Bracket"]\nprint(round(b.volume, 1))\nb.
 await call("query", { code: 'parts["Nope"]' }, { error: true, includes: ["KeyError"] });
 await call("render", { views: ["top"], overhangs: true }, { images: 1 });
 await call("render", { views: ["front"], section: { axis: "y", offset: 2 } }, { images: 1, includes: ["section y = 2"] });
+
+// M3: links. The user picks the top face and a screw hole's rim in the viewport and copies a link.
+const idsText = await call("query", {
+  code: 'b = parts["Bracket"]\ntop = b.faces().sort_by(Axis.Z)[-1]\nrim = b.edges().filter_by(GeomType.CIRCLE).sort_by(Axis.X)[-1]\n[[i for i, f in enumerate(b.faces()) if f.wrapped.IsSame(top.wrapped)][0], [i for i, e in enumerate(b.edges()) if e.wrapped.IsSame(rim.wrapped)][0]]',
+});
+const [topFace, rimEdge] = JSON.parse(idsText.match(/\[\d+, \d+\]/)?.[0] ?? "[0, 0]") as [number, number];
+const camera = { position: [90, -120, 90], target: [0, 15, 9], up: [0, 0, 1], fov: 32 };
+const linked = await rest("POST", `/api/projects/${projectId}/links`, {
+  version: 2,
+  entities: [
+    { part: "Bracket", kind: "face", id: topFace },
+    { part: "Bracket", kind: "edge", id: rimEdge },
+  ],
+  camera,
+});
+check("copy link (browser API)", linked.status === 200 && /\/l\/[a-z0-9]+$/.test(linked.json?.link?.url ?? ""), linked.json);
+console.log(linked.json?.text);
+const linkUrl: string = linked.json?.link?.url ?? "";
+const described = await rest("POST", `/api/projects/${projectId}/describe`, { version: 2, entities: [{ part: "Bracket", kind: "vertex", id: 0 }] });
+check("describe selection", described.status === 200 && described.json?.entities?.[0]?.label?.startsWith("vertex at"), described.json);
+const record = await rest("GET", new URL(linkUrl || base).pathname, undefined, { accept: "application/json" });
+check("link URL serves the record to JSON clients", record.status === 200 && record.json?.entities?.length === 2, record.json);
+await call("resolve_link", { url: `Bracket · top face ${linkUrl}` }, { images: 1, includes: ["top face (planar, +Z", "(the latest version)", "sort_by(Axis.Z)[-1]", "circle Ø6.6 mm"] });
+await call("resolve_link", { url: "http://localhost:7777/l/zzzzzz" }, { error: true, includes: ["No link"] });
+
+// M3: the user drags the height slider (previews), then releases it: a user version, reported in since_last.
+const preview = await rest("POST", `/api/projects/${projectId}/preview`, { overrides: { height: 24 } });
+check("slider preview", preview.status === 200 && preview.json?.ok && preview.json?.parts?.[0]?.size?.[2] > 23.9, { status: preview.status, error: preview.json?.error });
+const released = await rest("POST", `/api/projects/${projectId}/params`, { name: "height", value: 20 });
+check("slider release saves a user version", released.status === 200 && released.json?.version === 3, released.json);
+await call("view", { view_range: [12, 13] }, { includes: ["since_last", "set param height 18.0 → 20.0 mm", "→ v3", 'param("height", 20.0'] });
+await call("view", { view_range: [12, 12] }, { excludes: ["since_last"] });
+// The linked top face moved up with the new height; resolve_link re-matches it.
+await call("resolve_link", { url: linkUrl }, { images: 1, includes: ["latest version is v3", "moved +2 mm in Z", "selector (v3)"] });
+await call("render", { link: linkUrl }, { images: 1 });
+
+// M3: a code edit in the browser. It must start from the current text, or it is refused.
+const source = (await rest("GET", `/api/projects/${projectId}`)).json.files["model.py"] as string;
+const edited = source.replace("screw_d = 3.4  # M3 clearance hole", "screw_d = 3.5  # M3 clearance hole, a bit looser");
+const saved = await rest("PUT", `/api/projects/${projectId}/files`, { files: [{ path: "model.py", content: edited, base: source }] });
+check("code save builds a user version", saved.status === 200 && saved.json?.version === 4, saved.json);
+const stale = await rest("PUT", `/api/projects/${projectId}/files`, { files: [{ path: "model.py", content: source, base: source }] });
+check("stale save is refused (409)", stale.status === 409 && stale.json?.conflict?.path === "model.py", stale.json);
+await call("list_versions", {}, { includes: ["since_last", "edited model.py line", "+ screw_d = 3.5", "v4 · user"] });
+
+// M3: while the agent has unbuilt edits, browser edits are locked until the user takes over.
+await call("str_replace", { old_str: "head_d = 6.6", new_str: "head_d = 6.8" });
+const lockedProject = (await rest("GET", `/api/projects/${projectId}`)).json;
+check("agent edit locks the editor", lockedProject.editLock?.by === "agent", lockedProject.editLock);
+const blocked = await rest("POST", `/api/projects/${projectId}/params`, { name: "wall", value: 3.6 });
+check("slider is refused while locked (423)", blocked.status === 423, blocked.json);
+await rest("POST", `/api/projects/${projectId}/takeover`, {});
+const unlocked = (await rest("GET", `/api/projects/${projectId}`)).json;
+check("take over unlocks", unlocked.editLock === null, unlocked.editLock);
+await call("build", { summary: "Bigger countersink heads", render: false }, { includes: ["since_last", "took over editing", "v5"] });
+
+// M3: the user reverts in the timeline.
+const reverted = await rest("POST", `/api/projects/${projectId}/revert`, { version: 2 });
+check("user revert", reverted.status === 200 && reverted.json?.version === 6, reverted.json);
+await call("view", { view_range: [13, 13] }, { includes: ["since_last", "reverted the files to v2 → v6", 'param("height", 18.0'] });
 
 await call("create_project", { name: "Smoke test box", model: box }, { images: 1, includes: ["Box", "Lid"] });
 await call(

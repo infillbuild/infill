@@ -8,9 +8,9 @@ const server = process.env.PARTSMITH_SERVER ?? "http://localhost:7777";
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
-  // three.js dominates the bundle; it is a local app, so one chunk is fine.
+  // three.js dominates the main bundle and Monaco its own lazy chunk (~4 MB); it is a local app, so big chunks are fine.
   build: {
-    chunkSizeWarningLimit: 1500,
+    chunkSizeWarningLimit: 4500,
     // Two pages: the app, and the headless render page the server drives for agent renders.
     rollupOptions: {
       input: {

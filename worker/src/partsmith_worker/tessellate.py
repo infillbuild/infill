@@ -1,8 +1,8 @@
 """Turn B-rep shapes into compact meshes for the viewport.
 
 Each face gets its own vertices, so shading is smooth within a face and sharp
-between faces. Face and edge order follows shape.faces() / shape.edges(), which
-keeps ids stable for picking and descriptors.
+between faces. Face, edge and vertex order follows shape.faces() / .edges() / .vertices(),
+so viewport picks map straight to entities (see entities.py).
 """
 
 from __future__ import annotations
@@ -52,6 +52,10 @@ def tessellate_part(name: str, color: str | None, shape: Any) -> tuple[dict[str,
         edge_ranges.append([point_count, len(pts)])
         point_count += len(pts)
 
+    vertex_positions = array("f")
+    for vertex in shape.vertices():
+        vertex_positions.extend((vertex.X, vertex.Y, vertex.Z))
+
     mesh = {
         "name": name,
         "color": color,
@@ -60,6 +64,7 @@ def tessellate_part(name: str, color: str | None, shape: Any) -> tuple[dict[str,
         "faceRanges": face_ranges,
         "edgePositions": _b64(edge_positions),
         "edgeRanges": edge_ranges,
+        "vertexPositions": _b64(vertex_positions),
     }
     return mesh, face_tess
 

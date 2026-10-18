@@ -6,14 +6,15 @@ import fastifyStatic from "@fastify/static";
 import websocket from "@fastify/websocket";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
+import { z } from "zod";
 import { config } from "./config.ts";
 import { events } from "./events.ts";
 import { GeometryWorker } from "./geometry.ts";
 import { createMcpServer } from "./mcp.ts";
 import { AgentRenderer } from "./renderer.ts";
-import { MATERIALS, PRINTERS } from "@partsmith/schemas";
+import { EntityRefSchema, MATERIALS, PRINTERS } from "@partsmith/schemas";
 import { Store } from "./store.ts";
-import { UserFacingError, Workspace } from "./workspace.ts";
+import { ConflictError, LockedError, UserFacingError, Workspace } from "./workspace.ts";
 
 const store = new Store(config.dbPath);
 const geometry = new GeometryWorker();
@@ -45,7 +46,10 @@ app.addHook("onRequest", async (req, reply) => {
 });
 
 app.setErrorHandler((err, _req, reply) => {
+  if (err instanceof ConflictError) return reply.code(409).send({ error: err.message, conflict: { path: err.path, current: err.current } });
+  if (err instanceof LockedError) return reply.code(423).send({ error: err.message, locked: true });
   if (err instanceof UserFacingError) return reply.code(400).send({ error: err.message });
+  if (err instanceof z.ZodError) return reply.code(400).send({ error: `Bad request: ${err.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ")}` });
   app.log.error(err);
   return reply.code(500).send({ error: err instanceof Error ? err.message : String(err) });
 });
@@ -143,6 +147,80 @@ app.post<ProjectParams & { Body: { version?: number } }>("/api/projects/:id/open
   events.activity(req.params.id, "open_in_slicer", `${config.slicerApp} (from browser)`);
   const out = await workspace.openInSlicer(req.params.id, req.body?.version);
   return { ok: true, path: out.path, version: out.version };
+});
+
+// -- human edits: parameters, code, reverts ---------------------------------------
+
+const Vec3 = z.tuple([z.number(), z.number(), z.number()]);
+const CameraSchema = z.object({ position: Vec3, target: Vec3, up: Vec3, fov: z.number().min(1).max(170) });
+const ParamValue = z.union([z.number(), z.string(), z.boolean()]);
+
+/** Live slider preview: a temporary build with overrides. Returns the mesh; nothing is saved. */
+app.post<ProjectParams>("/api/projects/:id/preview", async (req) => {
+  const body = z.object({ overrides: z.record(z.string(), ParamValue) }).parse(req.body);
+  const result = await workspace.preview(workspace.resolveProject(req.params.id).id, body.overrides);
+  return { ok: result.ok, mesh: result.mesh, parts: result.parts, error: result.error, durationMs: result.durationMs };
+});
+
+/** Slider release: rewrite the param() default in the code and build a user version. */
+app.post<ProjectParams>("/api/projects/:id/params", async (req) => {
+  const body = z.object({ name: z.string().min(1), value: ParamValue }).parse(req.body);
+  const projectId = workspace.resolveProject(req.params.id).id;
+  const outcome = await workspace.setParam(projectId, body.name, body.value);
+  return { ok: outcome.result.ok, version: outcome.version?.seq ?? null, unchanged: outcome.unchanged, error: outcome.result.error };
+});
+
+/** Code saved in the browser editor. 409 when a file changed underneath, 423 while the agent is mid-change. */
+app.put<ProjectParams>("/api/projects/:id/files", async (req) => {
+  const body = z
+    .object({
+      files: z.array(z.object({ path: z.string(), content: z.string(), base: z.string().nullable() })).min(1),
+      force: z.boolean().optional(),
+    })
+    .parse(req.body);
+  const projectId = workspace.resolveProject(req.params.id).id;
+  const outcome = await workspace.saveFiles(projectId, body.files, body.force);
+  return { ok: outcome.result.ok, version: outcome.version?.seq ?? null, unchanged: outcome.unchanged, error: outcome.result.error };
+});
+
+app.post<ProjectParams>("/api/projects/:id/takeover", async (req) => {
+  workspace.takeOver(workspace.resolveProject(req.params.id).id);
+  return { ok: true };
+});
+
+app.post<ProjectParams>("/api/projects/:id/revert", async (req) => {
+  const body = z.object({ version: z.number().int().positive() }).parse(req.body);
+  const outcome = await workspace.revert(workspace.resolveProject(req.params.id).id, body.version, "user");
+  return { ok: outcome.result.ok, version: outcome.version?.seq ?? null, error: outcome.result.error };
+});
+
+// -- picking and links ---------------------------------------------------------------
+
+const EntitiesBody = z.object({ version: z.number().int().positive(), entities: z.array(EntityRefSchema).min(1).max(50) });
+
+/** Descriptions of the current selection, for the selection panel. */
+app.post<ProjectParams>("/api/projects/:id/describe", async (req) => {
+  const body = EntitiesBody.parse(req.body);
+  return { entities: await workspace.describe(workspace.resolveProject(req.params.id).id, body.version, body.entities) };
+});
+
+/** Copy link: store an immutable link record and return the text for the clipboard. */
+app.post<ProjectParams>("/api/projects/:id/links", async (req) => {
+  const body = EntitiesBody.extend({ camera: CameraSchema.nullable().optional() }).parse(req.body);
+  const link = await workspace.createLink(workspace.resolveProject(req.params.id).id, body.version, body.entities, body.camera ?? null);
+  return { link, text: `${link.label} ${link.url}` };
+});
+
+app.get<{ Params: { id: string } }>("/api/links/:id", async (req) => workspace.link(req.params.id));
+
+/** The link URL itself: the app (which highlights the entities) for browsers, the record for JSON clients. */
+app.get<{ Params: { id: string } }>("/l/:id", async (req, reply) => {
+  const link = workspace.link(req.params.id);
+  const wantsHtml = (req.headers.accept ?? "").includes("text/html");
+  if (wantsHtml && fs.existsSync(path.join(config.webDist, "index.html"))) {
+    return reply.header("cache-control", "no-cache").sendFile("index.html");
+  }
+  return link;
 });
 
 // ---------------------------------------------------------------------------

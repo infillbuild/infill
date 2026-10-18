@@ -26,6 +26,7 @@ def main() -> None:
     # Import after the redirect: OCCT can print during import.
     from partsmith_worker import build as builder
     from partsmith_worker.export import export
+    from partsmith_worker.params import ParamEditError, set_param_default
 
     def send(msg: dict[str, Any]) -> None:
         out.write(json.dumps(msg, separators=(",", ":")) + "\n")
@@ -49,7 +50,19 @@ def main() -> None:
             if method == "ping":
                 result: Any = {"pong": True}
             elif method == "build":
-                result = builder.run_build(params.get("files", {}), params.get("overrides", {}), params.get("profile"))
+                result = builder.run_build(
+                    params.get("files", {}), params.get("overrides", {}), params.get("profile"), bool(params.get("preview"))
+                )
+            elif method == "describe":
+                result = builder.run_describe(
+                    params.get("files", {}), params.get("overrides", {}), params.get("profile"), params.get("entities", [])
+                )
+            elif method == "match":
+                result = builder.run_match(
+                    params.get("files", {}), params.get("overrides", {}), params.get("profile"), params.get("descriptors", [])
+                )
+            elif method == "set_param_default":
+                result = set_param_default(params.get("files", {}), params["name"], params.get("value"))
             elif method == "query":
                 result = builder.run_query(
                     params.get("files", {}), params.get("overrides", {}), params.get("profile"), params.get("code", "")
@@ -70,6 +83,8 @@ def main() -> None:
             send({"id": rid, "error": {"message": str(exc), "query": {"traceback": exc.traceback_text, "stdout": exc.stdout}}})
         except builder.ModelError as exc:
             send({"id": rid, "error": {"message": exc.info["message"], "model": exc.info}})
+        except ParamEditError as exc:
+            send({"id": rid, "error": {"message": str(exc), "user": True}})
         except Exception as exc:  # noqa: BLE001
             send({"id": rid, "error": {"message": f"{type(exc).__name__}: {exc}", "traceback": traceback.format_exc()}})
 

@@ -126,6 +126,7 @@ Assembly
 - render(views=["front"], section={"axis": "y", "offset": 0}) cuts the model to show the inside; the cut faces the matching standard view (x → right, y → front, z → top).
 - render(overhangs=true) paints unsupported overhangs red. render(highlight=[{"part": "Body", "faces": [3, 7]}]) highlights faces (ids = indices into part.faces()).
 - query(code) runs Python against the last build. Available: parts (dict name → shape), everything from build123d, interference, distance, clearance, profile. The last expression's value is returned.
+- resolve_link(url) turns a link the user pasted into entity descriptions with a selector each, e.g. parts["Body"].faces().sort_by(Axis.Z)[-1]. Selectors run in query; in model.py, select the same entity from your own variables (body.faces().sort_by(Axis.Z)[-1]).
 
 \`\`\`python
 # Sliding-lid box: put the lid where it ends up when closed and check nothing collides.

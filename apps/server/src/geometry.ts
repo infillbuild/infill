@@ -1,8 +1,21 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import path from "node:path";
 import readline from "node:readline";
-import { WorkerBuildResultSchema, type PrinterProfile, type WorkerBuildResult } from "@partsmith/schemas";
+import { z } from "zod";
+import {
+  EntityDescriptorSchema,
+  EntityMatchSchema,
+  WorkerBuildResultSchema,
+  type EntityDescriptor,
+  type EntityMatch,
+  type EntityRef,
+  type PrinterProfile,
+  type WorkerBuildResult,
+} from "@partsmith/schemas";
 import { config } from "./config.ts";
+
+/** A rewritten param() default: the new file text, and the literal before and after as written in the code. */
+export type ParamEdit = { path: string; content: string; old: unknown; new: unknown; oldText: string; newText: string; line: number };
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout };
 
@@ -32,11 +45,33 @@ export class GeometryWorker {
     return this.ensure();
   }
 
-  build(files: Record<string, string>, overrides: Record<string, unknown>, profile: PrinterProfile): Promise<WorkerBuildResult> {
+  /** Preview builds (slider drags) skip the slower printability checks. */
+  build(files: Record<string, string>, overrides: Record<string, unknown>, profile: PrinterProfile, preview = false): Promise<WorkerBuildResult> {
     return this.enqueue(async () => {
-      const raw = await this.call("build", { files, overrides, profile }, config.buildTimeoutMs);
+      const raw = await this.call("build", { files, overrides, profile, preview }, config.buildTimeoutMs);
       return WorkerBuildResultSchema.parse(raw);
     });
+  }
+
+  /** Stable descriptions of picked entities. */
+  describe(files: Record<string, string>, overrides: Record<string, unknown>, profile: PrinterProfile, entities: EntityRef[]): Promise<EntityDescriptor[]> {
+    return this.enqueue(async () => {
+      const raw = (await this.call("describe", { files, overrides, profile, entities }, config.buildTimeoutMs)) as { entities: unknown };
+      return z.array(EntityDescriptorSchema).parse(raw.entities);
+    });
+  }
+
+  /** Find described entities again in a (newer) build. */
+  match(files: Record<string, string>, overrides: Record<string, unknown>, profile: PrinterProfile, descriptors: EntityDescriptor[]): Promise<EntityMatch[]> {
+    return this.enqueue(async () => {
+      const raw = (await this.call("match", { files, overrides, profile, descriptors }, config.buildTimeoutMs)) as { matches: unknown };
+      return z.array(EntityMatchSchema).parse(raw.matches);
+    });
+  }
+
+  /** Rewrite the default of param(name, …) in whichever project file declares it. Pure text; nothing is built. */
+  setParamDefault(files: Record<string, string>, name: string, value: unknown): Promise<ParamEdit> {
+    return this.enqueue(() => this.call("set_param_default", { files, name, value }, 30_000) as Promise<ParamEdit>);
   }
 
   export(

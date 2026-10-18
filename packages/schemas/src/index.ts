@@ -19,6 +19,8 @@ export const PartMeshSchema = z.object({
   edgePositions: z.string(),
   /** Per edge: [firstPoint, pointCount]. Index = edge id within the part. */
   edgeRanges: z.array(z.tuple([z.number(), z.number()])),
+  /** Float32Array, xyz of every B-rep vertex. Index = vertex id within the part. Missing in meshes from before M3. */
+  vertexPositions: z.string().optional(),
 });
 export type PartMesh = z.infer<typeof PartMeshSchema>;
 
@@ -115,6 +117,84 @@ export type VersionSummary = {
 export type ProjectDetail = ProjectSummary & {
   files: Record<string, string>;
   versions: VersionSummary[];
+  /** Set while the agent has unbuilt edits: the browser editor and sliders are read-only until it builds or the user takes over. */
+  editLock: EditLock | null;
+};
+
+export type EditLock = { by: "agent"; since: string };
+
+// ---------------------------------------------------------------------------
+// Picking, entity descriptors and links
+// ---------------------------------------------------------------------------
+
+export type EntityKind = "face" | "edge" | "vertex";
+
+/** A picked B-rep entity. Ids are indices into part.faces() / .edges() / .vertices() of one build. */
+export const EntityRefSchema = z.object({
+  part: z.string(),
+  kind: z.enum(["face", "edge", "vertex"]),
+  id: z.number().int().nonnegative(),
+});
+export type EntityRef = z.infer<typeof EntityRefSchema>;
+
+/** A stable description of an entity, computed by the worker. Survives rebuilds; ids don't. */
+export const EntityDescriptorSchema = EntityRefSchema.extend({
+  /** Geometry type: plane, cylinder, cone, sphere, torus, bspline, … (faces); line, circle, … (edges); point (vertices). */
+  type: z.string(),
+  /** Short readable description, e.g. "top face (planar, +Z, 60 × 40 mm)". */
+  label: z.string(),
+  /** Center of mass (faces, edges) or position (vertices), mm. */
+  center: Vec3Schema,
+  /** A point on the entity itself (the center of a hole lies on its axis, not on the face). */
+  point: Vec3Schema,
+  bboxMin: Vec3Schema,
+  bboxMax: Vec3Schema,
+  size: Vec3Schema,
+  /** The whole part's bounding box, so matching can compare positions relative to the part after a resize. */
+  partMin: Vec3Schema.optional(),
+  partMax: Vec3Schema.optional(),
+  area: z.number().optional(),
+  length: z.number().optional(),
+  /** Planar faces: outward normal. */
+  normal: Vec3Schema.optional(),
+  /** Cylinders, cones, circles: axis direction. Lines: direction. */
+  axis: Vec3Schema.optional(),
+  radius: z.number().optional(),
+  /** Cylindrical faces: true for holes (surface curves away from the material). */
+  concave: z.boolean().optional(),
+  /** Neighbouring faces, e.g. "4 faces (4 plane)". */
+  adjacent: z.string().optional(),
+  /** Python that selects this entity in query, e.g. parts["Body"].faces().sort_by(Axis.Z)[-1]. */
+  selector: z.string(),
+});
+export type EntityDescriptor = z.infer<typeof EntityDescriptorSchema>;
+
+export const EntityMatchSchema = z.object({
+  /** same: unchanged · changed: found, but moved or resized · missing: no plausible match. */
+  status: z.enum(["same", "changed", "missing"]),
+  current: EntityDescriptorSchema.nullable(),
+  /** What changed, e.g. "moved +2 mm in Z; area 2400 → 2640 mm²". */
+  note: z.string(),
+  /** Another entity matched almost as well. */
+  ambiguous: z.boolean(),
+});
+export type EntityMatch = z.infer<typeof EntityMatchSchema>;
+
+/** Perspective camera of the view a link was made from. */
+export type CameraSpec = { position: [number, number, number]; target: [number, number, number]; up: [number, number, number]; fov: number };
+
+/** An immutable pointer to geometry, served at /l/<id>. */
+export type LinkRecord = {
+  id: string;
+  url: string;
+  projectId: string;
+  projectName: string;
+  /** The version the link was made on. */
+  seq: number;
+  createdAt: string;
+  label: string;
+  entities: EntityDescriptor[];
+  camera: CameraSpec | null;
 };
 
 export type BuildStatus = { state: "idle" } | { state: "building"; startedAt: string } | { state: "failed"; error: BuildError; at: string };
@@ -131,7 +211,9 @@ export type ServerEvent =
   | { type: "build.started"; projectId: string }
   | { type: "build.finished"; projectId: string; ok: boolean; version: number | null; error: BuildError | null }
   | { type: "activity"; projectId: string | null; tool: string; detail: string; at: string }
-  | { type: "profile.changed"; profile: PrinterProfile };
+  | { type: "profile.changed"; profile: PrinterProfile }
+  /** Edit lock or other project state changed; refetch the project. */
+  | { type: "project.changed"; projectId: string };
 
 // ---------------------------------------------------------------------------
 // Printer profiles

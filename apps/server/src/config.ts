@@ -23,7 +23,8 @@ export const config = {
   exportDir: path.join(dataDir, "exports"),
   repoRoot,
   workerDir: path.join(repoRoot, "worker"),
-  webDist: path.join(repoRoot, "apps", "web", "dist"),
+  /** The built web app. Override to test a build without touching the one a running server serves. */
+  webDist: process.env.PARTSMITH_WEB_DIST ?? path.join(repoRoot, "apps", "web", "dist"),
   uv: process.env.PARTSMITH_UV ?? "uv",
   python: process.env.PARTSMITH_PYTHON ?? "3.12",
   slicerApp: process.env.PARTSMITH_SLICER ?? "BambuStudio",

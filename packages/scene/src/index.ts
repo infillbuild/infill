@@ -1,11 +1,14 @@
 // Shared three.js scene for Partsmith: used by the browser viewport and the headless agent renderer.
 // Plain three.js, built-in materials only, no React. The caller owns the renderer and the render loop.
 import * as THREE from "three";
-import { decodeFloat32, decodeUint32, type MeshPayload, type PartMesh } from "@partsmith/schemas";
+import { decodeFloat32, decodeUint32, type CameraSpec, type EntityRef, type MeshPayload, type PartMesh } from "@partsmith/schemas";
 
 export type Theme = "light" | "dark";
 export type ViewName = "iso" | "front" | "top" | "right" | "bottom";
+/** A standard view, or "user": the camera a link was made from. */
+export type RenderView = ViewName | "user";
 export type Axis = "x" | "y" | "z";
+export type Vec3 = [number, number, number];
 
 export const PART_PALETTE = ["#4C8BF5", "#F59E0B", "#10B981", "#EF4444", "#8B5CF6", "#EC4899"];
 
@@ -16,7 +19,9 @@ const THEMES = {
 
 const OVERHANG_COLOR = "#ef4444";
 const LABEL_NDC_PER_PX = 0.0016;
+/** Highlights for the agent and selections in the viewport share one color, so "the yellow face" means the same to both. */
 const HIGHLIGHT_COLOR = "#facc15";
+const MEASURE_COLOR = "#0ea5e9";
 
 export const VIEW_DIRECTIONS: Record<ViewName, THREE.Vector3> = {
   iso: new THREE.Vector3(1, -1.25, 0.95).normalize(),
@@ -28,20 +33,50 @@ export const VIEW_DIRECTIONS: Record<ViewName, THREE.Vector3> = {
   bottom: new THREE.Vector3(0, -1e-4, -1).normalize(),
 };
 
+/** Highlight a whole part, or some of its faces, edges and vertices (ids = indices into part.faces() etc.). */
+export type Highlight = { part: string; faces?: number[]; edges?: number[]; vertices?: number[] };
+
+/**
+ * A section cut. The cut faces the matching standard view: x keeps x ≤ offset (seen from the right),
+ * y keeps y ≥ offset (seen from the front), z keeps z ≤ offset (seen from the top). flip keeps the other side.
+ */
+export type Section = { axis: Axis; offset: number; flip?: boolean };
+
+/** A point-to-point measurement: up to two fixed points, plus the point under the cursor while placing them. */
+export type Measurement = { points: Vec3[]; cursor?: Vec3 | null };
+
 /** What to show on top of the plain model. All optional; the default is the plain model. */
 export type DisplayOptions = {
   /** Paint downward faces steeper than `overhangDeg` from vertical (not resting on the plate) red. */
   overhangs?: boolean;
   overhangDeg?: number;
-  /** Highlight whole parts or specific faces (face ids = indices into part.faces()). Other parts are dimmed. */
-  highlight?: { part: string; faces?: number[] }[];
-  /**
-   * Cut the model with a plane. The cut faces the matching standard view:
-   * x keeps x ≤ offset (seen from the right), y keeps y ≥ offset (seen from the front), z keeps z ≤ offset (seen from the top).
-   */
-  section?: { axis: Axis; offset: number } | null;
+  /** Highlight parts or entities in yellow. Other parts are dimmed. */
+  highlight?: Highlight[];
+  section?: Section | null;
   /** Show part names. */
   labels?: boolean;
+  /** Picked entities (viewport): highlighted like `highlight`, without dimming anything. */
+  selection?: EntityRef[];
+  measure?: Measurement | null;
+};
+
+/** What is under the pointer. `snap` is where a measurement would attach (vertex, circle center or surface point). */
+export type PickResult =
+  | { type: "entity"; ref: EntityRef; point: THREE.Vector3; snap: THREE.Vector3; circle: boolean }
+  | { type: "section"; point: THREE.Vector3; snap: THREE.Vector3 };
+
+export type PickOptions = {
+  /** Pointer position in CSS pixels relative to the canvas, and the canvas size. */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  camera?: THREE.Camera;
+  /** Vertices and edges this close to the pointer (px) win over the face under it. */
+  vertexPx?: number;
+  edgePx?: number;
+  /** Snap to the centers of circular edges (for measuring hole spacing). */
+  circleCenters?: boolean;
 };
 
 export type PartSceneOptions = {
@@ -55,7 +90,18 @@ type PartEntry = {
   group: THREE.Group;
   geometry: THREE.BufferGeometry;
   mesh: THREE.Mesh;
+  /** Double-sided twin of the mesh for raycasting (back faces seen through a section cut are the cap). Not in the scene. */
+  pickMesh: THREE.Mesh;
   faceRanges: [number, number][];
+  /** B-rep edge polylines (xyz) and per-edge [firstPoint, pointCount]. */
+  edgePoints: Float32Array;
+  edgeRanges: [number, number][];
+  /** B-rep vertex positions (xyz), or null for meshes from before M3. */
+  vertices: Float32Array | null;
+  /** Centers of closed circular edges, by edge id. */
+  circles: Map<number, THREE.Vector3>;
+  /** Model size, for sizing edge and vertex highlights. */
+  diag: number;
   overlays: THREE.Object3D[];
 };
 
@@ -72,7 +118,12 @@ export class PartScene {
   private bounds = new THREE.Box3();
   private parts: PartEntry[] = [];
   private display: DisplayOptions = {};
+  private baseKey = "";
   private clipPlanes: THREE.Plane[] = [];
+  /** Viewport-only overlays that change often (selection, hover, measurement): rebuilt without touching the rest. */
+  private interactionGroup = new THREE.Group();
+  private hover: EntityRef | null = null;
+  private worldPerPixel: number | null = null;
 
   /** Renderer settings the scene expects (color space, shadows, clipping). */
   static configureRenderer(renderer: THREE.WebGLRenderer): void {
@@ -109,7 +160,7 @@ export class PartScene {
     this.shadowPlane.receiveShadow = true;
     this.shadowPlane.position.z = 0.02;
 
-    this.scene.add(this.plateGroup, this.shadowPlane, this.modelGroup);
+    this.scene.add(this.plateGroup, this.shadowPlane, this.modelGroup, this.interactionGroup);
     this.buildPlate();
     this.updateShadowFrustum();
   }
@@ -133,8 +184,11 @@ export class PartScene {
   setModel(payload: MeshPayload | null): boolean {
     const previous = this.bounds.clone();
     disposeGroup(this.modelGroup);
+    for (const p of this.parts) (p.pickMesh.material as THREE.Material).dispose();
     this.parts = [];
     this.bounds.makeEmpty();
+    this.baseKey = "";
+    this.hover = null;
     if (payload) {
       payload.parts.forEach((part, i) => {
         const entry = this.buildPart(part, i);
@@ -148,10 +202,118 @@ export class PartScene {
     return previous.isEmpty() || !boxesClose(previous, this.bounds);
   }
 
-  /** Overlays: overhangs, highlights, section cut and labels. Cheap to call repeatedly. */
+  /** Overlays: overhangs, highlights, section cut, labels, selection and measurement. Cheap to call repeatedly. */
   setDisplay(display: DisplayOptions): void {
     this.display = display;
     this.applyDisplay();
+  }
+
+  /** The entity under the pointer (viewport), drawn lighter than the selection. */
+  setHover(ref: EntityRef | null): void {
+    if (sameRef(ref, this.hover)) return;
+    this.hover = ref;
+    this.applyInteraction();
+  }
+
+  /**
+   * World units per screen pixel at the model, so selected edges and vertices keep a constant on-screen size.
+   * null sizes them relative to the model instead (agent renders).
+   */
+  setPixelScale(worldPerPixel: number | null): void {
+    if (worldPerPixel !== null && this.worldPerPixel !== null && Math.abs(worldPerPixel / this.worldPerPixel - 1) < 0.05) return;
+    this.worldPerPixel = worldPerPixel;
+    if (this.display.selection?.length || this.hover || this.display.measure) this.applyInteraction();
+  }
+
+  /** The perspective camera as a spec (stored with links). */
+  cameraSpec(target: THREE.Vector3): CameraSpec {
+    const c = this.camera;
+    return { position: c.position.toArray() as Vec3, target: target.toArray() as Vec3, up: c.up.toArray() as Vec3, fov: c.fov };
+  }
+
+  /** Move the perspective camera to a spec; returns its target. */
+  applyCameraSpec(spec: CameraSpec, aspect: number): THREE.Vector3 {
+    applySpec(this.camera, spec, aspect);
+    return new THREE.Vector3(...spec.target);
+  }
+
+  /**
+   * What is under the pointer: a vertex or edge within a few pixels, else the face hit, else the section cap.
+   * Hidden entities (behind the model or cut away by the section) are never picked.
+   */
+  pick(o: PickOptions): PickResult | null {
+    const camera = o.camera ?? this.camera;
+    camera.updateMatrixWorld();
+    const pointer = new THREE.Vector2(o.x, o.y);
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2((o.x / o.width) * 2 - 1, -(o.y / o.height) * 2 + 1), camera);
+    const toScreen = (p: THREE.Vector3, out: THREE.Vector2): boolean => {
+      const v = p.clone().project(camera);
+      if (v.z < -1 || v.z > 1) return false;
+      out.set(((v.x + 1) / 2) * o.width, ((1 - v.y) / 2) * o.height);
+      return true;
+    };
+
+    // Vertices, then edges: nearest on screen first, then the first one that is actually visible.
+    const vertexPx = o.vertexPx ?? 8;
+    const vertexHits: { d: number; part: PartEntry; id: number; p: THREE.Vector3 }[] = [];
+    const s = new THREE.Vector2();
+    for (const part of this.parts) {
+      const v = part.vertices;
+      if (!v) continue;
+      for (let i = 0; i < v.length / 3; i++) {
+        const p = new THREE.Vector3(v[3 * i], v[3 * i + 1], v[3 * i + 2]);
+        if (this.clipped(p) || !toScreen(p, s)) continue;
+        const d = s.distanceTo(pointer);
+        if (d <= vertexPx) vertexHits.push({ d, part, id: i, p });
+      }
+    }
+    vertexHits.sort((a, b) => a.d - b.d);
+    // Each visibility check is a raycast over the whole mesh, so only try the few nearest candidates.
+    for (const h of vertexHits.slice(0, 4)) {
+      if (this.visible(h.p, camera)) return { type: "entity", ref: { part: h.part.name, kind: "vertex", id: h.id }, point: h.p, snap: h.p, circle: false };
+    }
+
+    const edgePx = o.edgePx ?? 6;
+    const edgeHits: { d: number; part: PartEntry; id: number; p: THREE.Vector3 }[] = [];
+    const sa = new THREE.Vector2();
+    const sb = new THREE.Vector2();
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    for (const part of this.parts) {
+      const pts = part.edgePoints;
+      part.edgeRanges.forEach(([start, count], id) => {
+        let best: { d: number; p: THREE.Vector3 } | null = null;
+        for (let k = start; k < start + count - 1; k++) {
+          a.set(pts[3 * k]!, pts[3 * k + 1]!, pts[3 * k + 2]!);
+          b.set(pts[3 * k + 3]!, pts[3 * k + 4]!, pts[3 * k + 5]!);
+          if (!toScreen(a, sa) || !toScreen(b, sb)) continue;
+          const seg = sb.clone().sub(sa);
+          const len2 = seg.lengthSq();
+          const t = len2 > 1e-9 ? THREE.MathUtils.clamp(pointer.clone().sub(sa).dot(seg) / len2, 0, 1) : 0;
+          const d = sa.clone().addScaledVector(seg, t).distanceTo(pointer);
+          if (d > edgePx || (best && d >= best.d)) continue;
+          const p = a.clone().lerp(b, t);
+          if (!this.clipped(p)) best = { d, p };
+        }
+        if (best) edgeHits.push({ d: best.d, part, id, p: best.p });
+      });
+    }
+    edgeHits.sort((x, y) => x.d - y.d);
+    for (const h of edgeHits.slice(0, 4)) {
+      if (!this.visible(h.p, camera)) continue;
+      const center = o.circleCenters ? h.part.circles.get(h.id) : undefined;
+      return { type: "entity", ref: { part: h.part.name, kind: "edge", id: h.id }, point: h.p, snap: center?.clone() ?? h.p, circle: Boolean(center) };
+    }
+
+    const hit = this.firstSurface(ray);
+    if (!hit) return null;
+    if (hit.back && this.clipPlanes.length) {
+      // Looking into the cut: the cap shows the plane itself.
+      const onPlane = ray.ray.intersectPlane(this.clipPlanes[0]!, new THREE.Vector3()) ?? hit.point;
+      return { type: "section", point: onPlane, snap: onPlane };
+    }
+    return { type: "entity", ref: { part: hit.part.name, kind: "face", id: hit.faceId }, point: hit.point, snap: hit.point, circle: false };
   }
 
   /** Bounds of the model, or of the build plate when empty. */
@@ -167,13 +329,18 @@ export class PartScene {
     return target;
   }
 
-  /** A standalone camera for a view: orthographic for front/top/right (measurable), perspective for iso. */
-  cameraFor(view: ViewName, aspect: number): THREE.Camera {
+  /** A standalone camera for a view: orthographic for front/top/right (measurable), perspective for iso and the user's view. */
+  cameraFor(view: RenderView, aspect: number, user?: CameraSpec): THREE.Camera {
     const box = this.frameBounds();
-    if (view === "iso") {
+    if (view === "user" && user) {
+      const cam = new THREE.PerspectiveCamera(user.fov, aspect, 0.5, 20000);
+      applySpec(cam, user, aspect);
+      return cam;
+    }
+    if (view === "iso" || view === "user") {
       const cam = new THREE.PerspectiveCamera(this.camera.fov, aspect, 0.5, 20000);
       cam.up.set(0, 0, 1);
-      fitPerspective(cam, box, view, aspect, new THREE.Vector3());
+      fitPerspective(cam, box, "iso", aspect, new THREE.Vector3());
       return cam;
     }
     const center = box.getCenter(new THREE.Vector3());
@@ -223,6 +390,8 @@ export class PartScene {
   dispose(): void {
     disposeGroup(this.modelGroup);
     disposeGroup(this.plateGroup);
+    disposeGroup(this.interactionGroup);
+    for (const p of this.parts) (p.pickMesh.material as THREE.Material).dispose();
     this.shadowPlane.geometry.dispose();
     (this.shadowPlane.material as THREE.Material).dispose();
   }
@@ -256,6 +425,9 @@ export class PartScene {
     mesh.userData = { part: part.name, faceRanges: part.faceRanges, kind: "model" };
     group.add(mesh);
 
+    const pickMesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    pickMesh.updateMatrixWorld();
+
     const edgePoints = decodeFloat32(part.edgePositions);
     const segments: number[] = [];
     for (const [start, count] of part.edgeRanges) {
@@ -276,13 +448,69 @@ export class PartScene {
       edges.renderOrder = 1;
       group.add(edges);
     }
-    return { name: part.name, group, geometry, mesh, faceRanges: part.faceRanges as [number, number][], overlays: [] };
+    const edgeRanges = part.edgeRanges as [number, number][];
+    const box = geometry.boundingBox ?? (geometry.computeBoundingBox(), geometry.boundingBox!);
+    return {
+      name: part.name,
+      group,
+      geometry,
+      mesh,
+      pickMesh,
+      faceRanges: part.faceRanges as [number, number][],
+      edgePoints,
+      edgeRanges,
+      vertices: part.vertexPositions ? decodeFloat32(part.vertexPositions) : null,
+      circles: circleCenters(edgePoints, edgeRanges),
+      diag: Math.max(box.getSize(new THREE.Vector3()).length(), 1),
+      overlays: [],
+    };
+  }
+
+  private clipped(p: THREE.Vector3): boolean {
+    return this.clipPlanes.some((plane) => plane.distanceToPoint(p) < -1e-6);
+  }
+
+  /** The first visible (not cut away) triangle along a ray. */
+  private firstSurface(ray: THREE.Raycaster): { part: PartEntry; faceId: number; point: THREE.Vector3; distance: number; back: boolean } | null {
+    let best: { part: PartEntry; faceId: number; point: THREE.Vector3; distance: number; back: boolean } | null = null;
+    for (const part of this.parts) {
+      for (const h of ray.intersectObject(part.pickMesh, false)) {
+        if (this.clipped(h.point)) continue;
+        if (!best || h.distance < best.distance) {
+          const back = (h.face?.normal.dot(ray.ray.direction) ?? -1) > 0;
+          best = { part, faceId: findFace(part.faceRanges, h.faceIndex ?? 0), point: h.point.clone(), distance: h.distance, back };
+        }
+        break;
+      }
+    }
+    return best;
+  }
+
+  /** Nothing of the model lies between the camera and p. */
+  private visible(p: THREE.Vector3, camera: THREE.Camera): boolean {
+    const ndc = p.clone().project(camera);
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), camera);
+    const target = ray.ray.origin.distanceTo(p);
+    const hit = this.firstSurface(ray);
+    return !hit || hit.distance >= target - Math.max(2e-3 * target, 0.05);
   }
 
   private applyDisplay(): void {
     const d = this.display;
-    this.clipPlanes = d.section ? [sectionPlane(d.section.axis, d.section.offset)] : [];
-    const highlighted = new Map((d.highlight ?? []).map((h) => [h.part, h.faces]));
+    const key = JSON.stringify([d.overhangs, d.overhangDeg, d.highlight, d.section, d.labels, this.theme]);
+    if (key !== this.baseKey) {
+      this.baseKey = key;
+      this.applyBase();
+    }
+    this.applyInteraction();
+  }
+
+  /** Overlays that change rarely: clipping, dimming, caps, overhangs, highlights, labels. */
+  private applyBase(): void {
+    const d = this.display;
+    this.clipPlanes = d.section ? [sectionPlane(d.section)] : [];
+    const highlighted = new Map((d.highlight ?? []).map((h) => [h.part, h]));
     const dimOthers = highlighted.size > 0;
 
     for (const part of this.parts) {
@@ -325,10 +553,16 @@ export class PartScene {
       }
 
       if (isHighlighted) {
-        const faces = highlighted.get(part.name);
-        if (faces?.length) {
-          const idx = faceTriangles(part.geometry, part.faceRanges, faces);
-          if (idx.length) this.addOverlay(part, overlayMesh(part.geometry, idx, HIGHLIGHT_COLOR, 0.75, this.clipPlanes));
+        const h = highlighted.get(part.name)!;
+        const size = { edge: part.diag * 0.005, vertex: part.diag * 0.012 };
+        for (const obj of entityOverlays(part, h, HIGHLIGHT_COLOR, 0.8, size, this.clipPlanes)) this.addOverlay(part, obj);
+        // Highlighted edges and vertices also show faintly through the model, so hidden ones are still found.
+        const hidden = { part: h.part, edges: h.edges, vertices: h.vertices };
+        for (const obj of entityOverlays(part, hidden, HIGHLIGHT_COLOR, 0.3, size, this.clipPlanes)) {
+          obj.traverse((o) => {
+            if (o instanceof THREE.Mesh) (o.material as THREE.Material).depthTest = false;
+          });
+          this.addOverlay(part, obj);
         }
       }
 
@@ -340,6 +574,36 @@ export class PartScene {
           this.addOverlay(part, label);
         }
       }
+    }
+  }
+
+  /** Selection, hover and measurement: viewport overlays that change with every pointer move. */
+  private applyInteraction(): void {
+    disposeGroup(this.interactionGroup);
+    const d = this.display;
+    const byPart = new Map(this.parts.map((p) => [p.name, p]));
+    const px = (n: number, part: PartEntry, fallback: number) => (this.worldPerPixel !== null ? n * this.worldPerPixel : part.diag * fallback);
+    const draw = (refs: EntityRef[], opacity: number, widen: number) => {
+      const grouped = new Map<string, Highlight>();
+      for (const r of refs) {
+        const h = grouped.get(r.part) ?? { part: r.part, faces: [], edges: [], vertices: [] };
+        (r.kind === "face" ? h.faces! : r.kind === "edge" ? h.edges! : h.vertices!).push(r.id);
+        grouped.set(r.part, h);
+      }
+      for (const [name, h] of grouped) {
+        const part = byPart.get(name);
+        if (!part) continue;
+        const size = { edge: px(1.6 * widen, part, 0.004), vertex: px(4.5 * widen, part, 0.01) };
+        for (const obj of entityOverlays(part, h, HIGHLIGHT_COLOR, opacity, size, this.clipPlanes)) this.interactionGroup.add(obj);
+      }
+    };
+    if (d.selection?.length) draw(d.selection, 0.72, 1);
+    if (this.hover && !d.selection?.some((r) => sameRef(r, this.hover))) draw([this.hover], 0.38, 0.8);
+
+    const m = d.measure;
+    if (m && (m.points.length || m.cursor)) {
+      const scale = this.worldPerPixel ?? Math.max(this.frameBounds().getSize(new THREE.Vector3()).length(), 1) / 600;
+      for (const obj of measurementOverlays(m, scale, this.theme)) this.interactionGroup.add(obj);
     }
   }
 
@@ -413,11 +677,182 @@ function fitPerspective(camera: THREE.PerspectiveCamera, box: THREE.Box3, view: 
   camera.updateProjectionMatrix();
 }
 
-function sectionPlane(axis: Axis, offset: number): THREE.Plane {
+function sectionPlane({ axis, offset, flip }: Section): THREE.Plane {
   // three.js keeps the side where plane.distanceToPoint(p) >= 0.
-  if (axis === "x") return new THREE.Plane(new THREE.Vector3(-1, 0, 0), offset);
-  if (axis === "y") return new THREE.Plane(new THREE.Vector3(0, 1, 0), -offset);
-  return new THREE.Plane(new THREE.Vector3(0, 0, -1), offset);
+  const plane =
+    axis === "x"
+      ? new THREE.Plane(new THREE.Vector3(-1, 0, 0), offset)
+      : axis === "y"
+        ? new THREE.Plane(new THREE.Vector3(0, 1, 0), -offset)
+        : new THREE.Plane(new THREE.Vector3(0, 0, -1), offset);
+  return flip ? plane.negate() : plane;
+}
+
+function applySpec(camera: THREE.PerspectiveCamera, spec: CameraSpec, aspect: number): void {
+  const target = new THREE.Vector3(...spec.target);
+  camera.fov = spec.fov;
+  camera.aspect = aspect;
+  camera.up.set(...spec.up);
+  camera.position.set(...spec.position);
+  const distance = camera.position.distanceTo(target);
+  camera.near = Math.max(0.1, distance / 100);
+  camera.far = distance * 20 + 2000;
+  camera.lookAt(target);
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+}
+
+function sameRef(a: EntityRef | null | undefined, b: EntityRef | null | undefined): boolean {
+  return Boolean(a && b && a.part === b.part && a.kind === b.kind && a.id === b.id) || (!a && !b);
+}
+
+/** Face id for a triangle index (faceRanges are sorted by first triangle). */
+function findFace(faceRanges: [number, number][], triangle: number): number {
+  let lo = 0;
+  let hi = faceRanges.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (faceRanges[mid]![0] <= triangle) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
+/** Centers of closed edges whose points all lie at one distance from their centroid (holes, bosses). */
+function circleCenters(points: Float32Array, ranges: [number, number][]): Map<number, THREE.Vector3> {
+  const out = new Map<number, THREE.Vector3>();
+  ranges.forEach(([start, count], id) => {
+    if (count < 8) return;
+    const first = new THREE.Vector3(points[3 * start], points[3 * start + 1], points[3 * start + 2]);
+    const lastIndex = start + count - 1;
+    const last = new THREE.Vector3(points[3 * lastIndex], points[3 * lastIndex + 1], points[3 * lastIndex + 2]);
+    const c = new THREE.Vector3();
+    const pts: THREE.Vector3[] = [];
+    for (let k = start; k < lastIndex; k++) pts.push(new THREE.Vector3(points[3 * k], points[3 * k + 1], points[3 * k + 2]));
+    for (const p of pts) c.add(p);
+    c.divideScalar(pts.length);
+    const radii = pts.map((p) => p.distanceTo(c));
+    const r = radii.reduce((x, y) => x + y, 0) / radii.length;
+    if (first.distanceTo(last) > r * 0.02 || r < 1e-6) return;
+    if (radii.every((x) => Math.abs(x - r) < r * 0.02)) out.set(id, c);
+  });
+  return out;
+}
+
+/** Overlays for highlighted faces (tinted), edges (tubes) and vertices (dots) of one part. */
+function entityOverlays(
+  part: PartEntry,
+  h: Highlight,
+  color: string,
+  opacity: number,
+  size: { edge: number; vertex: number },
+  clip: THREE.Plane[],
+): THREE.Object3D[] {
+  const out: THREE.Object3D[] = [];
+  if (h.faces?.length) {
+    const idx = faceTriangles(part.geometry, part.faceRanges, h.faces);
+    if (idx.length) out.push(overlayMesh(part.geometry, idx, color, opacity, clip));
+  }
+  if (h.edges?.length) {
+    const material = new THREE.MeshBasicMaterial({ color, transparent: opacity < 0.8, opacity: Math.min(1, opacity + 0.2), clippingPlanes: clip });
+    const segments: [THREE.Vector3, THREE.Vector3][] = [];
+    for (const id of h.edges) {
+      const range = part.edgeRanges[id];
+      if (!range) continue;
+      const [start, count] = range;
+      const p = part.edgePoints;
+      for (let k = start; k < start + count - 1; k++) {
+        segments.push([
+          new THREE.Vector3(p[3 * k], p[3 * k + 1], p[3 * k + 2]),
+          new THREE.Vector3(p[3 * k + 3], p[3 * k + 4], p[3 * k + 5]),
+        ]);
+      }
+    }
+    if (segments.length) out.push(tubes(segments, size.edge, material));
+    else material.dispose();
+  }
+  if (h.vertices?.length && part.vertices) {
+    for (const id of h.vertices) {
+      const v = part.vertices;
+      if (3 * id + 2 >= v.length) continue;
+      const dot = new THREE.Mesh(
+        new THREE.SphereGeometry(size.vertex, 16, 12),
+        new THREE.MeshBasicMaterial({ color, transparent: opacity < 0.8, opacity: Math.min(1, opacity + 0.2), clippingPlanes: clip }),
+      );
+      dot.position.set(v[3 * id]!, v[3 * id + 1]!, v[3 * id + 2]!);
+      dot.renderOrder = 3;
+      dot.userData = { kind: "overlay" };
+      out.push(dot);
+    }
+  }
+  return out;
+}
+
+/** Thin cylinders along line segments, as one instanced mesh (lines are always 1 px wide in WebGL). */
+function tubes(segments: [THREE.Vector3, THREE.Vector3][], radius: number, material: THREE.Material): THREE.InstancedMesh {
+  const mesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 8, 1, false), material, segments.length);
+  const up = new THREE.Vector3(0, 1, 0);
+  const q = new THREE.Quaternion();
+  const m = new THREE.Matrix4();
+  segments.forEach(([a, b], i) => {
+    const dir = b.clone().sub(a);
+    const len = dir.length();
+    q.setFromUnitVectors(up, len > 1e-9 ? dir.divideScalar(len) : up);
+    // A little longer than the segment, so joints between segments don't show gaps.
+    m.compose(a.clone().add(b).multiplyScalar(0.5), q, new THREE.Vector3(radius, len + radius, radius));
+    mesh.setMatrixAt(i, m);
+  });
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.computeBoundingSphere();
+  mesh.renderOrder = 3;
+  mesh.userData = { kind: "overlay" };
+  return mesh;
+}
+
+/** A measurement: points, the line between them (dashed while placing), and the distance. Drawn on top of the model. */
+function measurementOverlays(m: Measurement, worldPerPixel: number, theme: Theme): THREE.Object3D[] {
+  const out: THREE.Object3D[] = [];
+  const pts = m.points.map((p) => new THREE.Vector3(...p));
+  const cursor = m.cursor ? new THREE.Vector3(...m.cursor) : null;
+  const dot = (p: THREE.Vector3, r: number, opacity: number) => {
+    const mesh = new THREE.Mesh(
+      new THREE.SphereGeometry(r * worldPerPixel, 16, 12),
+      new THREE.MeshBasicMaterial({ color: MEASURE_COLOR, depthTest: false, transparent: true, opacity }),
+    );
+    mesh.position.copy(p);
+    mesh.renderOrder = 20;
+    mesh.userData = { kind: "overlay" };
+    out.push(mesh);
+  };
+  pts.forEach((p) => dot(p, 4, 1));
+  const end = pts[1] ?? (pts[0] && cursor ? cursor : null);
+  if (cursor && pts.length < 2) dot(cursor, 3.5, 0.7);
+  if (pts[0] && end) {
+    const geometry = new THREE.BufferGeometry().setFromPoints([pts[0], end]);
+    const placing = !pts[1];
+    const line = new THREE.Line(
+      geometry,
+      placing
+        ? new THREE.LineDashedMaterial({ color: MEASURE_COLOR, depthTest: false, transparent: true, dashSize: 6 * worldPerPixel, gapSize: 4 * worldPerPixel })
+        : new THREE.LineBasicMaterial({ color: MEASURE_COLOR, depthTest: false, transparent: true }),
+    );
+    if (placing) line.computeLineDistances();
+    line.renderOrder = 19;
+    line.userData = { kind: "overlay" };
+    out.push(line);
+    const label = makeLabel(`${formatMm(pts[0].distanceTo(end))} mm`, theme);
+    if (label) {
+      label.position.copy(pts[0]).add(end).multiplyScalar(0.5);
+      label.center.set(0.5, -0.4);
+      label.renderOrder = 21;
+      out.push(label);
+    }
+  }
+  return out;
+}
+
+function formatMm(n: number): string {
+  return n >= 100 ? n.toFixed(1) : n.toFixed(2);
 }
 
 /** Triangle indices (into the index buffer, as vertex index triplets) facing down steeper than maxDeg from vertical. */
@@ -515,7 +950,7 @@ function lines(positions: number[], color: string): THREE.LineSegments {
 
 function disposeObject(obj: THREE.Object3D): void {
   obj.traverse((o) => {
-    if (o instanceof THREE.Mesh || o instanceof THREE.LineSegments || o instanceof THREE.Sprite) {
+    if (o instanceof THREE.Mesh || o instanceof THREE.Line || o instanceof THREE.Sprite) {
       // Section caps reuse the part's geometry: only dispose geometry an object owns.
       if (!o.userData.sharedGeometry && !(o instanceof THREE.Sprite)) o.geometry.dispose();
       const m = o.material as THREE.Material | THREE.Material[];
@@ -541,4 +976,5 @@ function boxesClose(a: THREE.Box3, b: THREE.Box3): boolean {
 }
 
 export { renderViews, type RenderViewsOptions } from "./render.ts";
+export type { CameraSpec, EntityRef } from "@partsmith/schemas";
 export { THREE };
