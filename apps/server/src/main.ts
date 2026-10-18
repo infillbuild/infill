@@ -1,0 +1,199 @@
+import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
+import fastifyStatic from "@fastify/static";
+import websocket from "@fastify/websocket";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
+import { config } from "./config.ts";
+import { events } from "./events.ts";
+import { GeometryWorker } from "./geometry.ts";
+import { createMcpServer } from "./mcp.ts";
+import { AgentRenderer } from "./renderer.ts";
+import { MATERIALS, PRINTERS } from "@partsmith/schemas";
+import { Store } from "./store.ts";
+import { UserFacingError, Workspace } from "./workspace.ts";
+
+const store = new Store(config.dbPath);
+const geometry = new GeometryWorker();
+const workspace = new Workspace(store, geometry);
+const renderer = new AgentRenderer();
+
+const app = Fastify({ logger: { level: process.env.PARTSMITH_LOG ?? "warn" }, bodyLimit: 20 * 1024 * 1024 });
+
+// ---------------------------------------------------------------------------
+// Local-only guard: reject requests whose Host or Origin isn't this machine
+// (protects the MCP endpoint and API against DNS rebinding).
+// ---------------------------------------------------------------------------
+
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+
+app.addHook("onRequest", async (req, reply) => {
+  const host = (req.headers.host ?? "").replace(/:\d+$/, "");
+  if (!LOCAL_HOSTS.has(host)) return reply.code(403).send({ error: `Forbidden host "${host}"` });
+  const origin = req.headers.origin;
+  if (origin) {
+    let ok = false;
+    try {
+      ok = LOCAL_HOSTS.has(new URL(origin).hostname);
+    } catch {
+      ok = false;
+    }
+    if (!ok) return reply.code(403).send({ error: `Forbidden origin "${origin}"` });
+  }
+});
+
+app.setErrorHandler((err, _req, reply) => {
+  if (err instanceof UserFacingError) return reply.code(400).send({ error: err.message });
+  app.log.error(err);
+  return reply.code(500).send({ error: err instanceof Error ? err.message : String(err) });
+});
+
+// ---------------------------------------------------------------------------
+// MCP (Streamable HTTP, one McpServer per session)
+// ---------------------------------------------------------------------------
+
+const mcpSessions = new Map<string, StreamableHTTPServerTransport>();
+
+app.post("/mcp", async (req, reply) => {
+  const sid = req.headers["mcp-session-id"];
+  let transport = typeof sid === "string" ? mcpSessions.get(sid) : undefined;
+  if (!transport) {
+    if (typeof sid === "string") {
+      return reply.code(404).send({ jsonrpc: "2.0", error: { code: -32001, message: "Session not found. Reinitialize." }, id: null });
+    }
+    if (!isInitializeRequest(req.body)) {
+      return reply.code(400).send({ jsonrpc: "2.0", error: { code: -32000, message: "Bad request: expected initialize" }, id: null });
+    }
+    const t = new StreamableHTTPServerTransport({
+      sessionIdGenerator: () => randomUUID(),
+      onsessioninitialized: (id) => {
+        mcpSessions.set(id, t);
+      },
+    });
+    t.onclose = () => {
+      if (t.sessionId) mcpSessions.delete(t.sessionId);
+    };
+    await createMcpServer(workspace, renderer).connect(t);
+    transport = t;
+  }
+  reply.hijack();
+  await transport.handleRequest(req.raw, reply.raw, req.body);
+});
+
+async function mcpSessionRequest(req: FastifyRequest, reply: FastifyReply) {
+  const sid = req.headers["mcp-session-id"];
+  const transport = typeof sid === "string" ? mcpSessions.get(sid) : undefined;
+  if (!transport) return reply.code(404).send({ error: "Session not found" });
+  reply.hijack();
+  await transport.handleRequest(req.raw, reply.raw);
+}
+app.get("/mcp", mcpSessionRequest);
+app.delete("/mcp", mcpSessionRequest);
+
+// ---------------------------------------------------------------------------
+// Browser API
+// ---------------------------------------------------------------------------
+
+type ProjectParams = { Params: { id: string } };
+
+app.get("/api/state", async () => {
+  const projects = workspace.listProjects();
+  let focused = workspace.focusedProject();
+  if (focused && !projects.some((p) => p.id === focused)) focused = null;
+  return {
+    focusedProjectId: focused ?? projects[0]?.id ?? null,
+    projects,
+    mcpUrl: `${config.publicUrl}/mcp`,
+    slicerApp: config.slicerApp,
+  };
+});
+
+app.get<ProjectParams>("/api/projects/:id", async (req) => workspace.detail(req.params.id));
+
+app.get("/api/profile", async () => ({ profile: workspace.profile(), printers: PRINTERS, materials: MATERIALS }));
+
+app.put<{ Body: { printerId: string; materialId: string } }>("/api/profile", async (req) => ({
+  profile: workspace.setProfile(req.body.printerId, req.body.materialId),
+}));
+
+app.post<ProjectParams>("/api/projects/:id/focus", async (req) => {
+  workspace.focus(workspace.resolveProject(req.params.id).id);
+  return { ok: true };
+});
+
+app.get<{ Params: { id: string; seq: string } }>("/api/projects/:id/versions/:seq/mesh", async (req, reply) => {
+  const data = workspace.meshJson(req.params.id, Number(req.params.seq));
+  if (!data) return reply.code(404).send({ error: "No mesh for that version" });
+  return reply.header("content-type", "application/json").header("cache-control", "public, max-age=31536000, immutable").send(data);
+});
+
+app.get<ProjectParams & { Querystring: { format?: string; version?: string } }>("/api/projects/:id/download", async (req, reply) => {
+  const format = (req.query.format ?? "3mf") as "3mf" | "stl" | "step";
+  if (!["3mf", "stl", "step"].includes(format)) throw new UserFacingError(`Unsupported format ${format}`);
+  const out = await workspace.export(req.params.id, format, req.query.version ? Number(req.query.version) : undefined);
+  return reply
+    .header("content-type", "application/octet-stream")
+    .header("content-disposition", `attachment; filename="${path.basename(out.path)}"`)
+    .send(fs.createReadStream(out.path));
+});
+
+app.post<ProjectParams & { Body: { version?: number } }>("/api/projects/:id/open-in-slicer", async (req) => {
+  events.activity(req.params.id, "open_in_slicer", `${config.slicerApp} (from browser)`);
+  const out = await workspace.openInSlicer(req.params.id, req.body?.version);
+  return { ok: true, path: out.path, version: out.version };
+});
+
+// ---------------------------------------------------------------------------
+// Live events
+// ---------------------------------------------------------------------------
+
+await app.register(websocket);
+app.get("/ws", { websocket: true }, (socket) => {
+  socket.send(JSON.stringify({ type: "hello", focusedProjectId: workspace.focusedProject() }));
+  const unsubscribe = events.subscribe((event) => {
+    if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(event));
+  });
+  socket.on("close", unsubscribe);
+});
+
+// ---------------------------------------------------------------------------
+// Built web app (production). In development, Vite serves the UI and proxies here.
+// ---------------------------------------------------------------------------
+
+if (fs.existsSync(path.join(config.webDist, "index.html"))) {
+  await app.register(fastifyStatic, { root: config.webDist });
+  app.setNotFoundHandler((req, reply) => {
+    const pathname = req.url.split("?")[0] ?? "";
+    const isPageRoute = !pathname.startsWith("/api/") && !pathname.startsWith("/mcp") && !/\.[a-z0-9]+$/i.test(pathname);
+    if (req.method === "GET" && isPageRoute) return reply.header("cache-control", "no-cache").sendFile("index.html");
+    return reply.code(404).send({ error: "Not found" });
+  });
+}
+
+// ---------------------------------------------------------------------------
+
+await app.listen({ port: config.port, host: config.host });
+console.log(`
+  Partsmith is running at ${config.publicUrl}
+
+  Connect Claude Code:
+    claude mcp add --transport http partsmith ${config.publicUrl}/mcp
+
+  Data: ${config.dataDir}
+`);
+
+geometry
+  .warmUp()
+  .then(() => console.log("  Geometry worker ready."))
+  .catch((err) => console.error("  Geometry worker failed to start:", err.message));
+
+const shutdown = async () => {
+  geometry.stop();
+  await renderer.close();
+  await app.close();
+  process.exit(0);
+};
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);

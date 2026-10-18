@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+*.3mf
+*.stl
+*.step
+spike/m0/out/
+
+# Local Claude Code session config (machine-specific paths)
+.claude/

@@ -1,0 +1,28 @@
+{
+  "name": "partsmith",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Agent-driven CAD workbench for 3D printing",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace @partsmith/server & npm run dev --workspace @partsmith/web & wait",
+    "build": "npm run build --workspace @partsmith/web",
+    "start": "npm run start --workspace @partsmith/server",
+    "typecheck": "tsc -p packages/schemas && tsc -p packages/scene && tsc -p apps/server && tsc -p apps/web",
+    "smoke": "tsx apps/server/scripts/smoke.ts",
+    "examples": "tsx apps/server/scripts/examples.ts",
+    "check-docs": "tsx apps/server/scripts/check-docs.ts"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.5",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

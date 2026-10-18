@@ -1,0 +1,34 @@
+// Headless render page: the server loads this in Chrome and calls window.partsmith.render().
+// Uses the same scene package as the viewport, so the agent sees what the user sees.
+import * as THREE from "three";
+import type { MeshPayload } from "@partsmith/schemas";
+import { PartScene, renderViews, type DisplayOptions, type ViewName } from "@partsmith/scene";
+
+export type RenderRequest = {
+  meshUrl: string;
+  display?: DisplayOptions;
+  views?: ViewName[];
+  tile?: [number, number];
+};
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+PartScene.configureRenderer(renderer);
+const scene = new PartScene({ theme: "light" });
+
+async function render(req: RenderRequest): Promise<string> {
+  const res = await fetch(req.meshUrl);
+  if (!res.ok) throw new Error(`mesh ${res.status}`);
+  const mesh = (await res.json()) as MeshPayload;
+  scene.setModel(mesh);
+  scene.setDisplay(req.display ?? {});
+  const [tw, th] = req.tile ?? [512, 384];
+  const canvas = renderViews(renderer, scene, { views: req.views, tileWidth: tw, tileHeight: th });
+  return canvas.toDataURL("image/png");
+}
+
+const gl = renderer.getContext();
+(window as unknown as { partsmith: unknown }).partsmith = {
+  ready: true,
+  info: { renderer: gl.getParameter(gl.RENDERER) as string, webgl2: renderer.capabilities.isWebGL2 },
+  render,
+};

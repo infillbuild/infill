@@ -1,0 +1,144 @@
+// Multi-view composite renders (for the agent, and later thumbnails).
+import * as THREE from "three";
+import type { PartScene, ViewName } from "./index.ts";
+
+export type RenderViewsOptions = {
+  views?: ViewName[];
+  tileWidth?: number;
+  tileHeight?: number;
+  /** CSS color behind the model. */
+  background?: string;
+  /** Text color for annotations. */
+  ink?: string;
+};
+
+const VIEW_TITLES: Record<ViewName, string> = {
+  iso: "ISO",
+  front: "FRONT · looking +Y",
+  top: "TOP · looking −Z",
+  right: "RIGHT · looking −X",
+  bottom: "BOTTOM · looking +Z (mirrored)",
+};
+
+const AXIS_COLORS = { X: "#e5484d", Y: "#30a46c", Z: "#3e63dd" };
+
+/**
+ * Render several views of the scene into one annotated image.
+ * Front/top/right are orthographic, so sizes can be compared directly; iso is perspective.
+ * The renderer should be created with preserveDrawingBuffer: true.
+ */
+export function renderViews(renderer: THREE.WebGLRenderer, scene: PartScene, options: RenderViewsOptions = {}): HTMLCanvasElement {
+  const views = options.views?.length ? options.views : (["iso", "front", "top", "right"] as ViewName[]);
+  const tw = options.tileWidth ?? 512;
+  const th = options.tileHeight ?? 384;
+  const cols = views.length === 1 ? 1 : 2;
+  const rows = Math.ceil(views.length / cols);
+  const width = cols * tw;
+  const height = rows * th;
+  const background = options.background ?? "#f4f5f7";
+  const ink = options.ink ?? "#14161b";
+
+  renderer.setPixelRatio(1);
+  renderer.setSize(width, height, false);
+  renderer.setClearColor(new THREE.Color(background), 1);
+  renderer.setScissorTest(false);
+  renderer.clear();
+  renderer.setScissorTest(true);
+
+  const cameras: THREE.Camera[] = [];
+  views.forEach((view, i) => {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const x = col * tw;
+    const y = (rows - 1 - row) * th; // WebGL origin is bottom-left
+    const cam = scene.cameraFor(view, tw / th);
+    cameras.push(cam);
+    scene.setShadows(view === "iso");
+    scene.setLabelScale(cam instanceof THREE.OrthographicCamera ? (cam.right - cam.left) / tw : null);
+    renderer.setViewport(x, y, tw, th);
+    renderer.setScissor(x, y, tw, th);
+    renderer.render(scene.scene, cam);
+  });
+  renderer.setScissorTest(false);
+  scene.setShadows(true);
+  scene.setLabelScale(null);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d")!;
+  ctx.drawImage(renderer.domElement, 0, 0, width, height);
+
+  const size = scene.frameBounds().getSize(new THREE.Vector3());
+  ctx.font = "600 13px ui-sans-serif, -apple-system, system-ui, sans-serif";
+  ctx.textBaseline = "top";
+  views.forEach((view, i) => {
+    const x0 = (i % cols) * tw;
+    const y0 = Math.floor(i / cols) * th;
+
+    ctx.fillStyle = ink;
+    ctx.globalAlpha = 0.85;
+    ctx.fillText(VIEW_TITLES[view], x0 + 12, y0 + 10);
+    ctx.globalAlpha = 0.6;
+    ctx.font = "12px ui-sans-serif, -apple-system, system-ui, sans-serif";
+    ctx.fillText(dimensionText(view, size), x0 + 12, y0 + 28);
+    ctx.font = "600 13px ui-sans-serif, -apple-system, system-ui, sans-serif";
+    ctx.globalAlpha = 1;
+
+    drawAxes(ctx, cameras[i]!, x0 + 34, y0 + th - 34, ink);
+
+    // Tile separators.
+    ctx.strokeStyle = ink;
+    ctx.globalAlpha = 0.12;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x0 + 0.5, y0 + 0.5, tw - 1, th - 1);
+    ctx.globalAlpha = 1;
+  });
+
+  return canvas;
+}
+
+function dimensionText(view: ViewName, s: THREE.Vector3): string {
+  const f = (n: number) => (Number.isInteger(Math.round(n * 10) / 10) ? Math.round(n).toString() : n.toFixed(1));
+  if (view === "front") return `X ${f(s.x)} × Z ${f(s.z)} mm`;
+  if (view === "top" || view === "bottom") return `X ${f(s.x)} × Y ${f(s.y)} mm`;
+  if (view === "right") return `Y ${f(s.y)} × Z ${f(s.z)} mm`;
+  return `${f(s.x)} × ${f(s.y)} × ${f(s.z)} mm (X × Y × Z)`;
+}
+
+function drawAxes(ctx: CanvasRenderingContext2D, camera: THREE.Camera, cx: number, cy: number, ink: string): void {
+  camera.updateMatrixWorld();
+  const inv = new THREE.Matrix4().copy(camera.matrixWorld).invert();
+  const axes: [keyof typeof AXIS_COLORS, THREE.Vector3][] = [
+    ["X", new THREE.Vector3(1, 0, 0)],
+    ["Y", new THREE.Vector3(0, 1, 0)],
+    ["Z", new THREE.Vector3(0, 0, 1)],
+  ];
+  const len = 20;
+  ctx.lineWidth = 2;
+  ctx.font = "600 11px ui-sans-serif, -apple-system, system-ui, sans-serif";
+  ctx.textBaseline = "middle";
+  for (const [label, dir] of axes) {
+    const v = dir.clone().transformDirection(inv); // camera space: x right, y up
+    const dx = v.x * len;
+    const dy = -v.y * len;
+    const color = AXIS_COLORS[label];
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    if (Math.hypot(dx, dy) < 3) {
+      // Pointing at or away from the viewer.
+      ctx.beginPath();
+      ctx.arc(cx, cy, 3, 0, Math.PI * 2);
+      v.z > 0 ? ctx.fill() : ctx.stroke();
+      ctx.fillText(label, cx + 6, cy - 8);
+      continue;
+    }
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + dx, cy + dy);
+    ctx.stroke();
+    ctx.fillText(label, cx + dx * 1.35 - 3, cy + dy * 1.35);
+  }
+  ctx.fillStyle = ink;
+  ctx.textBaseline = "top";
+}
