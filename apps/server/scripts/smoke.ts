@@ -168,6 +168,19 @@ await call("render", { highlight: [{ part: "Box", faces: rimIds }], labels: true
 await call("render", { overhangs: true, views: ["iso"] }, { images: 1 });
 await call("list_projects", {});
 
+// Deleting is browser-only: the agent has no tool for it, and can't keep using a deleted project.
+check("no delete tool for the agent", !tools.some((t) => /delete|remove/i.test(t.name)), tools.map((t) => t.name));
+const doomedText = await call("create_project", { name: "Smoke test delete me", model: bracket }, { images: 1 });
+const doomedId = doomedText.match(/id: ([^)]+)\)/)?.[1] ?? "";
+const deleted = await rest("DELETE", `/api/projects/${doomedId}`);
+check("DELETE /api/projects/:id", deleted.status === 200 && deleted.json?.deleted === doomedId, deleted);
+const again = await rest("DELETE", `/api/projects/${doomedId}`);
+check("deleting it again is a 400", again.status === 400, again);
+check("deleted project is gone from list_projects", !(await call("list_projects", {})).includes(doomedId));
+await call("build", { summary: "After delete" }, { error: true, includes: ["No project"] });
+const gone = await rest("GET", `/api/projects/${doomedId}`);
+check("its detail endpoint is gone", gone.status === 400, gone);
+
 await client.close();
 console.log(`\n${imageCount} image(s)${imageDir ? ` saved to ${imageDir}` : ""}`);
 console.log(failures ? `${failures} unexpected result(s)` : "All calls behaved as expected.");

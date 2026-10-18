@@ -207,6 +207,7 @@ export type ServerEvent =
   | { type: "hello"; focusedProjectId: string | null }
   | { type: "projects.changed" }
   | { type: "project.focused"; projectId: string }
+  | { type: "project.deleted"; projectId: string }
   | { type: "files.changed"; projectId: string; path: string; by: "agent" | "user" }
   | { type: "build.started"; projectId: string }
   | { type: "build.finished"; projectId: string; ok: boolean; version: number | null; error: BuildError | null }

@@ -107,6 +107,23 @@ export class Workspace {
     return { ...project, files: this.store.getFiles(projectId), versions, editLock: this.editLock(projectId) };
   }
 
+  /**
+   * Permanently delete a project with all its versions and links. Exported files are kept.
+   * Only the browser can do this: agents deliberately get no delete tool.
+   */
+  deleteProject(projectId: string): Promise<ProjectSummary> {
+    // Wait for an in-flight build of this project, so it can't write a version after the delete.
+    return this.withLock(projectId, async () => {
+      const project = this.store.getProject(projectId);
+      if (!project) throw new UserFacingError(`No project "${projectId}".`);
+      this.store.deleteProject(projectId);
+      for (const key of [...this.undo.keys()]) if (key.startsWith(`${projectId}:`)) this.undo.delete(key);
+      events.emit({ type: "project.deleted", projectId });
+      events.emit({ type: "projects.changed" });
+      return project;
+    });
+  }
+
   focus(projectId: string): void {
     this.store.setState("focusedProject", projectId);
     events.emit({ type: "project.focused", projectId });
@@ -416,7 +433,11 @@ export class Workspace {
   // -- builds and versions --------------------------------------------------
 
   build(projectId: string, summary: string, author: Author): Promise<BuildOutcome> {
-    return this.withLock(projectId, () => this.buildNow(projectId, summary, author));
+    return this.withLock(projectId, () => {
+      // A build queued behind a delete must not recreate the project's data.
+      if (!this.store.getProject(projectId)) throw new UserFacingError(`No project "${projectId}". It may have been deleted.`);
+      return this.buildNow(projectId, summary, author);
+    });
   }
 
   /** Build the working files. Callers hold the project lock. */

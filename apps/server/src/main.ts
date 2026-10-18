@@ -116,6 +116,11 @@ app.get("/api/state", async () => {
 
 app.get<ProjectParams>("/api/projects/:id", async (req) => workspace.detail(req.params.id));
 
+app.delete<ProjectParams>("/api/projects/:id", async (req) => {
+  const project = await workspace.deleteProject(req.params.id);
+  return { ok: true, deleted: project.id };
+});
+
 app.get("/api/profile", async () => ({ profile: workspace.profile(), printers: PRINTERS, materials: MATERIALS }));
 
 app.put<{ Body: { printerId: string; materialId: string } }>("/api/profile", async (req) => ({

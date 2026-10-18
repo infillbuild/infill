@@ -60,6 +60,7 @@ function send<T>(method: string, url: string, body?: unknown, signal?: AbortSign
 export const api = {
   state: () => fetch("/api/state").then((r) => json<AppState>(r)),
   project: (id: string) => fetch(`/api/projects/${id}`).then((r) => json<ProjectDetail>(r)),
+  deleteProject: (id: string) => fetch(`/api/projects/${id}`, { method: "DELETE" }).then((r) => json<{ ok: true; deleted: string }>(r)),
   focus: (id: string) => fetch(`/api/projects/${id}/focus`, { method: "POST" }).then((r) => json<{ ok: true }>(r)),
   openInSlicer: (id: string, version?: number) =>
     fetch(`/api/projects/${id}/open-in-slicer`, {

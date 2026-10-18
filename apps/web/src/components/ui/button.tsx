@@ -11,6 +11,7 @@ const buttonVariants = cva(
         secondary: "bg-secondary text-secondary-foreground hover:bg-secondary/80",
         outline: "border bg-card hover:bg-muted shadow-xs",
         ghost: "hover:bg-muted text-foreground/80 hover:text-foreground",
+        destructive: "bg-destructive text-white hover:bg-destructive/90 shadow-sm",
       },
       size: {
         default: "h-8 px-3",
@@ -22,7 +23,8 @@ const buttonVariants = cva(
   },
 );
 
-export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof buttonVariants> {}
+// React 19: ref is a regular prop, so ComponentProps<"button"> lets callers pass one.
+export type ButtonProps = React.ComponentProps<"button"> & VariantProps<typeof buttonVariants>;
 
 export function Button({ className, variant, size, ...props }: ButtonProps) {
   return <button className={cn(buttonVariants({ variant, size }), className)} {...props} />;

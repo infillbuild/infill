@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CameraSpec, EntityRef, LinkRecord, MeshPayload, ProjectDetail, ServerEvent } from "@partsmith/schemas";
+import type { CameraSpec, EntityRef, LinkRecord, MeshPayload, ProjectDetail, ProjectSummary, ServerEvent } from "@partsmith/schemas";
 import { PART_PALETTE, type DisplayOptions } from "@partsmith/scene";
 import { Bot, Check, Copy, Download, ExternalLink, History, Link2, Loader2, RotateCcw, SlidersHorizontal, User, X } from "lucide-react";
 import { ActivityFeed, type ActivityItem, type BuildState } from "@/components/Activity";
@@ -8,6 +8,7 @@ import { Sidebar } from "@/components/Sidebar";
 import { Viewport } from "@/components/Viewport";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/dialog";
 import { api, loadMesh, type AppState, type ParamValue, type ProfileState } from "@/lib/api";
 import { useNow, useServerEvents, useSystemTheme } from "@/lib/hooks";
 import { cn, relativeTime } from "@/lib/utils";
@@ -45,6 +46,9 @@ export default function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [profileState, setProfileState] = useState<ProfileState | null>(null);
   const [showOverhangs, setShowOverhangs] = useState(() => readFlag("partsmith.overhangs"));
+  const [pendingDelete, setPendingDelete] = useState<ProjectSummary | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const activityId = useRef(0);
   const selectedRef = useRef(selectedId);
   selectedRef.current = selectedId;
@@ -78,6 +82,37 @@ export default function App() {
   async function changeProfile(printerId: string, materialId: string) {
     const { profile } = await api.setProfile(printerId, materialId);
     setProfileState((s) => (s ? { ...s, profile } : s));
+  }
+
+  /** A project is gone (deleted here or in another tab): move on to the next one, or the empty state. */
+  const afterDeleted = (id: string) => {
+    setPendingDelete((p) => (p?.id === id ? null : p));
+    if (selectedRef.current === id) {
+      const next = appState?.projects.find((p) => p.id !== id);
+      setProject(null);
+      setLink(null);
+      setSelection({ seq: 0, refs: [] });
+      if (next) select(next.id, false);
+      else {
+        setSelectedId(null);
+        history.replaceState(null, "", "/");
+      }
+    }
+    void refreshState();
+  };
+
+  async function confirmDelete() {
+    if (!pendingDelete) return;
+    setDeleteBusy(true);
+    setDeleteError(null);
+    try {
+      await api.deleteProject(pendingDelete.id);
+      afterDeleted(pendingDelete.id);
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDeleteBusy(false);
+    }
   }
 
   // Select a project: update URL and load it.
@@ -234,6 +269,9 @@ export default function App() {
       case "projects.changed":
         void refreshState();
         break;
+      case "project.deleted":
+        afterDeleted(e.projectId);
+        break;
       case "project.focused":
         if (e.projectId !== current) select(e.projectId);
         void refreshState();
@@ -325,6 +363,10 @@ export default function App() {
         now={now}
         profile={profileState}
         onProfileChange={changeProfile}
+        onRequestDelete={(p) => {
+          setDeleteError(null);
+          setPendingDelete(p);
+        }}
       />
       <main className="flex min-w-0 flex-1 flex-col">
         {appState.projects.length === 0 ? (
@@ -437,6 +479,23 @@ export default function App() {
           </>
         )}
       </main>
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title={`Delete “${pendingDelete?.name ?? ""}”?`}
+        confirmLabel="Delete project"
+        destructive
+        busy={deleteBusy}
+        error={deleteError}
+        onConfirm={() => void confirmDelete()}
+        onCancel={() => setPendingDelete(null)}
+      >
+        <p>
+          This permanently deletes the project
+          {pendingDelete?.latestVersion ? ` and all ${pendingDelete.latestVersion} version${pendingDelete.latestVersion === 1 ? "" : "s"}` : ""}, its code and
+          its links. It can't be undone.
+        </p>
+        <p className="mt-2">Files you already exported (3MF, STEP, STL) stay in the exports folder.</p>
+      </ConfirmDialog>
     </div>
   );
 }

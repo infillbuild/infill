@@ -67,6 +67,7 @@ Browser ◀──WebSocket─────┘ live events, meshes
 
   The agent calls `resolve_link` and gets the entities described (type, size, normal or axis, a selector for its code), found again in the latest version if the model changed, and a render from your view with them highlighted. The agent never sees what you select otherwise.
 - **You can tweak directly.** Sliders preview while you drag and, on release, rewrite the `param()` default in the code and save a version. The Code tab is an editor (⌘S saves and builds). While the agent has unbuilt edits, both are read-only until it builds or you take over. Measure (M) snaps to vertices and hole centers; Section cuts the model along X, Y or Z. Older versions can be restored from History.
+- **Deleting is yours alone.** Hover a project in the sidebar and click the trash icon; a confirmation lists what goes (all versions, code, links). Exported files stay. Agents have no delete tool, and an agent that still has a deleted project open gets a clear error.
 - **Model scripts are plain build123d** plus two helpers from the `partsmith` library:
 
   ```python

@@ -144,6 +144,23 @@ export class Store {
     this.db.prepare(`UPDATE projects SET updated_at = ? WHERE id = ?`).run(new Date().toISOString(), id);
   }
 
+  /** Remove a project and everything that belongs to it, in one transaction. */
+  deleteProject(id: string): void {
+    this.db.exec("BEGIN");
+    try {
+      for (const table of ["files", "versions", "meshes", "links", "changes"]) {
+        this.db.prepare(`DELETE FROM ${table} WHERE project_id = ?`).run(id);
+      }
+      this.db.prepare(`DELETE FROM projects WHERE id = ?`).run(id);
+      this.db.prepare(`DELETE FROM state WHERE key = ?`).run(`edit:${id}`);
+      this.db.prepare(`DELETE FROM state WHERE key = 'focusedProject' AND value = ?`).run(id);
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+  }
+
   // -- files ----------------------------------------------------------------
 
   getFiles(projectId: string): Record<string, string> {

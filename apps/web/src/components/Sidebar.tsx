@@ -1,5 +1,5 @@
 import type { ProjectSummary } from "@partsmith/schemas";
-import { Printer } from "lucide-react";
+import { Printer, Trash2 } from "lucide-react";
 import type { ProfileState } from "@/lib/api";
 import { cn, relativeTime } from "@/lib/utils";
 
@@ -11,6 +11,7 @@ export function Sidebar({
   now,
   profile,
   onProfileChange,
+  onRequestDelete,
 }: {
   projects: ProjectSummary[];
   selectedId: string | null;
@@ -19,6 +20,7 @@ export function Sidebar({
   now: number;
   profile: ProfileState | null;
   onProfileChange: (printerId: string, materialId: string) => void;
+  onRequestDelete: (project: ProjectSummary) => void;
 }) {
   return (
     <nav className="flex h-full w-[232px] shrink-0 flex-col border-r bg-card">
@@ -33,11 +35,11 @@ export function Sidebar({
       <div className="px-4 pt-2 pb-1.5 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">Projects</div>
       <ul className="min-h-0 flex-1 space-y-px overflow-y-auto px-2 pb-3">
         {projects.map((p) => (
-          <li key={p.id}>
+          <li key={p.id} className="group relative">
             <button
               onClick={() => onSelect(p.id)}
               className={cn(
-                "w-full cursor-default rounded-md px-2 py-1.5 text-left transition-colors",
+                "w-full cursor-default rounded-md py-1.5 pr-8 pl-2 text-left transition-colors",
                 p.id === selectedId ? "bg-muted" : "hover:bg-muted/60",
               )}
             >
@@ -45,6 +47,14 @@ export function Sidebar({
               <div className="text-xs text-muted-foreground tabular-nums">
                 {p.latestVersion ? `v${p.latestVersion}` : "no build"} · {relativeTime(p.updatedAt, now)}
               </div>
+            </button>
+            <button
+              onClick={() => onRequestDelete(p)}
+              title={`Delete ${p.name}`}
+              aria-label={`Delete ${p.name}`}
+              className="absolute top-1/2 right-1.5 flex size-6 -translate-y-1/2 cursor-default items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:bg-destructive/12 hover:text-destructive focus-visible:opacity-100"
+            >
+              <Trash2 className="size-3.5" />
             </button>
           </li>
         ))}
