@@ -221,6 +221,24 @@ await call("build", { summary: "Hinge axis flipped (wrong)", render: false }, {
 });
 await call("undo_edit", {});
 await call("build", { summary: "Hinge axis restored", render: false }, { includes: ["swings freely from 0° to 110°"], excludes: ["PROBLEMS"] });
+// Picking another printer in the browser rebuilds the open project, so its plates follow the build volume.
+const startProfile = (await rest("GET", "/api/profile")).json.profile;
+const otherPrinter = startProfile.printer.id === "bambu-a1-mini" ? "bambu-p1s" : "bambu-a1-mini";
+await rest("PUT", "/api/profile", { printerId: otherPrinter, materialId: startProfile.material.id, projectId: hingedId });
+let rebuilt: any = null;
+for (let i = 0; i < 60 && !rebuilt; i++) {
+  await new Promise((r) => setTimeout(r, 500));
+  rebuilt = (await rest("GET", `/api/projects/${hingedId}`)).json.versions.find((v: any) => v.summary.startsWith("Rebuilt for"));
+}
+const rebuiltMesh = rebuilt ? await fetch(`${base}/api/projects/${hingedId}/versions/${rebuilt.seq}/mesh`).then((r) => r.json() as Promise<any>) : null;
+const expectedPlate = otherPrinter === "bambu-a1-mini" ? 180 : 256;
+check("printer change rebuilds the open project for its plate", rebuilt?.author === "user" && rebuiltMesh?.plates?.[0]?.size?.[0] === expectedPlate, {
+  rebuilt: rebuilt?.summary,
+  plate: rebuiltMesh?.plates?.[0]?.size,
+});
+await call("list_versions", {}, { includes: ["since_last", "changed the printer profile", "rebuilt the project for"] });
+await rest("PUT", "/api/profile", { printerId: startProfile.printer.id, materialId: startProfile.material.id });
+
 // The converted sliding-lid example: a flat fit, judged against clearance("sliding").
 await call("create_project", { name: "Smoke test sliding lid", model: slideBox }, {
   images: 1,

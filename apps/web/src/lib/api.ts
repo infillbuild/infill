@@ -69,11 +69,11 @@ export const api = {
       body: JSON.stringify({ version, plate }),
     }).then((r) => json<{ ok: true; path: string; version: number; plate: number | null; plates: number }>(r)),
   profile: () => fetch("/api/profile").then((r) => json<ProfileState>(r)),
-  setProfile: (printerId: string, materialId: string) =>
+  setProfile: (printerId: string, materialId: string, projectId?: string) =>
     fetch("/api/profile", {
       method: "PUT",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ printerId, materialId }),
+      body: JSON.stringify({ printerId, materialId, projectId }),
     }).then((r) => json<{ profile: PrinterProfile }>(r)),
   downloadUrl: (id: string, format: "3mf" | "stl" | "step", version?: number, plate?: number) =>
     `/api/projects/${id}/download?format=${format}${version ? `&version=${version}` : ""}${plate ? `&plate=${plate}` : ""}`,

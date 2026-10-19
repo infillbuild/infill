@@ -13,8 +13,8 @@ export type Vec3 = [number, number, number];
 export const PART_PALETTE = ["#4C8BF5", "#F59E0B", "#10B981", "#EF4444", "#8B5CF6", "#EC4899"];
 
 const THEMES = {
-  light: { plate: "#e9eaed", gridMinor: "#d9dbe0", gridMajor: "#c4c7ce", plateEdge: "#b9bcc4", edges: "#11141b", edgeOpacity: 0.7, shadow: 0.16, cap: "#7c818c" },
-  dark: { plate: "#1d1f24", gridMinor: "#2d3038", gridMajor: "#3c4049", plateEdge: "#4a4e58", edges: "#05060a", edgeOpacity: 0.8, shadow: 0.35, cap: "#5b606b" },
+  light: { plate: "#e9eaed", gridMinor: "#d9dbe0", gridMajor: "#c4c7ce", plateEdge: "#b9bcc4", edges: "#11141b", edgeOpacity: 0.7, shadow: 0.16, cap: "#7c818c", guide: "#a9adb5" },
+  dark: { plate: "#1d1f24", gridMinor: "#2d3038", gridMajor: "#3c4049", plateEdge: "#4a4e58", edges: "#05060a", edgeOpacity: 0.8, shadow: 0.35, cap: "#5b606b", guide: "#5a5f6a" },
 } as const;
 
 const OVERHANG_COLOR = "#ef4444";
@@ -58,6 +58,8 @@ export type DisplayOptions = {
   section?: Section | null;
   /** Show part names. */
   labels?: boolean;
+  /** Subtle overall width, depth and height guides around the model (viewport). */
+  dimensions?: boolean;
   /** Picked entities (viewport): highlighted like `highlight`, without dimming anything. */
   selection?: EntityRef[];
   measure?: Measurement | null;
@@ -121,7 +123,11 @@ export class PartScene {
   private plateSize: [number, number];
   private payload: MeshPayload | null = null;
   private layout: Layout = { kind: "assembled" };
+  /** The infinite grid (assembled) or the build plate (plate layout). */
   private plateGroup = new THREE.Group();
+  /** Dimension guides and plate size labels. */
+  private guideGroup = new THREE.Group();
+  private groundZ = 0;
   private modelGroup = new THREE.Group();
   private shadowPlane: THREE.Mesh;
   private keyLight: THREE.DirectionalLight;
@@ -171,7 +177,7 @@ export class PartScene {
     this.shadowPlane.receiveShadow = true;
     this.shadowPlane.position.z = 0.02;
 
-    this.scene.add(this.plateGroup, this.shadowPlane, this.modelGroup, this.interactionGroup);
+    this.scene.add(this.plateGroup, this.guideGroup, this.shadowPlane, this.modelGroup, this.interactionGroup);
     this.buildPlate();
     this.updateShadowFrustum();
   }
@@ -205,12 +211,8 @@ export class PartScene {
     this.hover = null;
     this.payload = payload;
     this.layout = layout;
-    const plate = layout.kind === "plate" ? plateLayouts(payload)[layout.index - 1] : undefined;
-    const plateSize: [number, number] = plate ? [plate.size[0], plate.size[1]] : this.defaultPlate;
-    if (plateSize[0] !== this.plateSize[0] || plateSize[1] !== this.plateSize[1]) {
-      this.plateSize = plateSize;
-      this.buildPlate();
-    }
+    const plate = layout.kind === "plate" ? plateLayouts(payload, this.defaultPlate)[layout.index - 1] : undefined;
+    this.plateSize = plate ? [plate.size[0], plate.size[1]] : this.defaultPlate;
     if (payload) {
       const byName = new Map(payload.parts.map((part, i) => [part.name, { part, i }]));
       const placements = plate ? plate.items : instanceLayout(payload);
@@ -223,6 +225,9 @@ export class PartScene {
       }
       this.bounds.setFromObject(this.modelGroup);
     }
+    // Assembled models may reach below z = 0 (feet, a hinge axis); the floor goes under them.
+    this.groundZ = layout.kind === "assembled" && !this.bounds.isEmpty() ? Math.min(0, this.bounds.min.z) : 0;
+    this.buildPlate();
     this.updateShadowFrustum();
     this.applyDisplay();
     return previous.isEmpty() || !boxesClose(previous, this.bounds);
@@ -236,7 +241,7 @@ export class PartScene {
 
   /** How many plates the current model has (1 for meshes from before plates existed). */
   plateCount(): number {
-    return this.payload ? plateLayouts(this.payload).length : 0;
+    return this.payload ? plateLayouts(this.payload, this.defaultPlate).length : 0;
   }
 
   /** Overlays: overhangs, highlights, section cut, labels, selection and measurement. Cheap to call repeatedly. */
@@ -355,7 +360,23 @@ export class PartScene {
 
   /** Bounds of the model, or of the build plate when empty. */
   frameBounds(): THREE.Box3 {
-    if (!this.bounds.isEmpty()) return this.bounds.clone();
+    if (this.layout.kind === "plate") {
+      // The whole plate, with its size labels along the edges.
+      const [w, d] = this.plateSize;
+      const box = new THREE.Box3(new THREE.Vector3(-w / 2, -d / 2, 0), new THREE.Vector3(w / 2, d / 2, 10));
+      return this.bounds.isEmpty() ? box : box.union(this.bounds);
+    }
+    if (!this.bounds.isEmpty()) {
+      const box = this.bounds.clone();
+      // Room for the dimension guides around the model.
+      if (this.display.dimensions && this.layout.kind === "assembled") {
+        const pad = Math.max(2, box.getSize(new THREE.Vector3()).length() * 0.05) * 1.8;
+        box.min.x -= pad;
+        box.min.y -= pad;
+        box.max.x += pad;
+      }
+      return box;
+    }
     const [w, d] = this.plateSize;
     return new THREE.Box3(new THREE.Vector3(-w / 2, -d / 2, 0), new THREE.Vector3(w / 2, d / 2, 20));
   }
@@ -410,7 +431,7 @@ export class PartScene {
    * A number: world units per pixel, for orthographic cameras, where sprites are sized in world units.
    */
   setLabelScale(worldPerPixel: number | null): void {
-    this.modelGroup.traverse((obj) => {
+    this.scene.traverse((obj) => {
       if (!(obj instanceof THREE.Sprite) || !obj.userData.labelPx) return;
       const [w, h] = obj.userData.labelPx as [number, number];
       const material = obj.material as THREE.SpriteMaterial;
@@ -427,6 +448,7 @@ export class PartScene {
   dispose(): void {
     disposeGroup(this.modelGroup);
     disposeGroup(this.plateGroup);
+    disposeGroup(this.guideGroup);
     disposeGroup(this.interactionGroup);
     for (const p of this.parts) (p.pickMesh.material as THREE.Material).dispose();
     this.shadowPlane.geometry.dispose();
@@ -538,7 +560,7 @@ export class PartScene {
 
   private applyDisplay(): void {
     const d = this.display;
-    const key = JSON.stringify([d.overhangs, d.overhangDeg, d.highlight, d.section, d.labels, this.theme]);
+    const key = JSON.stringify([d.overhangs, d.overhangDeg, d.highlight, d.section, d.labels, d.dimensions, this.theme]);
     if (key !== this.baseKey) {
       this.baseKey = key;
       this.applyBase();
@@ -549,6 +571,7 @@ export class PartScene {
   /** Overlays that change rarely: clipping, dimming, caps, overhangs, highlights, labels. */
   private applyBase(): void {
     const d = this.display;
+    this.buildGuides();
     this.clipPlanes = d.section ? [sectionPlane(d.section)] : [];
     const highlights = d.highlight ?? [];
     const dimOthers = highlights.length > 0;
@@ -656,6 +679,15 @@ export class PartScene {
   private buildPlate(): void {
     disposeGroup(this.plateGroup);
     const theme = THEMES[this.theme];
+    if (this.layout.kind === "assembled") {
+      // An endless floor grid that fades out around the model.
+      const size = this.bounds.isEmpty() ? 200 : this.bounds.getSize(new THREE.Vector3()).length();
+      const center = this.bounds.isEmpty() ? new THREE.Vector3() : this.bounds.getCenter(new THREE.Vector3());
+      const grid = infiniteGrid(theme.gridMinor, theme.gridMajor, new THREE.Vector2(center.x, center.y), Math.max(400, size * 4));
+      grid.position.z = this.groundZ - 0.05;
+      this.plateGroup.add(grid);
+      return;
+    }
     const [w, d] = this.plateSize;
 
     const plate = new THREE.Mesh(
@@ -680,6 +712,46 @@ export class PartScene {
     this.plateGroup.add(lines([-w / 2, -d / 2, 0, w / 2, -d / 2, 0, w / 2, -d / 2, 0, w / 2, d / 2, 0, w / 2, d / 2, 0, -w / 2, d / 2, 0, -w / 2, d / 2, 0, -w / 2, -d / 2, 0], theme.plateEdge));
   }
 
+  /** Plate size labels (plate layout) and, when asked for, the model's overall dimensions (assembled). */
+  private buildGuides(): void {
+    disposeGroup(this.guideGroup);
+    const theme = THEMES[this.theme];
+    const add = (obj: THREE.Object3D | null) => obj && this.guideGroup.add(obj);
+    if (this.layout.kind === "plate") {
+      const [w, d] = this.plateSize;
+      const gap = Math.max(w, d) * 0.03;
+      add(guideLabel(`${guideMm(w)} mm`, new THREE.Vector3(0, -d / 2 - gap, 0), this.theme));
+      add(guideLabel(`${guideMm(d)} mm`, new THREE.Vector3(w / 2 + gap, 0, 0), this.theme));
+      return;
+    }
+    if (!this.display.dimensions || this.bounds.isEmpty()) return;
+    const b = this.bounds;
+    const size = b.getSize(new THREE.Vector3());
+    const gap = Math.max(2, size.length() * 0.05);
+    const tick = gap * 0.35;
+    const z = this.groundZ + 0.1; // above the shadow catcher, which writes depth
+    const x0 = b.min.x - gap;
+    const x1 = b.max.x + gap;
+    const y0 = b.min.y - gap;
+    const segs: number[] = [
+      // width along the front and depth along the right side, on the floor; height at the front-left corner
+      b.min.x, y0, z, b.max.x, y0, z,
+      b.min.x, y0 - tick, z, b.min.x, y0 + tick, z,
+      b.max.x, y0 - tick, z, b.max.x, y0 + tick, z,
+      x1, b.min.y, z, x1, b.max.y, z,
+      x1 - tick, b.min.y, z, x1 + tick, b.min.y, z,
+      x1 - tick, b.max.y, z, x1 + tick, b.max.y, z,
+      x0, y0, b.min.z, x0, y0, b.max.z,
+      x0 - tick, y0, b.min.z, x0 + tick, y0, b.min.z,
+      x0 - tick, y0, b.max.z, x0 + tick, y0, b.max.z,
+    ];
+    // Opaque, in a muted color: transparent lines lose the sort against the shadow catcher.
+    add(lines(segs, theme.guide));
+    add(guideLabel(`${guideMm(size.x)} mm`, new THREE.Vector3((b.min.x + b.max.x) / 2, y0 - 2 * tick, z), this.theme));
+    add(guideLabel(`${guideMm(size.y)} mm`, new THREE.Vector3(x1 + 2 * tick, (b.min.y + b.max.y) / 2, z), this.theme));
+    add(guideLabel(`${guideMm(size.z)} mm`, new THREE.Vector3(x0 - 2 * tick, y0, (b.min.z + b.max.z) / 2), this.theme));
+  }
+
   private updateShadowFrustum(): void {
     const box = this.frameBounds();
     const size = box.getSize(new THREE.Vector3());
@@ -696,7 +768,7 @@ export class PartScene {
     this.keyLight.position.copy(center).add(new THREE.Vector3(-0.35, -0.5, 1).normalize().multiplyScalar(600));
     cam.updateProjectionMatrix();
     this.shadowPlane.scale.set(extent * 3, extent * 3, 1);
-    this.shadowPlane.position.set(center.x, center.y, 0.02);
+    this.shadowPlane.position.set(center.x, center.y, this.groundZ + 0.02);
   }
 }
 
@@ -752,10 +824,86 @@ function instanceLayout(payload: MeshPayload): { name: string; part: string; mat
 }
 
 /** The plates; meshes from before plates have none, so everything is one plate, as modeled. */
-function plateLayouts(payload: MeshPayload | null): NonNullable<MeshPayload["plates"]> {
+function plateLayouts(payload: MeshPayload | null, plate: [number, number]): NonNullable<MeshPayload["plates"]> {
   if (!payload) return [];
   if (payload.plates?.length) return payload.plates;
-  return [{ index: 1, material: "", size: [256, 256, 256], items: payload.parts.map((p) => ({ part: p.name, name: p.name, matrix: IDENTITY })) }];
+  return [{ index: 1, material: "", size: [plate[0], plate[1], 256], items: payload.parts.map((p) => ({ part: p.name, name: p.name, matrix: IDENTITY })) }];
+}
+
+/** A floor grid without edges: 10 mm and 50 mm lines, antialiased, fading out with distance from the model. */
+function infiniteGrid(minor: string, major: string, center: THREE.Vector2, fade: number): THREE.Mesh {
+  const material = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: {
+      uMinor: { value: new THREE.Color(minor) },
+      uMajor: { value: new THREE.Color(major) },
+      uCenter: { value: center },
+      uFade: { value: fade },
+    },
+    vertexShader: `
+      varying vec2 vWorld;
+      void main() {
+        vec4 w = modelMatrix * vec4(position, 1.0);
+        vWorld = w.xy;
+        gl_Position = projectionMatrix * viewMatrix * w;
+      }`,
+    fragmentShader: `
+      uniform vec3 uMinor;
+      uniform vec3 uMajor;
+      uniform vec2 uCenter;
+      uniform float uFade;
+      varying vec2 vWorld;
+      float gridLine(float step) {
+        vec2 p = vWorld / step;
+        vec2 w = fwidth(p);
+        vec2 g = abs(fract(p - 0.5) - 0.5) / w;
+        // Lines closer together than a few pixels blur into a haze: fade them out.
+        return (1.0 - min(min(g.x, g.y), 1.0)) * (1.0 - smoothstep(0.15, 0.4, max(w.x, w.y)));
+      }
+      void main() {
+        float minorLine = gridLine(10.0);
+        float majorLine = gridLine(50.0);
+        float fade = 1.0 - smoothstep(uFade * 0.3, uFade, length(vWorld - uCenter));
+        float a = max(minorLine * 0.7, majorLine) * fade;
+        if (a < 0.004) discard;
+        gl_FragColor = vec4(mix(uMinor, uMajor, majorLine), a);
+        #include <colorspace_fragment>
+      }`,
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(fade * 2.2, fade * 2.2), material);
+  mesh.position.set(center.x, center.y, 0);
+  mesh.renderOrder = -1;
+  return mesh;
+}
+
+/** Small, muted text for guides: no background box, constant size on screen. */
+function guideLabel(text: string, at: THREE.Vector3, theme: Theme): THREE.Sprite | null {
+  if (typeof document === "undefined") return null;
+  const scale = 2;
+  const font = `500 ${11 * scale}px ui-sans-serif, -apple-system, system-ui, sans-serif`;
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d")!;
+  ctx.font = font;
+  const w = Math.ceil(ctx.measureText(text).width) + 8 * scale;
+  const h = 16 * scale;
+  canvas.width = w;
+  canvas.height = h;
+  ctx.font = font;
+  ctx.fillStyle = THEMES[theme].guide;
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "center";
+  ctx.fillText(text, w / 2, h / 2 + 1);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: false, sizeAttenuation: false, transparent: true }));
+  // Half the size of part labels: guides should stay in the background.
+  const px: [number, number] = [(w / scale) * 0.55, (h / scale) * 0.55];
+  sprite.scale.set(px[0] * LABEL_NDC_PER_PX, px[1] * LABEL_NDC_PER_PX, 1);
+  sprite.position.copy(at);
+  sprite.renderOrder = 9;
+  sprite.userData = { kind: "guide", labelPx: px };
+  return sprite;
 }
 
 function sameLayout(a: Layout, b: Layout): boolean {
@@ -930,6 +1078,11 @@ function measurementOverlays(m: Measurement, worldPerPixel: number, theme: Theme
     }
   }
   return out;
+}
+
+/** 60, 47.3: whole millimetres stay whole. */
+function guideMm(n: number): string {
+  return String(Math.round(n * 10) / 10);
 }
 
 function formatMm(n: number): string {

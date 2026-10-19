@@ -82,7 +82,8 @@ export default function App() {
     });
 
   async function changeProfile(printerId: string, materialId: string) {
-    const { profile } = await api.setProfile(printerId, materialId);
+    // The open project is rebuilt for the new printer and material (its plates and clearances follow).
+    const { profile } = await api.setProfile(printerId, materialId, selectedRef.current ?? undefined);
     setProfileState((s) => (s ? { ...s, profile } : s));
   }
 
@@ -317,7 +318,7 @@ export default function App() {
 
   const shownVersion = useMemo(() => project?.versions.find((v) => v.seq === shownSeq) ?? null, [project, shownSeq]);
   const display = useMemo<DisplayOptions>(
-    () => ({ overhangs: showOverhangs, overhangDeg: profileState?.profile.maxOverhangDeg ?? 45 }),
+    () => ({ overhangs: showOverhangs, overhangDeg: profileState?.profile.maxOverhangDeg ?? 45, dimensions: true }),
     [showOverhangs, profileState?.profile.maxOverhangDeg],
   );
   const mesh = preview?.mesh ?? (loaded && loaded.seq === shownSeq ? loaded.mesh : null);

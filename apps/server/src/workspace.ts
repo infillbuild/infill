@@ -158,6 +158,20 @@ export class Workspace {
     return profile;
   }
 
+  /**
+   * After the user picks another printer or material in the browser: rebuild the open project, so its plates and
+   * clearances match what is selected. Skipped while the agent has unbuilt edits (its next build uses the profile).
+   */
+  rebuildForProfile(projectId: string): Promise<BuildOutcome | null> {
+    return this.withLock(projectId, async () => {
+      if (!this.store.getProject(projectId) || !this.store.latestSeq(projectId) || this.editLock(projectId)) return null;
+      const p = this.profile();
+      const outcome = await this.buildNow(projectId, `Rebuilt for ${p.printer.name} · ${p.material.name}`, "user");
+      if (!outcome.unchanged) this.recordHumanBuild(projectId, "profile", `rebuilt the project for ${p.printer.name} · ${p.material.name}`, outcome);
+      return outcome;
+    });
+  }
+
   // -- files (text editor semantics) ----------------------------------------
 
   files(projectId: string): Record<string, string> {

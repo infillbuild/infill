@@ -12,7 +12,7 @@ import { events } from "./events.ts";
 import { GeometryWorker } from "./geometry.ts";
 import { createMcpServer } from "./mcp.ts";
 import { AgentRenderer } from "./renderer.ts";
-import { EntityRefSchema, MATERIALS, PRINTERS } from "@partsmith/schemas";
+import { EntityRefSchema, MATERIALS, PRINTERS, profileKey } from "@partsmith/schemas";
 import { Store } from "./store.ts";
 import { ConflictError, LockedError, UserFacingError, Workspace } from "./workspace.ts";
 
@@ -123,9 +123,15 @@ app.delete<ProjectParams>("/api/projects/:id", async (req) => {
 
 app.get("/api/profile", async () => ({ profile: workspace.profile(), printers: PRINTERS, materials: MATERIALS }));
 
-app.put<{ Body: { printerId: string; materialId: string } }>("/api/profile", async (req) => ({
-  profile: workspace.setProfile(req.body.printerId, req.body.materialId),
-}));
+app.put<{ Body: { printerId: string; materialId: string; projectId?: string } }>("/api/profile", async (req) => {
+  const before = profileKey(workspace.profile());
+  const profile = workspace.setProfile(req.body.printerId, req.body.materialId);
+  // The open project follows the selection: its plates and clearances depend on it. The build reports through events.
+  if (req.body.projectId && profileKey(profile) !== before) {
+    workspace.rebuildForProfile(req.body.projectId).catch((err) => console.warn("[profile] rebuild failed:", err instanceof Error ? err.message : err));
+  }
+  return { profile };
+});
 
 app.post<ProjectParams>("/api/projects/:id/focus", async (req) => {
   workspace.focus(workspace.resolveProject(req.params.id).id);

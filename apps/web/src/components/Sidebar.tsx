@@ -90,7 +90,7 @@ export function Sidebar({
             ))}
           </select>
           <p className="text-[11px] leading-snug text-muted-foreground">
-            Sliding fit {profile.profile.material.clearances.sliding} mm per side. Builds use this for clearance() and checks.
+            Sliding fit {profile.profile.material.clearances.sliding} mm per side. Changing it rebuilds the open project: clearances, checks and plates follow.
           </p>
         </div>
       )}
