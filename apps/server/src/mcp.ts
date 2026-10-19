@@ -221,6 +221,12 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer): McpServ
         .optional()
         .describe('"assembled" (default): instances where they go. "plates": a print plate as it will be printed; use with overhangs to check supports.'),
       plate: z.number().int().min(1).optional().describe("Which plate (1-based) for layout \"plates\". Default 1."),
+      zoom: z
+        .number()
+        .min(0.25)
+        .max(20)
+        .optional()
+        .describe("1 (default) fits the model, or the whole plate; 2 is twice as close, around the middle. Plates are packed around their center, so zooming in on a big plate shows small parts larger."),
       views: z
         .array(viewArg)
         .optional()
@@ -242,7 +248,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer): McpServ
       version: z.number().int().optional(),
       project: projectArg,
     },
-    async ({ layout, plate, views, section, overhangs, highlight, labels, link, version, project }) => {
+    async ({ layout, plate, zoom, views, section, overhangs, highlight, labels, link, version, project }) => {
       if (link) {
         const resolved = await ws.resolveLink(parseLinkId(link));
         events.activity(resolved.link.projectId, "render", `link ${resolved.link.id}`);
@@ -265,12 +271,14 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer): McpServ
         display,
         tile: single ? [900, 675] : undefined,
         layout: onPlate ? { kind: "plate", index } : { kind: "assembled" },
+        zoom,
       });
       const caption = [
         `v${v.seq} "${v.summary}"`,
         onPlate ? `plate ${index} of ${plates}${v.plates[index - 1] ? ` (${v.plates[index - 1]!.material})` : ""}, in print orientation` : "assembled",
         section ? `section ${section.axis} = ${section.offset} mm` : "",
         overhangs ? "overhangs in red" : "",
+        zoom && zoom !== 1 ? `zoom ${zoom}×` : "",
       ]
         .filter(Boolean)
         .join(" · ");

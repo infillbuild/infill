@@ -127,7 +127,8 @@ export class PartScene {
   private plateGroup = new THREE.Group();
   /** Dimension guides and plate size labels. */
   private guideGroup = new THREE.Group();
-  private groundZ = 0;
+  /** Which sides of the model the guides are drawn on, from where the camera is: "sx,sy". */
+  private guideSides = "";
   private modelGroup = new THREE.Group();
   private shadowPlane: THREE.Mesh;
   private keyLight: THREE.DirectionalLight;
@@ -225,8 +226,6 @@ export class PartScene {
       }
       this.bounds.setFromObject(this.modelGroup);
     }
-    // Assembled models may reach below z = 0 (feet, a hinge axis); the floor goes under them.
-    this.groundZ = layout.kind === "assembled" && !this.bounds.isEmpty() ? Math.min(0, this.bounds.min.z) : 0;
     this.buildPlate();
     this.updateShadowFrustum();
     this.applyDisplay();
@@ -358,6 +357,11 @@ export class PartScene {
     return { type: "entity", ref: refOf(hit.part, "face", hit.faceId), point: hit.point, snap: hit.point, circle: false };
   }
 
+  /** Bounds of what is shown (assembly or plate items), empty when nothing is. */
+  modelBounds(): THREE.Box3 {
+    return this.bounds.clone();
+  }
+
   /** Bounds of the model, or of the build plate when empty. */
   frameBounds(): THREE.Box3 {
     if (this.layout.kind === "plate") {
@@ -370,10 +374,11 @@ export class PartScene {
       const box = this.bounds.clone();
       // Room for the dimension guides around the model.
       if (this.display.dimensions && this.layout.kind === "assembled") {
-        const pad = Math.max(2, box.getSize(new THREE.Vector3()).length() * 0.05) * 1.8;
+        const pad = guideGap(box.getSize(new THREE.Vector3())) * 1.6;
         box.min.x -= pad;
         box.min.y -= pad;
         box.max.x += pad;
+        box.max.y += pad;
       }
       return box;
     }
@@ -388,11 +393,19 @@ export class PartScene {
   }
 
   /** A standalone camera for a view: orthographic for front/top/right (measurable), perspective for iso and the user's view. */
-  cameraFor(view: RenderView, aspect: number, user?: CameraSpec): THREE.Camera {
+  cameraFor(view: RenderView, aspect: number, user?: CameraSpec, zoom = 1): THREE.Camera {
     const box = this.frameBounds();
+    if (zoom !== 1) {
+      // Zoom in on the middle of the framed area (2 = twice as close).
+      const c = box.getCenter(new THREE.Vector3());
+      const half = box.getSize(new THREE.Vector3()).multiplyScalar(0.5 / zoom);
+      box.set(c.clone().sub(half), c.clone().add(half));
+    }
     if (view === "user" && user) {
       const cam = new THREE.PerspectiveCamera(user.fov, aspect, 0.5, 20000);
-      applySpec(cam, user, aspect);
+      const target = new THREE.Vector3(...user.target);
+      const position = new THREE.Vector3(...user.position).sub(target).divideScalar(zoom).add(target);
+      applySpec(cam, { ...user, position: position.toArray() as Vec3 }, aspect);
       return cam;
     }
     if (view === "iso" || view === "user") {
@@ -684,7 +697,7 @@ export class PartScene {
       const size = this.bounds.isEmpty() ? 200 : this.bounds.getSize(new THREE.Vector3()).length();
       const center = this.bounds.isEmpty() ? new THREE.Vector3() : this.bounds.getCenter(new THREE.Vector3());
       const grid = infiniteGrid(theme.gridMinor, theme.gridMajor, new THREE.Vector2(center.x, center.y), Math.max(400, size * 4));
-      grid.position.z = this.groundZ - 0.05;
+      grid.position.z = -0.05;
       this.plateGroup.add(grid);
       return;
     }
@@ -727,29 +740,43 @@ export class PartScene {
     if (!this.display.dimensions || this.bounds.isEmpty()) return;
     const b = this.bounds;
     const size = b.getSize(new THREE.Vector3());
-    const gap = Math.max(2, size.length() * 0.05);
-    const tick = gap * 0.35;
-    const z = this.groundZ + 0.1; // above the shadow catcher, which writes depth
-    const x0 = b.min.x - gap;
-    const x1 = b.max.x + gap;
-    const y0 = b.min.y - gap;
+    const center = b.getCenter(new THREE.Vector3());
+    // Width and depth run along the sides facing the camera, so the model never hides them; the height
+    // stands at the corner that is on the silhouette (near in Y, far in X).
+    const [sx = 1, sy = -1] = this.guideSides ? this.guideSides.split(",").map(Number) : [];
+    const gap = guideGap(size);
+    const tick = gap * 0.25;
+    const z = b.min.z + 0.1; // above the shadow catcher, which writes depth
+    const xNear = sx > 0 ? b.max.x + gap : b.min.x - gap;
+    const xFar = sx > 0 ? b.min.x - gap : b.max.x + gap;
+    const yNear = sy > 0 ? b.max.y + gap : b.min.y - gap;
     const segs: number[] = [
-      // width along the front and depth along the right side, on the floor; height at the front-left corner
-      b.min.x, y0, z, b.max.x, y0, z,
-      b.min.x, y0 - tick, z, b.min.x, y0 + tick, z,
-      b.max.x, y0 - tick, z, b.max.x, y0 + tick, z,
-      x1, b.min.y, z, x1, b.max.y, z,
-      x1 - tick, b.min.y, z, x1 + tick, b.min.y, z,
-      x1 - tick, b.max.y, z, x1 + tick, b.max.y, z,
-      x0, y0, b.min.z, x0, y0, b.max.z,
-      x0 - tick, y0, b.min.z, x0 + tick, y0, b.min.z,
-      x0 - tick, y0, b.max.z, x0 + tick, y0, b.max.z,
+      b.min.x, yNear, z, b.max.x, yNear, z,
+      b.min.x, yNear - tick, z, b.min.x, yNear + tick, z,
+      b.max.x, yNear - tick, z, b.max.x, yNear + tick, z,
+      xNear, b.min.y, z, xNear, b.max.y, z,
+      xNear - tick, b.min.y, z, xNear + tick, b.min.y, z,
+      xNear - tick, b.max.y, z, xNear + tick, b.max.y, z,
+      xFar, yNear, b.min.z, xFar, yNear, b.max.z,
+      xFar - tick, yNear, b.min.z, xFar + tick, yNear, b.min.z,
+      xFar - tick, yNear, b.max.z, xFar + tick, yNear, b.max.z,
     ];
     // Opaque, in a muted color: transparent lines lose the sort against the shadow catcher.
     add(lines(segs, theme.guide));
-    add(guideLabel(`${guideMm(size.x)} mm`, new THREE.Vector3((b.min.x + b.max.x) / 2, y0 - 2 * tick, z), this.theme));
-    add(guideLabel(`${guideMm(size.y)} mm`, new THREE.Vector3(x1 + 2 * tick, (b.min.y + b.max.y) / 2, z), this.theme));
-    add(guideLabel(`${guideMm(size.z)} mm`, new THREE.Vector3(x0 - 2 * tick, y0, (b.min.z + b.max.z) / 2), this.theme));
+    const out = 3 * tick;
+    add(guideLabel(`${guideMm(size.x)} mm`, new THREE.Vector3(center.x, yNear + sy * out, z), this.theme));
+    add(guideLabel(`${guideMm(size.y)} mm`, new THREE.Vector3(xNear + sx * out, center.y, z), this.theme));
+    add(guideLabel(`${guideMm(size.z)} mm`, new THREE.Vector3(xFar - sx * out, yNear, center.z), this.theme));
+  }
+
+  /** Call when the camera moves (viewport render loop): moves the dimension guides to the sides facing it. */
+  updateGuides(camera: THREE.Camera = this.camera): void {
+    if (!this.display.dimensions || this.layout.kind !== "assembled" || this.bounds.isEmpty()) return;
+    const c = this.bounds.getCenter(new THREE.Vector3());
+    const sides = `${camera.position.x >= c.x ? 1 : -1},${camera.position.y >= c.y ? 1 : -1}`;
+    if (sides === this.guideSides) return;
+    this.guideSides = sides;
+    this.buildGuides();
   }
 
   private updateShadowFrustum(): void {
@@ -768,7 +795,7 @@ export class PartScene {
     this.keyLight.position.copy(center).add(new THREE.Vector3(-0.35, -0.5, 1).normalize().multiplyScalar(600));
     cam.updateProjectionMatrix();
     this.shadowPlane.scale.set(extent * 3, extent * 3, 1);
-    this.shadowPlane.position.set(center.x, center.y, this.groundZ + 0.02);
+    this.shadowPlane.position.set(center.x, center.y, 0.02);
   }
 }
 
@@ -835,6 +862,7 @@ function infiniteGrid(minor: string, major: string, center: THREE.Vector2, fade:
   const material = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
+    side: THREE.DoubleSide, // seen from below too
     uniforms: {
       uMinor: { value: new THREE.Color(minor) },
       uMajor: { value: new THREE.Color(major) },
@@ -865,7 +893,8 @@ function infiniteGrid(minor: string, major: string, center: THREE.Vector2, fade:
         float minorLine = gridLine(10.0);
         float majorLine = gridLine(50.0);
         float fade = 1.0 - smoothstep(uFade * 0.3, uFade, length(vWorld - uCenter));
-        float a = max(minorLine * 0.7, majorLine) * fade;
+        // From below, the floor sits between the camera and the model: keep it faint.
+        float a = max(minorLine * 0.7, majorLine) * fade * (gl_FrontFacing ? 1.0 : 0.45);
         if (a < 0.004) discard;
         gl_FragColor = vec4(mix(uMinor, uMajor, majorLine), a);
         #include <colorspace_fragment>
@@ -881,7 +910,7 @@ function infiniteGrid(minor: string, major: string, center: THREE.Vector2, fade:
 function guideLabel(text: string, at: THREE.Vector3, theme: Theme): THREE.Sprite | null {
   if (typeof document === "undefined") return null;
   const scale = 2;
-  const font = `500 ${11 * scale}px ui-sans-serif, -apple-system, system-ui, sans-serif`;
+  const font = `400 ${11 * scale}px ui-sans-serif, -apple-system, system-ui, sans-serif`;
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d")!;
   ctx.font = font;
@@ -1078,6 +1107,11 @@ function measurementOverlays(m: Measurement, worldPerPixel: number, theme: Theme
     }
   }
   return out;
+}
+
+/** How far the dimension guides stand off the model. */
+function guideGap(size: THREE.Vector3): number {
+  return Math.max(4, size.length() * 0.1);
 }
 
 /** 60, 47.3: whole millimetres stay whole. */

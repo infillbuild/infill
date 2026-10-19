@@ -12,6 +12,7 @@ export type RenderRequest = {
   camera?: CameraSpec;
   /** Assembled (default) or one plate. */
   layout?: Layout;
+  zoom?: number;
 };
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -25,7 +26,7 @@ async function render(req: RenderRequest): Promise<string> {
   scene.setModel(mesh, req.layout ?? { kind: "assembled" });
   scene.setDisplay(req.display ?? {});
   const [tw, th] = req.tile ?? [512, 384];
-  const canvas = renderViews(renderer, scene, { views: req.views, camera: req.camera, tileWidth: tw, tileHeight: th });
+  const canvas = renderViews(renderer, scene, { views: req.views, camera: req.camera, tileWidth: tw, tileHeight: th, zoom: req.zoom });
   return canvas.toDataURL("image/png");
 }
 

@@ -197,6 +197,7 @@ const hinged = await call("create_project", { name: "Smoke test hinged box", mod
 const hingedId = hinged.match(/\(id: ([^)]+)\)/)?.[1] ?? "";
 await call("render", { layout: "plates", overhangs: true }, { images: 1, includes: ["plate 1 of 1", "in print orientation", "overhangs in red"] });
 await call("render", { layout: "assembled", views: ["iso"], labels: true }, { images: 1, includes: ["assembled"] });
+await call("render", { layout: "plates", zoom: 2, views: ["top"] }, { images: 1, includes: ["zoom 2×"] });
 await call("render", { plate: 2 }, { error: true, includes: ["no plate 2"] });
 await call(
   "query",

@@ -257,7 +257,7 @@ Assembly
   inspection: `# Checking your work
 
 - build(summary) returns the checks (per part in print orientation, instances, joints, plates) and a 4-view render of the assembly, plus plate 1 when it looks different.
-- render(layout="plates", plate=1, overhangs=true) shows a plate as it prints, with unsupported overhangs in red. render(layout="assembled") (the default) shows the assembly.
+- render(layout="plates", plate=1, overhangs=true) shows a plate as it prints, with unsupported overhangs in red. render(layout="assembled") (the default) shows the assembly. zoom=2 renders twice as close around the middle (plates are packed around their center).
 - render(views=["front"], section={"axis": "y", "offset": 0}) cuts the model to show the inside; the cut faces the matching standard view (x → right, y → front, z → top).
 - render(highlight=[{"part": "Body", "faces": [3, 7]}]) highlights faces (ids = indices into the part's faces()).
 - query(code) runs Python against the last build and returns the last expression's value. Available:

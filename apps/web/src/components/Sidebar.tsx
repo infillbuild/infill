@@ -1,5 +1,7 @@
+import { useState } from "react";
 import type { ProjectSummary } from "@partsmith/schemas";
 import { Printer, Trash2 } from "lucide-react";
+import { ConfirmDialog } from "@/components/ui/dialog";
 import type { ProfileState } from "@/lib/api";
 import { cn, relativeTime } from "@/lib/utils";
 
@@ -19,9 +21,10 @@ export function Sidebar({
   connected: boolean;
   now: number;
   profile: ProfileState | null;
-  onProfileChange: (printerId: string, materialId: string) => void;
+  onProfileChange: (printerId: string, materialId: string) => Promise<void>;
   onRequestDelete: (project: ProjectSummary) => void;
 }) {
+  const open = projects.find((p) => p.id === selectedId) ?? null;
   return (
     <nav className="flex h-full w-[232px] shrink-0 flex-col border-r bg-card">
       <div className="flex h-12 items-center gap-2 px-4">
@@ -60,40 +63,109 @@ export function Sidebar({
         ))}
         {projects.length === 0 && <li className="px-2 py-1 text-sm text-muted-foreground">None yet</li>}
       </ul>
-      {profile && (
-        <div className="space-y-1.5 border-t p-3">
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-            <Printer className="size-3.5" /> Printer
-          </div>
-          <select
-            aria-label="Printer"
-            value={profile.profile.printer.id}
-            onChange={(e) => onProfileChange(e.target.value, profile.profile.material.id)}
-            className="h-7 w-full rounded-md border bg-card px-1.5 text-xs"
-          >
-            {profile.printers.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Material"
-            value={profile.profile.material.id}
-            onChange={(e) => onProfileChange(profile.profile.printer.id, e.target.value)}
-            className="h-7 w-full rounded-md border bg-card px-1.5 text-xs"
-          >
-            {profile.materials.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </select>
-          <p className="text-[11px] leading-snug text-muted-foreground">
-            Sliding fit {profile.profile.material.clearances.sliding} mm per side. Changing it rebuilds the open project: clearances, checks and plates follow.
-          </p>
-        </div>
-      )}
+      {profile && <PrinterPicker profile={profile} openProject={open} onChange={onProfileChange} />}
     </nav>
+  );
+}
+
+/**
+ * The active printer and material, tucked away: switching rebuilds the open project (its clearances, checks and
+ * plates follow), so it goes through a confirmation.
+ */
+function PrinterPicker({
+  profile,
+  openProject,
+  onChange,
+}: {
+  profile: ProfileState;
+  openProject: ProjectSummary | null;
+  onChange: (printerId: string, materialId: string) => Promise<void>;
+}) {
+  const current = profile.profile;
+  const [draft, setDraft] = useState<{ printer: string; material: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const changed = draft !== null && (draft.printer !== current.printer.id || draft.material !== current.material.id);
+  const short = current.printer.name.replace(/^Bambu Lab /, "");
+
+  async function apply() {
+    if (!draft) return;
+    if (!changed) return setDraft(null);
+    setBusy(true);
+    setError(null);
+    try {
+      await onChange(draft.printer, draft.material);
+      setDraft(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="border-t px-3 py-2.5">
+      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <Printer className="size-3.5 shrink-0" />
+        <span className="min-w-0 truncate" title={`${current.printer.name} · ${current.material.name} · ${current.nozzle} mm nozzle`}>
+          {short} · {current.material.name}
+        </span>
+        <button
+          onClick={() => {
+            setError(null);
+            setDraft({ printer: current.printer.id, material: current.material.id });
+          }}
+          className="ml-auto shrink-0 cursor-default rounded px-1.5 py-0.5 text-[11px] font-medium hover:bg-muted hover:text-foreground"
+        >
+          Change
+        </button>
+      </div>
+      <ConfirmDialog
+        open={draft !== null}
+        title="Printer and material"
+        confirmLabel={changed && openProject ? "Switch and rebuild" : changed ? "Switch" : "Done"}
+        busy={busy}
+        error={error}
+        onConfirm={() => void apply()}
+        onCancel={() => setDraft(null)}
+      >
+        {draft && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-[5rem_1fr] items-center gap-2 text-foreground">
+              <label htmlFor="printer-select">Printer</label>
+              <select
+                id="printer-select"
+                value={draft.printer}
+                onChange={(e) => setDraft({ ...draft, printer: e.target.value })}
+                className="h-8 rounded-md border bg-card px-2 text-sm"
+              >
+                {profile.printers.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({p.buildVolume.slice(0, 2).join(" × ")} mm)
+                  </option>
+                ))}
+              </select>
+              <label htmlFor="material-select">Material</label>
+              <select
+                id="material-select"
+                value={draft.material}
+                onChange={(e) => setDraft({ ...draft, material: e.target.value })}
+                className="h-8 rounded-md border bg-card px-2 text-sm"
+              >
+                {profile.materials.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name} (sliding fit {m.clearances.sliding} mm)
+                  </option>
+                ))}
+              </select>
+            </div>
+            <p>
+              Applies to all projects from their next build. {openProject ? <>The open project, “{openProject.name}”, is rebuilt now as a new version: </> : "On the next build, "}
+              clearances, printability checks and the plate layout follow the printer and material. The agent is told about the change.
+            </p>
+          </div>
+        )}
+      </ConfirmDialog>
+    </div>
   );
 }

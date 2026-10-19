@@ -153,6 +153,7 @@ export function Viewport({
       // Keep selected edges and vertices a constant size on screen.
       const distance = scene.camera.position.distanceTo(controls.target);
       scene.setPixelScale((2 * distance * Math.tan(THREE.MathUtils.degToRad(scene.camera.fov) / 2)) / Math.max(1, el.clientHeight));
+      scene.updateGuides();
       renderer.render(scene.scene, scene.camera);
       raf = requestAnimationFrame(loop);
     };

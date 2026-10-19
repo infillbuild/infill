@@ -15,6 +15,8 @@ export type RenderRequest = {
   camera?: CameraSpec;
   /** Assembled (default) or one plate. */
   layout?: Layout;
+  /** 1 fits the model (or the whole plate); 2 is twice as close, around the middle. */
+  zoom?: number;
 };
 
 export class RenderUnavailable extends Error {}
@@ -53,7 +55,7 @@ export class AgentRenderer {
       const dataUrl = await withTimeout(
         page.evaluate(
           (r) => (window as unknown as { partsmith: { render: (r: unknown) => Promise<string> } }).partsmith.render(r),
-          { meshUrl, views: req.views, display: req.display, tile: req.tile, camera: req.camera, layout: req.layout },
+          { meshUrl, views: req.views, display: req.display, tile: req.tile, camera: req.camera, layout: req.layout, zoom: req.zoom },
         ),
         30_000,
         "render timed out",

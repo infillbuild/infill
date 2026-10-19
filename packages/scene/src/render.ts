@@ -13,6 +13,8 @@ export type RenderViewsOptions = {
   background?: string;
   /** Text color for annotations. */
   ink?: string;
+  /** 1 fits the model (or the plate); 2 is twice as close, around the middle. */
+  zoom?: number;
 };
 
 const VIEW_TITLES: Record<RenderView, string> = {
@@ -55,7 +57,7 @@ export function renderViews(renderer: THREE.WebGLRenderer, scene: PartScene, opt
     const row = Math.floor(i / cols);
     const x = col * tw;
     const y = (rows - 1 - row) * th; // WebGL origin is bottom-left
-    const cam = scene.cameraFor(view, tw / th, options.camera);
+    const cam = scene.cameraFor(view, tw / th, options.camera, options.zoom ?? 1);
     cameras.push(cam);
     scene.setShadows(view === "iso" || view === "user");
     scene.setLabelScale(cam instanceof THREE.OrthographicCamera ? (cam.right - cam.left) / tw : null);
@@ -73,7 +75,9 @@ export function renderViews(renderer: THREE.WebGLRenderer, scene: PartScene, opt
   const ctx = canvas.getContext("2d")!;
   ctx.drawImage(renderer.domElement, 0, 0, width, height);
 
-  const size = scene.frameBounds().getSize(new THREE.Vector3());
+  // The parts' size, not the framed area (which includes the plate in the plate layout).
+  const model = scene.modelBounds();
+  const size = (model.isEmpty() ? scene.frameBounds() : model).getSize(new THREE.Vector3());
   ctx.font = "600 13px ui-sans-serif, -apple-system, system-ui, sans-serif";
   ctx.textBaseline = "top";
   views.forEach((view, i) => {
