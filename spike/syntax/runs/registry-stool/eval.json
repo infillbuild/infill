@@ -1,0 +1,124 @@
+{
+  "syntax": "registry",
+  "run": "registry-stool",
+  "ok": true,
+  "errors": [],
+  "warnings": [],
+  "parts": [
+    {
+      "name": "Seat",
+      "count": 1,
+      "spares": 0,
+      "down": "+Z",
+      "orientation_from": "code",
+      "size": [
+        60.0,
+        60.0,
+        5.0
+      ],
+      "volume": 13560.9,
+      "solids": 1,
+      "fits": true,
+      "overhang_area": 0,
+      "thinnest_wall": 1.0
+    },
+    {
+      "name": "Leg",
+      "count": 4,
+      "spares": 0,
+      "down": "-Z",
+      "orientation_from": "code",
+      "size": [
+        6.0,
+        6.0,
+        45.0
+      ],
+      "volume": 1272.3,
+      "solids": 1,
+      "fits": true,
+      "overhang_area": 0,
+      "thinnest_wall": 5.998
+    }
+  ],
+  "instances": [
+    {
+      "name": "Seat",
+      "part": "Seat",
+      "at": [
+        0.0,
+        0.0,
+        41.0
+      ]
+    },
+    {
+      "name": "Leg #1",
+      "part": "Leg",
+      "at": [
+        20.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "name": "Leg #2",
+      "part": "Leg",
+      "at": [
+        0.0,
+        20.0,
+        0.0
+      ]
+    },
+    {
+      "name": "Leg #3",
+      "part": "Leg",
+      "at": [
+        -20.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "name": "Leg #4",
+      "part": "Leg",
+      "at": [
+        -0.0,
+        -20.0,
+        0.0
+      ]
+    }
+  ],
+  "joints": [
+    {
+      "a": "Seat",
+      "b": "Leg #1",
+      "kind": "press",
+      "state": "touching",
+      "gap": 0.0
+    },
+    {
+      "a": "Seat",
+      "b": "Leg #2",
+      "kind": "press",
+      "state": "touching",
+      "gap": 0.0
+    },
+    {
+      "a": "Seat",
+      "b": "Leg #3",
+      "kind": "press",
+      "state": "touching",
+      "gap": 0.0
+    },
+    {
+      "a": "Seat",
+      "b": "Leg #4",
+      "kind": "press",
+      "state": "touching",
+      "gap": 0.0
+    }
+  ],
+  "touching_without_joint": [],
+  "plates": 1,
+  "stdout": "",
+  "seconds": 1.5
+}

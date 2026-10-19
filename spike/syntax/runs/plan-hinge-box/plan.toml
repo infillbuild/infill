@@ -1,0 +1,12 @@
+# Box: open top up, as modeled. Knuckles have a gusset underneath.
+[part."Box"]
+down = "-Z"
+
+# Lid: upside down, so the flat top (and the flush, squared-off knuckle top) sits on the plate.
+[part."Lid"]
+down = "+Z"
+
+# Pin: stood upright on its end, so the round surface needs no support.
+[part."Pin"]
+down = "-X"
+spares = 1

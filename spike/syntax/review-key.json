@@ -1,0 +1,11 @@
+{
+  "stool/A": "plan",
+  "stool/B": "tree",
+  "stool/C": "registry",
+  "hinge-box/A": "plan",
+  "hinge-box/B": "tree",
+  "hinge-box/C": "registry",
+  "split-bridge/A": "tree",
+  "split-bridge/B": "registry",
+  "split-bridge/C": "plan"
+}

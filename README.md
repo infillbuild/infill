@@ -9,7 +9,7 @@ An agent-driven CAD workbench for 3D printing. You describe what you want; an AI
 - **M3** (human side: copy links, parameter sliders, code editing, measure and section in the viewport): done
 - **Next:** M4 (imports, requirements, visual polish)
 
-See [docs/concept-brief.md](docs/concept-brief.md) and [docs/architecture.md](docs/architecture.md).
+See [docs/concept-brief.md](docs/concept-brief.md) and [docs/architecture.md](docs/architecture.md). The next model API (parts, instances, joints, plates) is specified in [docs/design-parts-assemblies-plates.md](docs/design-parts-assemblies-plates.md), based on the experiment in [spike/syntax](spike/syntax/README.md).
 
 ## Quick start
 

@@ -1,0 +1,178 @@
+{
+  "syntax": "v2",
+  "run": "v2-split-bridge",
+  "ok": true,
+  "errors": [],
+  "warnings": [],
+  "parts": [
+    {
+      "name": "Left half",
+      "count": 1,
+      "spares": 0,
+      "down": "-Z",
+      "orientation_from": "code",
+      "size": [
+        200.0,
+        30.0,
+        60.0
+      ],
+      "volume": 254558.6,
+      "solids": 1,
+      "fits": true,
+      "overhang_area": 0,
+      "supports": "none",
+      "narrow_overhangs": 0,
+      "thinnest_wall": 12.851
+    },
+    {
+      "name": "Right half",
+      "count": 1,
+      "spares": 0,
+      "down": "-Z",
+      "orientation_from": "code",
+      "size": [
+        200.0,
+        30.0,
+        60.0
+      ],
+      "volume": 254558.6,
+      "solids": 1,
+      "fits": true,
+      "overhang_area": 0,
+      "supports": "none",
+      "narrow_overhangs": 0,
+      "thinnest_wall": 12.851
+    },
+    {
+      "name": "Dowel",
+      "count": 2,
+      "spares": 0,
+      "down": "-X",
+      "orientation_from": "code",
+      "size": [
+        4.0,
+        4.0,
+        16.0
+      ],
+      "volume": 201.1,
+      "solids": 1,
+      "fits": true,
+      "overhang_area": 0,
+      "supports": "none",
+      "narrow_overhangs": 0,
+      "thinnest_wall": 3.998
+    }
+  ],
+  "instances": [
+    {
+      "name": "Left half",
+      "part": "Left half",
+      "at": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "bounds": "x -200.0..0.0, y -15.0..15.0, z 0.0..60.0"
+    },
+    {
+      "name": "Right half",
+      "part": "Right half",
+      "at": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "bounds": "x 0.0..200.0, y -15.0..15.0, z 0.0..60.0"
+    },
+    {
+      "name": "Dowel #1",
+      "part": "Dowel",
+      "at": [
+        0.0,
+        0.0,
+        15.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "bounds": "x -8.0..8.0, y -2.0..2.0, z 13.0..17.0"
+    },
+    {
+      "name": "Dowel #2",
+      "part": "Dowel",
+      "at": [
+        0.0,
+        0.0,
+        45.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "bounds": "x -8.0..8.0, y -2.0..2.0, z 43.0..47.0"
+    }
+  ],
+  "joints": [
+    {
+      "a": "Left half",
+      "b": "Right half",
+      "kind": "glue",
+      "gap": 0.0,
+      "ok": true,
+      "state": "touching \u2713"
+    },
+    {
+      "a": "Dowel #1",
+      "b": "Left half",
+      "kind": "snug",
+      "gap": 0.15,
+      "ok": true,
+      "radial_gap": 0.15,
+      "state": "radial gap 0.15 mm (snug expects 0.15 \u2713)"
+    },
+    {
+      "a": "Dowel #1",
+      "b": "Right half",
+      "kind": "snug",
+      "gap": 0.15,
+      "ok": true,
+      "radial_gap": 0.15,
+      "state": "radial gap 0.15 mm (snug expects 0.15 \u2713)"
+    },
+    {
+      "a": "Dowel #2",
+      "b": "Left half",
+      "kind": "snug",
+      "gap": 0.15,
+      "ok": true,
+      "radial_gap": 0.15,
+      "state": "radial gap 0.15 mm (snug expects 0.15 \u2713)"
+    },
+    {
+      "a": "Dowel #2",
+      "b": "Right half",
+      "kind": "snug",
+      "gap": 0.15,
+      "ok": true,
+      "radial_gap": 0.15,
+      "state": "radial gap 0.15 mm (snug expects 0.15 \u2713)"
+    }
+  ],
+  "touching_without_joint": [],
+  "plates": 1,
+  "stdout": "",
+  "seconds": 1.56
+}

@@ -1,0 +1,4 @@
+{"t": "23:23:24", "ok": false, "kind": null, "errors": ["Sign plate: consists of 10 separate solids; a part must be one printed piece."]}
+{"t": "23:23:39", "ok": true, "kind": null, "errors": []}
+{"t": "23:24:00", "ok": false, "kind": "syntax", "errors": ["SyntaxError: '(' was never closed (model.py line 60)"]}
+{"t": "23:24:07", "ok": true, "kind": null, "errors": []}

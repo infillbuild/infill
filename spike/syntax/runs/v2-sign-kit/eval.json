@@ -1,0 +1,158 @@
+{
+  "syntax": "v2",
+  "run": "v2-sign-kit",
+  "ok": true,
+  "errors": [],
+  "warnings": [],
+  "parts": [
+    {
+      "name": "Base",
+      "count": 1,
+      "spares": 0,
+      "down": "-Z",
+      "orientation_from": "code",
+      "size": [
+        120.0,
+        40.0,
+        15.0
+      ],
+      "volume": 68360.1,
+      "solids": 1,
+      "fits": true,
+      "overhang_area": 0,
+      "supports": "none",
+      "narrow_overhangs": 0,
+      "thinnest_wall": 4.85
+    },
+    {
+      "name": "Sign plate",
+      "count": 1,
+      "spares": 0,
+      "down": "+Y",
+      "orientation_from": "code",
+      "size": [
+        110.0,
+        50.0,
+        3.8
+      ],
+      "volume": 16699.2,
+      "solids": 1,
+      "fits": true,
+      "overhang_area": 0,
+      "supports": "none",
+      "narrow_overhangs": 0,
+      "thinnest_wall": 0.949
+    },
+    {
+      "name": "End cap",
+      "count": 2,
+      "spares": 0,
+      "down": "+X",
+      "orientation_from": "code",
+      "size": [
+        19.4,
+        44.4,
+        14.0
+      ],
+      "volume": 4497.1,
+      "solids": 1,
+      "fits": true,
+      "overhang_area": 0,
+      "supports": "none",
+      "narrow_overhangs": 0,
+      "thinnest_wall": 2.0
+    }
+  ],
+  "instances": [
+    {
+      "name": "Base",
+      "part": "Base",
+      "at": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "bounds": "x -60.0..60.0, y -20.0..20.0, z 0.0..15.0"
+    },
+    {
+      "name": "Sign plate",
+      "part": "Sign plate",
+      "at": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "bounds": "x -55.0..55.0, y -2.3..1.5, z 5.0..55.0"
+    },
+    {
+      "name": "End cap left",
+      "part": "End cap",
+      "at": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        180.0
+      ],
+      "bounds": "x -62.0..-48.0, y -22.2..22.2, z -2.2..17.2"
+    },
+    {
+      "name": "End cap right",
+      "part": "End cap",
+      "at": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "bounds": "x 48.0..62.0, y -22.2..22.2, z -2.2..17.2"
+    }
+  ],
+  "joints": [
+    {
+      "a": "Base",
+      "b": "Sign plate",
+      "kind": "snug",
+      "gap": 0.0,
+      "ok": true,
+      "state": "touching (no coaxial round fit found to judge)"
+    },
+    {
+      "a": "Base",
+      "b": "End cap left",
+      "kind": "sliding",
+      "gap": 0.0,
+      "ok": true,
+      "state": "touching (no coaxial round fit found to judge)"
+    },
+    {
+      "a": "Base",
+      "b": "End cap right",
+      "kind": "sliding",
+      "gap": 0.0,
+      "ok": true,
+      "state": "touching (no coaxial round fit found to judge)"
+    }
+  ],
+  "touching_without_joint": [],
+  "plates": 1,
+  "stdout": "",
+  "seconds": 2.02
+}

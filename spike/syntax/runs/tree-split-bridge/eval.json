@@ -1,0 +1,122 @@
+{
+  "syntax": "tree",
+  "run": "tree-split-bridge",
+  "ok": true,
+  "errors": [],
+  "warnings": [],
+  "parts": [
+    {
+      "name": "Bridge half",
+      "count": 2,
+      "spares": 0,
+      "down": "-Z",
+      "orientation_from": "code",
+      "size": [
+        200.0,
+        30.0,
+        60.0
+      ],
+      "volume": 279479.7,
+      "solids": 1,
+      "fits": true,
+      "overhang_area": 0,
+      "thinnest_wall": 12.851
+    },
+    {
+      "name": "Dowel",
+      "count": 2,
+      "spares": 0,
+      "down": "-Z",
+      "orientation_from": "code",
+      "size": [
+        4.0,
+        4.0,
+        16.0
+      ],
+      "volume": 201.1,
+      "solids": 1,
+      "fits": true,
+      "overhang_area": 0,
+      "thinnest_wall": 3.998
+    }
+  ],
+  "instances": [
+    {
+      "name": "Left half",
+      "part": "Bridge half",
+      "at": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "name": "Right half",
+      "part": "Bridge half",
+      "at": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "name": "Dowel #1",
+      "part": "Dowel",
+      "at": [
+        0.0,
+        0.0,
+        15.0
+      ]
+    },
+    {
+      "name": "Dowel #2",
+      "part": "Dowel",
+      "at": [
+        0.0,
+        0.0,
+        45.0
+      ]
+    }
+  ],
+  "joints": [
+    {
+      "a": "Left half",
+      "b": "Right half",
+      "kind": "glue",
+      "state": "touching",
+      "gap": 0.0
+    },
+    {
+      "a": "Left half",
+      "b": "Dowel #1",
+      "kind": "snug",
+      "state": "gap 0.15 mm",
+      "gap": 0.15
+    },
+    {
+      "a": "Right half",
+      "b": "Dowel #1",
+      "kind": "snug",
+      "state": "gap 0.15 mm",
+      "gap": 0.15
+    },
+    {
+      "a": "Left half",
+      "b": "Dowel #2",
+      "kind": "snug",
+      "state": "gap 0.15 mm",
+      "gap": 0.15
+    },
+    {
+      "a": "Right half",
+      "b": "Dowel #2",
+      "kind": "snug",
+      "state": "gap 0.15 mm",
+      "gap": 0.15
+    }
+  ],
+  "touching_without_joint": [],
+  "plates": 1,
+  "stdout": "",
+  "seconds": 1.4
+}
