@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { ProjectSummary } from "@partsmith/schemas";
 import { Printer, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui/dialog";
+import { NativeSelect } from "@/components/ui/native-select";
 import type { ProfileState } from "@/lib/api";
 import { cn, relativeTime } from "@/lib/utils";
 
@@ -134,31 +135,21 @@ function PrinterPicker({
           <div className="space-y-3">
             <div className="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-2 text-foreground">
               <label htmlFor="printer-select">Printer</label>
-              <select
-                id="printer-select"
-                value={draft.printer}
-                onChange={(e) => setDraft({ ...draft, printer: e.target.value })}
-                className="h-8 w-full min-w-0 rounded-md border bg-card px-2 text-sm"
-              >
+              <NativeSelect id="printer-select" value={draft.printer} onChange={(e) => setDraft({ ...draft, printer: e.target.value })}>
                 {profile.printers.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name} ({p.buildVolume.slice(0, 2).join(" × ")} mm)
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
               <label htmlFor="material-select">Material</label>
-              <select
-                id="material-select"
-                value={draft.material}
-                onChange={(e) => setDraft({ ...draft, material: e.target.value })}
-                className="h-8 w-full min-w-0 rounded-md border bg-card px-2 text-sm"
-              >
+              <NativeSelect id="material-select" value={draft.material} onChange={(e) => setDraft({ ...draft, material: e.target.value })}>
                 {profile.materials.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.name} (sliding fit {m.clearances.sliding} mm)
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
             </div>
             {changed ? (
               <p>

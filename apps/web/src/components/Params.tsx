@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Param } from "@partsmith/schemas";
 import { Loader2 } from "lucide-react";
+import { NativeSelect } from "@/components/ui/native-select";
 import type { ParamValue } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -96,7 +97,8 @@ function ParamRow({ param, disabled, onPreview, onCommit }: { param: Param; disa
         {label}
         <span className="flex items-center gap-1.5">
           {status}
-          <select
+          <NativeSelect
+            size="xs"
             id={`param-${param.name}`}
             disabled={disabled}
             value={String(value)}
@@ -104,14 +106,13 @@ function ParamRow({ param, disabled, onPreview, onCommit }: { param: Param; disa
               const choice = param.choices!.find((c) => String(c) === e.target.value);
               if (choice !== undefined) void commit(choice);
             }}
-            className="h-6 rounded-md border bg-card px-1 text-xs"
           >
             {param.choices.map((c) => (
               <option key={String(c)} value={String(c)}>
                 {String(c)}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </span>
       </div>
     );
