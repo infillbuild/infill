@@ -363,7 +363,7 @@ export function Viewport({
             value={layout.kind === "assembled" ? "assembled" : "plates"}
             onValueChange={(v) => (v === "assembled" ? onLayoutChange({ kind: "assembled" }) : layout.kind !== "plate" && onLayoutChange({ kind: "plate", index: 1 }))}
           >
-            <TabsList aria-label="Layout" size="sm" className="shadow-sm">
+            <TabsList aria-label="Layout" size="sm" variant="inverse">
               <TabsTrigger value="assembled" title="The parts where they go in the finished object">
                 <Boxes className="size-3.5" />
                 Assembled
@@ -376,7 +376,7 @@ export function Viewport({
           </Tabs>
           {layout.kind === "plate" && plates.length > 1 && (
             <Tabs value={String(layout.index)} onValueChange={(v) => onLayoutChange({ kind: "plate", index: Number(v) })}>
-              <TabsList aria-label="Plate" size="sm" className="shadow-sm">
+              <TabsList aria-label="Plate" size="sm" variant="inverse">
                 {plates.map((p) => (
                   <TabsTrigger key={p.index} value={String(p.index)}>
                     Plate {p.index}
