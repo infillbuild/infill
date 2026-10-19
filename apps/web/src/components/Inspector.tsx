@@ -6,7 +6,7 @@ import { LockBanner } from "@/components/LockBanner";
 import { Params } from "@/components/Params";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Tabs } from "@/components/ui/tabs";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { ParamValue } from "@/lib/api";
 import { cn, mm, relativeTime } from "@/lib/utils";
 
@@ -46,15 +46,15 @@ export function Inspector({ project, partColors, shown, viewingSeq, onViewVersio
   return (
     <aside className={cn("flex h-full shrink-0 flex-col border-l bg-card transition-[width]", tab === "code" ? "w-[min(600px,46vw)]" : "w-[340px]")}>
       <div className="p-3">
-        <Tabs
-          value={tab}
-          onChange={setTab}
-          items={[
-            { value: "model", label: "Model" },
-            { value: "code", label: "Code" },
-            { value: "history", label: "History", count: project.versions.length },
-          ]}
-        />
+        <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
+          <TabsList className="w-full">
+            <TabsTrigger value="model">Model</TabsTrigger>
+            <TabsTrigger value="code">Code</TabsTrigger>
+            <TabsTrigger value="history">
+              History <span className="text-muted-foreground/70 tabular-nums">{project.versions.length}</span>
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
       </div>
       <div className={cn("min-h-0 flex-1", tab === "code" ? "overflow-hidden" : "overflow-y-auto")}>
         {tab === "model" && (
@@ -118,9 +118,9 @@ function ModelTab({ version, partColors, params }: { version: VersionSummary | n
                     {p.spares ? ` + ${p.spares} spare${p.spares === 1 ? "" : "s"}` : ""}
                   </span>
                 )}
-                {!p.valid && <Badge variant="destructive">invalid</Badge>}
+                {!p.valid && <Badge variant="danger">invalid</Badge>}
                 {p.solids !== 1 && <Badge variant="warning">{p.solids} solids</Badge>}
-                {p.fitsBuildVolume === false && <Badge variant="destructive">too big</Badge>}
+                {p.fitsBuildVolume === false && <Badge variant="danger">too big</Badge>}
                 {p.supports === "needed" && <Badge variant="warning">supports</Badge>}
               </div>
               <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5 pl-[18px] text-xs text-muted-foreground tabular-nums">
@@ -238,14 +238,14 @@ function HistoryTab({
               )}
             >
               <div className="flex flex-col items-center pt-0.5">
-                <span className={cn("flex size-5 items-center justify-center rounded-full border bg-card", active && "border-accent text-accent")}>
+                <span className={cn("flex size-5 items-center justify-center rounded-full border bg-card", active && "border-brand text-brand")}>
                   {v.author === "agent" ? <Bot className="size-3" /> : <User className="size-3" />}
                 </span>
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-semibold tabular-nums">v{v.seq}</span>
-                  {v.seq === latest && <Badge variant="accent">latest</Badge>}
+                  {v.seq === latest && <Badge variant="brand">latest</Badge>}
                   <span className="ml-auto text-xs text-muted-foreground">{relativeTime(v.createdAt, now)}</span>
                 </div>
                 <p className="mt-0.5 text-sm leading-snug text-foreground/85">{v.summary}</p>

@@ -38,7 +38,7 @@ export function ActivityFeed({ items, build, now }: { items: ActivityItem[]; bui
       ))}
       {build.state === "building" && (
         <div className="flex items-center gap-2 rounded-md border bg-card px-2.5 py-1.5 text-xs font-medium shadow-sm">
-          <Loader2 className="size-3.5 animate-spin text-accent" /> Building…
+          <Loader2 className="size-3.5 animate-spin text-brand" /> Building…
         </div>
       )}
       {build.state === "failed" && (

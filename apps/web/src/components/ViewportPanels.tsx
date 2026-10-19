@@ -4,6 +4,17 @@ import type { EntityDescriptor, EntityRef } from "@partsmith/schemas";
 import type { Axis, Section, Vec3 } from "@partsmith/scene";
 import { ArrowLeftRight, Check, Copy, Link2, Loader2, Ruler, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Slider } from "@/components/ui/slider";
+import { Toggle } from "@/components/ui/toggle";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { api } from "@/lib/api";
 import { cn, mm } from "@/lib/utils";
 
@@ -32,43 +43,41 @@ export function SectionPanel({
   };
   return (
     <div className={cn(panel, "flex items-center gap-2 p-1.5 text-xs", className)}>
-      <div className="flex gap-0.5 rounded-md bg-muted p-0.5" role="radiogroup" aria-label="Section axis">
+      <ToggleGroup
+        type="single"
+        variant="outline"
+        size="sm"
+        aria-label="Section axis"
+        value={section.axis}
+        onValueChange={(v) => v && setAxis(v as Axis)}
+      >
         {(["x", "y", "z"] as const).map((a) => (
-          <button
-            key={a}
-            role="radio"
-            aria-checked={section.axis === a}
-            onClick={() => setAxis(a)}
-            className={cn(
-              "h-6 w-6 cursor-default rounded font-mono font-semibold uppercase",
-              section.axis === a ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
-            )}
-          >
+          <ToggleGroupItem key={a} value={a} aria-label={`Cut along ${a.toUpperCase()}`} className="h-6 min-w-6 px-1.5 font-mono text-xs font-semibold uppercase">
             {a}
-          </button>
+          </ToggleGroupItem>
         ))}
-      </div>
-      <input
-        type="range"
+      </ToggleGroup>
+      <Slider
         aria-label="Section offset"
         min={lo}
         max={hi}
         step={step}
-        value={section.offset}
-        onChange={(e) => onChange({ ...section, offset: Number(e.target.value) })}
-        className="w-40 accent-[var(--accent)]"
+        value={[section.offset]}
+        onValueChange={([v]) => onChange({ ...section, offset: v! })}
+        className="w-40"
       />
       <span className="w-20 text-right font-mono tabular-nums">
         {section.axis.toUpperCase()} = {mm(section.offset)}
       </span>
-      <button
-        onClick={() => onChange({ ...section, flip: !section.flip })}
+      <Toggle
+        size="sm"
+        className="h-6 min-w-6 px-1.5 text-muted-foreground"
+        pressed={Boolean(section.flip)}
+        onPressedChange={(flip) => onChange({ ...section, flip })}
         title="Keep the other side"
-        aria-pressed={Boolean(section.flip)}
-        className={cn("flex size-6 cursor-default items-center justify-center rounded hover:bg-muted", section.flip ? "text-accent" : "text-muted-foreground")}
       >
-        <ArrowLeftRight className="size-3.5" />
-      </button>
+        <ArrowLeftRight />
+      </Toggle>
     </div>
   );
 }
@@ -79,10 +88,10 @@ export function MeasureReadout({ points, onClear, onClose }: { points: Vec3[]; o
   return (
     <div className={cn(panel, "w-64 p-3 text-xs")}>
       <div className="flex items-center gap-1.5 font-medium">
-        <Ruler className="size-3.5 text-accent" /> Measure
-        <button onClick={onClose} title="Done (Esc)" className="ml-auto cursor-default rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground">
-          <X className="size-3.5" />
-        </button>
+        <Ruler className="size-3.5 text-brand" /> Measure
+        <Button variant="ghost" size="icon-xs" onClick={onClose} title="Done (Esc)" className="ml-auto text-muted-foreground">
+          <X />
+        </Button>
       </div>
       {d ? (
         <>
@@ -147,9 +156,9 @@ export function SelectionPanel({
       <div className="flex items-center gap-1.5 font-medium">
         {selection.length === 1 ? "Selected" : `${selection.length} selected`}
         {!entities && !error && <Loader2 className="size-3 animate-spin text-muted-foreground" />}
-        <button onClick={onClear} title="Clear selection (Esc)" className="ml-auto cursor-default rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground">
-          <X className="size-3.5" />
-        </button>
+        <Button variant="ghost" size="icon-xs" onClick={onClear} title="Clear selection (Esc)" className="ml-auto text-muted-foreground">
+          <X />
+        </Button>
       </div>
       <ul className="mt-1.5 space-y-1">
         {shown.map((ref, i) => {
@@ -194,36 +203,25 @@ export function ContextMenu({
   onMeasure: () => void;
   onClose: () => void;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const close = (e: PointerEvent) => {
-      if (!ref.current?.contains(e.target as Node)) onClose();
-    };
-    window.addEventListener("pointerdown", close, true);
-    window.addEventListener("blur", onClose);
-    return () => {
-      window.removeEventListener("pointerdown", close, true);
-      window.removeEventListener("blur", onClose);
-    };
-  }, [onClose]);
-  const item = "flex w-full cursor-default items-center justify-between gap-6 rounded px-2 py-1.5 text-left hover:bg-muted disabled:opacity-40 disabled:hover:bg-transparent";
-  const run = (fn: () => void) => () => {
-    fn();
-    onClose();
-  };
+  // A dropdown anchored at the click: Radix handles focus, keyboard and closing on outside clicks or Esc.
   return (
-    <div ref={ref} role="menu" className={cn(panel, "absolute z-20 min-w-48 bg-card p-1 text-xs")} style={{ left: x, top: y }}>
-      <button role="menuitem" className={item} disabled={!canCopy} onClick={run(onCopyLink)}>
-        Copy link <kbd className="font-sans text-muted-foreground">{MOD_KEY}L</kbd>
-      </button>
-      <button role="menuitem" className={item} disabled={!hasSelection} onClick={run(onClearSelection)}>
-        Clear selection <kbd className="font-sans text-muted-foreground">Esc</kbd>
-      </button>
-      <div className="my-1 h-px bg-border" />
-      <button role="menuitem" className={item} onClick={run(onMeasure)}>
-        Measure <kbd className="font-sans text-muted-foreground">M</kbd>
-      </button>
-    </div>
+    <DropdownMenu open onOpenChange={(open) => !open && onClose()}>
+      <DropdownMenuTrigger asChild>
+        <span aria-hidden className="pointer-events-none absolute size-0" style={{ left: x, top: y }} />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" sideOffset={2} className="min-w-48">
+        <DropdownMenuItem disabled={!canCopy} onSelect={onCopyLink}>
+          Copy link <DropdownMenuShortcut>{MOD_KEY}L</DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={!hasSelection} onSelect={onClearSelection}>
+          Clear selection <DropdownMenuShortcut>Esc</DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={onMeasure}>
+          Measure <DropdownMenuShortcut>M</DropdownMenuShortcut>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -255,10 +253,10 @@ export function LinkCopied({ text, label, ok, onClose }: { text: string; label: 
   return (
     <div role="status" className={cn(panel, "w-80 p-3 text-xs")}>
       <div className="flex items-center gap-1.5 font-medium">
-        <Link2 className="size-3.5 text-accent" /> Copy this link for the agent
-        <button onClick={onClose} title="Close" className="ml-auto cursor-default rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground">
-          <X className="size-3.5" />
-        </button>
+        <Link2 className="size-3.5 text-brand" /> Copy this link for the agent
+        <Button variant="ghost" size="icon-xs" onClick={onClose} title="Close" className="ml-auto text-muted-foreground">
+          <X />
+        </Button>
       </div>
       <div className="mt-2 flex gap-1.5">
         <input ref={input} readOnly value={text} onFocus={(e) => e.target.select()} className="h-7 min-w-0 flex-1 rounded-md border bg-muted px-2 font-mono text-[11px]" />

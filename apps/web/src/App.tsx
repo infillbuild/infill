@@ -8,7 +8,7 @@ import { Sidebar } from "@/components/Sidebar";
 import { Viewport } from "@/components/Viewport";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { ConfirmDialog } from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { api, loadMesh, type AppState, type ParamValue, type ProfileState } from "@/lib/api";
 import { useNow, useServerEvents, useSystemTheme } from "@/lib/hooks";
 import { cn, relativeTime } from "@/lib/utils";
@@ -390,14 +390,14 @@ export default function App() {
               <h1 className="truncate text-sm font-semibold">{project?.name ?? "…"}</h1>
               {shownVersion && (
                 <div className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
-                  <Badge variant={viewingSeq ? "warning" : "default"}>v{shownVersion.seq}</Badge>
+                  <Badge variant={viewingSeq ? "warning" : "subtle"}>v{shownVersion.seq}</Badge>
                   {shownVersion.author === "agent" ? <Bot className="size-3.5 shrink-0" /> : <User className="size-3.5 shrink-0" />}
                   <span className="truncate">{shownVersion.summary}</span>
                   <span className="shrink-0 text-muted-foreground/70">· {relativeTime(shownVersion.createdAt, now)}</span>
                 </div>
               )}
               {preview && (
-                <Badge variant={preview.error ? "destructive" : "accent"} title={preview.error ?? "Preview: not saved until you release the slider"}>
+                <Badge variant={preview.error ? "danger" : "brand"} title={preview.error ?? "Preview: not saved until you release the slider"}>
                   {preview.busy ? <Loader2 className="size-3 animate-spin" /> : <SlidersHorizontal className="size-3" />}
                   Preview · {preview.name} = {String(preview.value)}
                   {preview.error && " · failed"}
@@ -444,21 +444,23 @@ export default function App() {
                 <div className="pointer-events-none absolute top-3 right-[21.5rem] left-3 flex flex-col items-center gap-1.5">
                   {link && link.projectId === project?.id && (
                     <div className="pointer-events-auto flex max-w-full items-center gap-2 rounded-full border bg-card/90 py-1 pr-1 pl-3 text-xs shadow-sm backdrop-blur">
-                      <Link2 className="size-3.5 shrink-0 text-accent" />
+                      <Link2 className="size-3.5 shrink-0 text-brand" />
                       <span className="truncate" title={link.url}>
                         {link.label}
                       </span>
                       <span className="shrink-0 text-muted-foreground">· made on v{link.seq}</span>
-                      <button
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
                         title="Close link"
                         onClick={() => {
                           setLink(null);
                           history.replaceState(null, "", `/p/${link.projectId}`);
                         }}
-                        className="flex size-6 shrink-0 cursor-default items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                        className="rounded-full text-muted-foreground"
                       >
-                        <X className="size-3.5" />
-                      </button>
+                        <X />
+                      </Button>
                     </div>
                   )}
                   {viewingSeq && (

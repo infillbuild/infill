@@ -100,7 +100,7 @@ Browser ◀──WebSocket─────┘ live events, meshes
 
 ```
 apps/server       Fastify server: MCP endpoint, REST API, WebSocket events, SQLite store, worker manager
-apps/web          React + Tailwind UI (shadcn-style components)
+apps/web          React + Tailwind UI (shadcn/ui on Radix; add components with npx shadcn add <name> in apps/web)
 packages/scene    shared three.js scene: browser viewport and headless agent renders
 packages/schemas  Zod schemas and shared types
 worker/           Python geometry worker + `partsmith` helper library

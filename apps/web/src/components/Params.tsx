@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { Param } from "@partsmith/schemas";
 import { Loader2 } from "lucide-react";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Slider } from "@/components/ui/slider";
 import type { ParamValue } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -33,6 +35,7 @@ function ParamRow({ param, disabled, onPreview, onCommit }: { param: Param; disa
   const [busy, setBusy] = useState(false);
   const [text, setText] = useState<string | null>(null);
   const keyTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const dragging = useRef(false);
   const value = draft ?? param.value;
   const numeric = typeof param.value === "number";
   const slider = numeric && param.min !== null && param.max !== null && param.max > param.min;
@@ -85,7 +88,7 @@ function ParamRow({ param, disabled, onPreview, onCommit }: { param: Param; disa
         {label}
         <span className="flex items-center gap-1.5">
           {status}
-          <input id={`param-${param.name}`} type="checkbox" disabled={disabled} checked={Boolean(value)} onChange={(e) => void commit(e.target.checked)} />
+          <Checkbox id={`param-${param.name}`} disabled={disabled} checked={Boolean(value)} onCheckedChange={(c) => void commit(c === true)} />
         </span>
       </div>
     );
@@ -97,22 +100,25 @@ function ParamRow({ param, disabled, onPreview, onCommit }: { param: Param; disa
         {label}
         <span className="flex items-center gap-1.5">
           {status}
-          <NativeSelect
-            size="xs"
-            id={`param-${param.name}`}
+          <Select
             disabled={disabled}
             value={String(value)}
-            onChange={(e) => {
-              const choice = param.choices!.find((c) => String(c) === e.target.value);
+            onValueChange={(v) => {
+              const choice = param.choices!.find((c) => String(c) === v);
               if (choice !== undefined) void commit(choice);
             }}
           >
-            {param.choices.map((c) => (
-              <option key={String(c)} value={String(c)}>
-                {String(c)}
-              </option>
-            ))}
-          </NativeSelect>
+            <SelectTrigger id={`param-${param.name}`} size="sm" className="h-7 min-w-24 text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {param.choices.map((c) => (
+                <SelectItem key={String(c)} value={String(c)}>
+                  {String(c)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </span>
       </div>
     );
@@ -143,27 +149,31 @@ function ParamRow({ param, disabled, onPreview, onCommit }: { param: Param; disa
         </span>
       </div>
       {slider && (
-        <input
-          type="range"
+        <Slider
           aria-label={param.name}
           disabled={disabled}
           min={param.min!}
           max={param.max!}
           step={step}
-          value={value as number}
-          onChange={(e) => {
-            const v = roundTo(Number(e.target.value), step);
-            setDraft(v);
-            onPreview(param.name, v);
+          value={[value as number]}
+          onPointerDown={() => (dragging.current = true)}
+          onValueChange={([v]) => {
+            const r = roundTo(v!, step);
+            setDraft(r);
+            onPreview(param.name, r);
           }}
-          onPointerUp={(e) => void commit(roundTo(Number((e.target as HTMLInputElement).value), step))}
-          onKeyUp={(e) => {
-            // Arrow keys: commit once the user pauses, not on every press.
-            const v = roundTo(Number((e.target as HTMLInputElement).value), step);
+          onValueCommit={([v]) => {
+            const r = roundTo(v!, step);
             clearTimeout(keyTimer.current);
-            keyTimer.current = setTimeout(() => void commit(v), 600);
+            if (dragging.current) {
+              dragging.current = false;
+              void commit(r);
+            } else {
+              // Arrow keys: commit once the user pauses, not on every press.
+              keyTimer.current = setTimeout(() => void commit(r), 600);
+            }
           }}
-          className="mt-1 h-4 w-full accent-[var(--accent)] disabled:opacity-50"
+          className="mt-2.5 mb-1"
         />
       )}
     </div>

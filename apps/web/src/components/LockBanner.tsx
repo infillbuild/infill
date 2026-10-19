@@ -9,8 +9,8 @@ import { cn, relativeTime } from "@/lib/utils";
 export function LockBanner({ projectId, lock, now, className }: { projectId: string; lock: EditLock; now: number; className?: string }) {
   const [busy, setBusy] = useState(false);
   return (
-    <div className={cn("flex items-center gap-2 rounded-md border border-accent/30 bg-accent/8 px-3 py-2 text-xs", className)} role="status">
-      <Bot className="size-4 shrink-0 text-accent" />
+    <div className={cn("flex items-center gap-2 rounded-md border border-brand/30 bg-brand/8 px-3 py-2 text-xs", className)} role="status">
+      <Bot className="size-4 shrink-0 text-brand" />
       <div className="min-w-0 flex-1 leading-snug">
         <p className="font-medium">The agent is mid-change</p>
         <p className="text-muted-foreground">Unbuilt edits since {relativeTime(lock.since, now)}. Read-only until it builds.</p>

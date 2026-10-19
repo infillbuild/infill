@@ -1,8 +1,9 @@
 import { useState } from "react";
 import type { ProjectSummary } from "@partsmith/schemas";
 import { Printer, Trash2 } from "lucide-react";
-import { ConfirmDialog } from "@/components/ui/dialog";
-import { NativeSelect } from "@/components/ui/native-select";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { ProfileState } from "@/lib/api";
 import { cn, relativeTime } from "@/lib/utils";
 
@@ -52,14 +53,16 @@ export function Sidebar({
                 {p.latestVersion ? `v${p.latestVersion}` : "no build"} · {relativeTime(p.updatedAt, now)}
               </div>
             </button>
-            <button
+            <Button
+              variant="ghost"
+              size="icon-xs"
               onClick={() => onRequestDelete(p)}
               title={`Delete ${p.name}`}
               aria-label={`Delete ${p.name}`}
-              className="absolute top-1/2 right-1.5 flex size-6 -translate-y-1/2 cursor-default items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:bg-destructive/12 hover:text-destructive focus-visible:opacity-100"
+              className="absolute top-1/2 right-1.5 -translate-y-1/2 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:bg-destructive/12 hover:text-destructive focus-visible:opacity-100"
             >
-              <Trash2 className="size-3.5" />
-            </button>
+              <Trash2 />
+            </Button>
           </li>
         ))}
         {projects.length === 0 && <li className="px-2 py-1 text-sm text-muted-foreground">None yet</li>}
@@ -111,15 +114,17 @@ function PrinterPicker({
         <span className="min-w-0 truncate" title={`${current.printer.name} · ${current.material.name} · ${current.nozzle} mm nozzle`}>
           {short} · {current.material.name}
         </span>
-        <button
+        <Button
+          variant="ghost"
+          size="xs"
           onClick={() => {
             setError(null);
             setDraft({ printer: current.printer.id, material: current.material.id });
           }}
-          className="ml-auto shrink-0 cursor-default rounded px-1.5 py-0.5 text-[11px] font-medium hover:bg-muted hover:text-foreground"
+          className="ml-auto text-[11px]"
         >
           Change
-        </button>
+        </Button>
       </div>
       <ConfirmDialog
         open={draft !== null}
@@ -135,21 +140,33 @@ function PrinterPicker({
           <div className="space-y-3">
             <div className="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-2 text-foreground">
               <label htmlFor="printer-select">Printer</label>
-              <NativeSelect id="printer-select" value={draft.printer} onChange={(e) => setDraft({ ...draft, printer: e.target.value })}>
-                {profile.printers.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({p.buildVolume.slice(0, 2).join(" × ")} mm)
-                  </option>
-                ))}
-              </NativeSelect>
+              <Select value={draft.printer} onValueChange={(v) => setDraft({ ...draft, printer: v })}>
+                <SelectTrigger id="printer-select" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {profile.printers.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.name}
+                      <span className="text-muted-foreground">{p.buildVolume.slice(0, 2).join(" × ")} mm</span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               <label htmlFor="material-select">Material</label>
-              <NativeSelect id="material-select" value={draft.material} onChange={(e) => setDraft({ ...draft, material: e.target.value })}>
-                {profile.materials.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name} (sliding fit {m.clearances.sliding} mm)
-                  </option>
-                ))}
-              </NativeSelect>
+              <Select value={draft.material} onValueChange={(v) => setDraft({ ...draft, material: v })}>
+                <SelectTrigger id="material-select" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {profile.materials.map((m) => (
+                    <SelectItem key={m.id} value={m.id}>
+                      {m.name}
+                      <span className="text-muted-foreground">sliding fit {m.clearances.sliding} mm</span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             {changed ? (
               <p>

@@ -5,6 +5,10 @@ import type { CameraSpec, EntityRef, Layout, MeshPayload } from "@partsmith/sche
 import { PartScene, type DisplayOptions, type Section, type Theme, type Vec3, type ViewName } from "@partsmith/scene";
 import { Box, Boxes, LayoutGrid, Maximize, PanelTop, Ruler, Scissors, Square, SquareDashedBottom, TriangleAlert } from "lucide-react";
 import { ContextMenu, LinkCopied, MeasureReadout, SectionPanel, SelectionPanel, Toast } from "@/components/ViewportPanels";
+import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Toggle } from "@/components/ui/toggle";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -345,9 +349,8 @@ export function Viewport({
     setSection({ axis: "z", offset: round(z), flip: false });
   }
 
-  const tool = "flex h-7 cursor-default items-center gap-1 rounded-md px-2 text-xs font-medium hover:bg-muted";
-  const idle = "text-muted-foreground hover:text-foreground";
-  const active = "bg-accent/12 text-accent";
+  // shadcn controls on a translucent surface, so the model shows through behind them.
+  const surface = "border bg-card/80 shadow-sm backdrop-blur";
   const plates = mesh ? (mesh.plates?.length ? mesh.plates : [{ index: 1, material: "" }]) : [];
   const materials = new Set(plates.map((p) => p.material));
   return (
@@ -356,92 +359,74 @@ export function Viewport({
 
       {mesh && (
         <div className="absolute top-3 left-3 flex flex-col items-start gap-1.5">
-          <div className="flex items-center gap-0.5 rounded-lg border bg-card/80 p-0.5 shadow-sm backdrop-blur" role="tablist" aria-label="Layout">
-            <button
-              role="tab"
-              aria-selected={layout.kind === "assembled"}
-              onClick={() => onLayoutChange({ kind: "assembled" })}
-              title="The parts where they go in the finished object"
-              className={cn(tool, layout.kind === "assembled" ? active : idle)}
-            >
-              <Boxes className="size-3.5" />
-              Assembled
-            </button>
-            <button
-              role="tab"
-              aria-selected={layout.kind === "plate"}
-              onClick={() => layout.kind !== "plate" && onLayoutChange({ kind: "plate", index: 1 })}
-              title="Every printed copy in its print orientation, laid out on the build plate"
-              className={cn(tool, layout.kind === "plate" ? active : idle)}
-            >
-              <LayoutGrid className="size-3.5" />
-              Plates{plates.length > 1 ? ` (${plates.length})` : ""}
-            </button>
-          </div>
+          <Tabs
+            value={layout.kind === "assembled" ? "assembled" : "plates"}
+            onValueChange={(v) => (v === "assembled" ? onLayoutChange({ kind: "assembled" }) : layout.kind !== "plate" && onLayoutChange({ kind: "plate", index: 1 }))}
+          >
+            <TabsList aria-label="Layout" className={surface}>
+              <TabsTrigger value="assembled" title="The parts where they go in the finished object">
+                <Boxes />
+                Assembled
+              </TabsTrigger>
+              <TabsTrigger value="plates" title="Every printed copy in its print orientation, laid out on the build plate">
+                <LayoutGrid />
+                Plates{plates.length > 1 ? ` (${plates.length})` : ""}
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
           {layout.kind === "plate" && plates.length > 1 && (
-            <div className="flex items-center gap-0.5 rounded-lg border bg-card/80 p-0.5 shadow-sm backdrop-blur" role="tablist" aria-label="Plate">
-              {plates.map((p) => (
-                <button
-                  key={p.index}
-                  role="tab"
-                  aria-selected={layout.index === p.index}
-                  onClick={() => onLayoutChange({ kind: "plate", index: p.index })}
-                  className={cn(tool, layout.index === p.index ? active : idle)}
-                >
-                  Plate {p.index}
-                  {materials.size > 1 && p.material ? <span className="text-muted-foreground">· {p.material}</span> : null}
-                </button>
-              ))}
-            </div>
+            <Tabs value={String(layout.index)} onValueChange={(v) => onLayoutChange({ kind: "plate", index: Number(v) })}>
+              <TabsList aria-label="Plate" className={surface}>
+                {plates.map((p) => (
+                  <TabsTrigger key={p.index} value={String(p.index)}>
+                    Plate {p.index}
+                    {materials.size > 1 && p.material ? <span className="text-muted-foreground">· {p.material}</span> : null}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
           )}
         </div>
       )}
 
       {section && bbox && <SectionPanel section={section} bbox={bbox} onChange={setSection} className="absolute bottom-14 left-3" />}
 
-      <div className="absolute bottom-3 left-3 flex items-center gap-0.5 rounded-lg border bg-card/80 p-0.5 shadow-sm backdrop-blur">
+      <div role="toolbar" aria-label="View" className={cn("absolute bottom-3 left-3 flex items-center gap-0.5 rounded-lg p-0.5", surface)}>
         {VIEWS.map(({ view, label, icon: Icon }) => (
-          <button key={view} onClick={() => frame(view)} title={`${label} view`} className={cn(tool, idle)}>
-            <Icon className="size-3.5" />
+          <Button key={view} variant="ghost" size="xs" onClick={() => frame(view)} title={`${label} view`} className="text-muted-foreground">
+            <Icon />
             {label}
-          </button>
+          </Button>
         ))}
-        <div className="mx-0.5 h-4 w-px bg-border" />
-        <button
-          onClick={() => setMode((m) => (m === "measure" ? "select" : "measure"))}
+        <Separator orientation="vertical" className="mx-0.5 data-[orientation=vertical]:h-4" />
+        <Toggle
+          size="sm"
+          className="h-6 min-w-0 gap-1 px-2 text-xs text-muted-foreground"
+          pressed={mode === "measure"}
+          onPressedChange={(on) => setMode(on ? "measure" : "select")}
           title="Measure point to point (M). Snaps to vertices and hole centers."
-          aria-pressed={mode === "measure"}
-          className={cn(tool, mode === "measure" ? "bg-accent/12 text-accent" : idle)}
         >
-          <Ruler className="size-3.5" />
+          <Ruler />
           Measure
-        </button>
-        <button
-          onClick={toggleSection}
-          title="Section plane"
-          aria-pressed={Boolean(section)}
-          className={cn(tool, section ? "bg-accent/12 text-accent" : idle)}
-        >
-          <Scissors className="size-3.5" />
+        </Toggle>
+        <Toggle size="sm" className="h-6 min-w-0 gap-1 px-2 text-xs text-muted-foreground" pressed={Boolean(section)} onPressedChange={toggleSection} title="Section plane">
+          <Scissors />
           Section
-        </button>
-        <button
-          onClick={onToggleOverhangs}
+        </Toggle>
+        <Toggle
+          size="sm"
+          className="h-6 min-w-0 gap-1 px-2 text-xs text-muted-foreground data-[state=on]:bg-destructive/12 data-[state=on]:text-destructive"
+          pressed={overhangs}
+          onPressedChange={onToggleOverhangs}
           title="Show overhangs that need support"
-          aria-pressed={overhangs}
-          className={cn(tool, overhangs ? "bg-destructive/12 text-destructive" : idle)}
         >
-          <TriangleAlert className="size-3.5" />
+          <TriangleAlert />
           Overhangs
-        </button>
-        <div className="mx-0.5 h-4 w-px bg-border" />
-        <button
-          onClick={() => frame(ctx.current?.view ?? "iso")}
-          title="Fit to model"
-          className="flex size-7 cursor-default items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-        >
-          <Maximize className="size-3.5" />
-        </button>
+        </Toggle>
+        <Separator orientation="vertical" className="mx-0.5 data-[orientation=vertical]:h-4" />
+        <Button variant="ghost" size="icon-xs" onClick={() => frame(ctx.current?.view ?? "iso")} title="Fit to model" className="text-muted-foreground">
+          <Maximize />
+        </Button>
       </div>
 
       <div className="absolute right-3 bottom-14 flex max-w-[calc(100%-1.5rem)] flex-col items-end gap-2">

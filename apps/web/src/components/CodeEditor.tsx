@@ -197,14 +197,16 @@ export function CodeEditor({ project, theme, buildError, now }: { project: Proje
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-1 border-b px-3 pb-2">
         {paths.map((p) => (
-          <button
+          <Button
             key={p}
+            variant="ghost"
+            size="xs"
             onClick={() => setSelected(p)}
-            className={cn("cursor-default rounded px-2 py-0.5 font-mono text-xs", p === path ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground")}
+            className={cn("font-mono", p === path ? "bg-muted text-foreground" : "text-muted-foreground")}
           >
             {p}
-            {dirty.includes(p) && <span className="ml-1 text-accent">•</span>}
-          </button>
+            {dirty.includes(p) && <span className="text-brand">•</span>}
+          </Button>
         ))}
         <div className="ml-auto flex items-center gap-1.5">
           <StatusText status={status} />
