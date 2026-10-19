@@ -123,7 +123,8 @@ function PrinterPicker({
       <ConfirmDialog
         open={draft !== null}
         title="Printer and material"
-        confirmLabel={changed && openProject ? "Switch and rebuild" : changed ? "Switch" : "Done"}
+        confirmLabel={openProject ? "Switch and rebuild" : "Switch"}
+        confirmDisabled={!changed}
         busy={busy}
         error={error}
         onConfirm={() => void apply()}
@@ -131,13 +132,13 @@ function PrinterPicker({
       >
         {draft && (
           <div className="space-y-3">
-            <div className="grid grid-cols-[5rem_1fr] items-center gap-2 text-foreground">
+            <div className="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-2 text-foreground">
               <label htmlFor="printer-select">Printer</label>
               <select
                 id="printer-select"
                 value={draft.printer}
                 onChange={(e) => setDraft({ ...draft, printer: e.target.value })}
-                className="h-8 rounded-md border bg-card px-2 text-sm"
+                className="h-8 w-full min-w-0 rounded-md border bg-card px-2 text-sm"
               >
                 {profile.printers.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -150,7 +151,7 @@ function PrinterPicker({
                 id="material-select"
                 value={draft.material}
                 onChange={(e) => setDraft({ ...draft, material: e.target.value })}
-                className="h-8 rounded-md border bg-card px-2 text-sm"
+                className="h-8 w-full min-w-0 rounded-md border bg-card px-2 text-sm"
               >
                 {profile.materials.map((m) => (
                   <option key={m.id} value={m.id}>
@@ -159,10 +160,21 @@ function PrinterPicker({
                 ))}
               </select>
             </div>
-            <p>
-              Applies to all projects from their next build. {openProject ? <>The open project, “{openProject.name}”, is rebuilt now as a new version: </> : "On the next build, "}
-              clearances, printability checks and the plate layout follow the printer and material. The agent is told about the change.
-            </p>
+            {changed ? (
+              <p>
+                {openProject ? (
+                  <>“{openProject.name}” is rebuilt now as a new version, and other projects on their next build: </>
+                ) : (
+                  "Projects use it from their next build: "
+                )}
+                clearances, printability checks and the plate layout follow the printer and material. The agent is told about the change.
+              </p>
+            ) : (
+              <p>
+                Clearances, printability checks and the plate layout follow the printer and material. Pick another one to switch; the open project
+                is then rebuilt.
+              </p>
+            )}
           </div>
         )}
       </ConfirmDialog>
