@@ -58,7 +58,7 @@ Browser ◀──WebSocket─────┘ live events, meshes
   - `docs(topic)`: the model API, print orientation, joints, build123d cheat sheet, printing rules, silent pitfalls. Every example in it is executed by `npm run check-docs`.
   - `get_printer_profile`: the printer and material picked in the browser, with fit clearances
   - `resolve_link(url)`: what a link you pasted points at (see below)
-  - `create_project`, `open_project`, `list_projects`, `list_versions`, `revert`, `export` (3MF/STL per plate, STEP of the assembly), `open_in_slicer` (per plate)
+  - `create_project`, `open_project`, `list_projects`, `list_versions`, `revert`, `export` (3MF/STL per plate, STEP of the assembly; the 3MF is a Bambu Studio project with printer, process and filament preselected), `open_in_slicer` (per plate)
   - Every result starts with `since_last` when you changed something since the agent's previous call: slider changes, code edits, reverts.
 - **You point, the agent acts.** Click faces, edges or vertices in the viewport (shift-click for more) and press ⌘L, or right-click → Copy link. Paste the text into the chat with your instruction, e.g. *"make this 2 mm thicker"*:
 
@@ -125,6 +125,7 @@ npm run regress      # builds the syntax experiment's round-2 runs and compares 
 | `PARTSMITH_PORT` | `7777` | Server port |
 | `PARTSMITH_HOME` | `~/Library/Application Support/Partsmith` | Data folder (database, exports) |
 | `PARTSMITH_SLICER` | `BambuStudio` | App opened by "Open in slicer" (e.g. `OrcaSlicer`) |
+| `PARTSMITH_BAMBU_PROFILES` | installed Bambu Studio's | `BBL` system profiles folder the 3MF export takes its presets from |
 | `PARTSMITH_BUILD_TIMEOUT_MS` | `120000` | Build timeout before the worker is restarted |
 | `PARTSMITH_CHROME` | installed Google Chrome | Chrome/Chromium binary for agent renders |
 | `PARTSMITH_DEBUG_WORKER` | unset | Print worker stderr |

@@ -20,7 +20,15 @@ export type ParamEdit = { path: string; content: string; old: unknown; new: unkn
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout };
 
 /** What the worker wrote: the copies (instance or spare names) and which plate, if any (null: the assembly as STEP). */
-export type ExportResult = { path: string; parts: string[]; bytes: number; plate: number | null; plates: number };
+export type ExportResult = {
+  path: string;
+  parts: string[];
+  bytes: number;
+  plate: number | null;
+  plates: number;
+  /** Set when the 3MF is a Bambu Studio project: the system presets it opens with. */
+  slicer_presets?: { printer: string; process: string; filament: string };
+};
 
 export class WorkerError extends Error {
   constructor(

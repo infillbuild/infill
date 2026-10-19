@@ -377,7 +377,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer): McpServ
 
   tool(
     "export",
-    "Export a version (default: latest) to a file. 3MF and STL hold one plate, laid out in print orientation (default plate 1); STEP holds the assembly as placed (or one plate with plate=n). Returns the file path.",
+    "Export a version (default: latest) to a file. 3MF and STL hold one plate, laid out in print orientation (default plate 1); STEP holds the assembly as placed (or one plate with plate=n). For a Bambu printer the 3MF is a Bambu Studio project with the printer, process and filament preselected. Returns the file path.",
     {
       format: z.enum(["3mf", "stl", "step"]).default("3mf"),
       plate: z.number().int().min(1).optional().describe("Which plate (1-based). See the build output's Plates section."),
@@ -389,7 +389,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer): McpServ
       const p = current(project);
       events.activity(p.id, "export", plate ? `${format}, plate ${plate}` : format);
       const out = await ws.export(p.id, format, version, parts, plate);
-      return `Exported v${out.version} ${exportScope(out)} (${out.parts.join(", ")}) to ${out.path} (${Math.round(out.bytes / 1024)} KB).`;
+      return `Exported v${out.version} ${exportScope(out)} (${out.parts.join(", ")}) to ${out.path} (${Math.round(out.bytes / 1024)} KB).${presetNote(out)}`;
     },
   );
 
@@ -406,7 +406,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer): McpServ
       const p = current(project);
       events.activity(p.id, "open_in_slicer", plate ? `${config.slicerApp}, plate ${plate}` : config.slicerApp);
       const out = await ws.openInSlicer(p.id, version, parts, plate);
-      return `Opened v${out.version} ${exportScope(out)} in ${config.slicerApp} (${out.path}).`;
+      return `Opened v${out.version} ${exportScope(out)} in ${config.slicerApp} (${out.path}).${presetNote(out)}`;
     },
   );
 
@@ -636,6 +636,12 @@ function formatAssembly(r: BuildOutcome["result"]): string[] {
 function exportScope(out: ExportResult): string {
   if (out.plate === null) return "assembled";
   return out.plates > 1 ? `plate ${out.plate} of ${out.plates}` : "plate 1";
+}
+
+function presetNote(out: ExportResult): string {
+  const s = out.slicer_presets;
+  if (s) return ` Bambu Studio project: ${s.printer}, ${s.process}, ${s.filament}.`;
+  return out.path.endsWith(".3mf") ? " Plain 3MF (geometry only): no Bambu Studio presets were found for this printer and material." : "";
 }
 
 function f(n: number): string {

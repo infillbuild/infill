@@ -1,4 +1,7 @@
-"""Export a build: one plate as 3MF or STL (in print orientation), or the assembly as STEP."""
+"""Export a build: one plate as 3MF or STL (in print orientation), or the assembly as STEP.
+
+A 3MF for a Bambu printer is a Bambu Studio project that opens with the printer, process and filament
+preselected (see bambu.py), when this machine has Bambu Studio's profiles. Otherwise it is a plain 3MF."""
 
 from __future__ import annotations
 
@@ -7,6 +10,7 @@ from typing import Any
 
 from build123d import Compound, Mesher, export_step, export_stl
 
+from partsmith_worker import bambu
 from partsmith_worker.build import _profile, cached_or_build
 from partsmith_worker.design import BuiltInstance, Design
 from partsmith_worker.plates import layout
@@ -40,6 +44,7 @@ def export(
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     plates = layout(design, _profile(profile), spares=not part_names)
+    chosen_plate: dict[str, Any] | None = None
 
     if fmt == "step" and plate is None:
         shapes = []
@@ -65,7 +70,11 @@ def export(
             names.append(item["name"])
         plate_info = {"plate": index, "plates": len(plates)}
 
-    if fmt == "3mf":
+    presets = _bambu_presets(profile, chosen_plate) if fmt == "3mf" and chosen_plate else None
+    if presets and chosen_plate:
+        bambu.write_project(target, design.name, chosen_plate["items"], {p.name: p for p in design.parts}, presets)
+        plate_info["slicer_presets"] = {"printer": presets.printer, "process": presets.process, "filament": presets.filament}
+    elif fmt == "3mf":
         mesher = Mesher()
         for s, n in zip(shapes, names):
             mesher.add_shape(s, linear_deflection=0.01, angular_deflection=0.1, part_number=n)
@@ -76,6 +85,12 @@ def export(
         export_step(shapes[0] if len(shapes) == 1 else Compound(children=shapes), str(target))
 
     return {"path": str(target), "parts": names, "bytes": target.stat().st_size, **plate_info}
+
+
+def _bambu_presets(profile: dict[str, Any] | None, plate: dict[str, Any]) -> bambu.Presets | None:
+    profile = profile or {}
+    printer_id = str((profile.get("printer") or {}).get("id", "bambu-p1s"))
+    return bambu.resolve(printer_id, float(profile.get("nozzle", 0.4)), str(plate["material"]))
 
 
 def _first(design: Design, part: Any) -> BuiltInstance:
