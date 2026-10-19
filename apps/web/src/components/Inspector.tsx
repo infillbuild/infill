@@ -47,7 +47,7 @@ export function Inspector({ project, partColors, shown, viewingSeq, onViewVersio
     <aside className={cn("flex h-full shrink-0 flex-col border-l bg-card transition-[width]", tab === "code" ? "w-[min(600px,46vw)]" : "w-[340px]")}>
       <div className="p-3">
         <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
-          <TabsList className="w-full">
+          <TabsList size="sm" className="w-full">
             <TabsTrigger value="model">Model</TabsTrigger>
             <TabsTrigger value="code">Code</TabsTrigger>
             <TabsTrigger value="history">
