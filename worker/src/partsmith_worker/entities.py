@@ -37,7 +37,10 @@ def describe(parts: dict[str, Any], refs: list[dict[str, Any]]) -> list[dict[str
         i = int(ref["id"])
         if not 0 <= i < len(items):
             raise ValueError(f"{ref['part']} has no {ref['kind']} {i} (it has {len(items)})")
-        out.append(describe_entity(ref["part"], ref["kind"], i, items, shape))
+        d = describe_entity(ref["part"], ref["kind"], i, items, shape)
+        if ref.get("instance"):
+            d["instance"] = ref["instance"]  # entities belong to the part; the instance says which copy was picked
+        out.append(d)
     return out
 
 
@@ -63,6 +66,8 @@ def match(parts: dict[str, Any], descriptors: list[dict[str, Any]]) -> list[dict
         best, index = scored[0]
         ambiguous = len(scored) > 1 and best > 0.01 and scored[1][0] - best < 0.03
         current = describe_entity(d["part"], d["kind"], index, items, shape)
+        if d.get("instance"):
+            current["instance"] = d["instance"]
         same, note = _compare(d, current)
         if ambiguous:
             note += f"; {d['kind']} {scored[1][1]} matches almost as well"

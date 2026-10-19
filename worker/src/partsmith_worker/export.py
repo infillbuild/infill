@@ -1,4 +1,4 @@
-"""Export built parts to 3MF, STL or STEP."""
+"""Export a build: one plate as 3MF or STL (in print orientation), or the assembly as STEP."""
 
 from __future__ import annotations
 
@@ -7,7 +7,10 @@ from typing import Any
 
 from build123d import Compound, Mesher, export_step, export_stl
 
-from partsmith_worker.build import cached_or_build
+from partsmith_worker.build import _profile, cached_or_build
+from partsmith_worker.design import BuiltInstance, Design
+from partsmith_worker.plates import layout
+from partsmith_worker.printability import location_from_matrix
 
 
 def export(
@@ -17,37 +20,63 @@ def export(
     fmt: str,
     path: str,
     part_names: list[str] | None = None,
+    plate: int | None = None,
 ) -> dict[str, Any]:
+    """3MF and STL hold one plate (default: plate 1) laid out for printing. STEP holds the assembly as placed,
+    or one plate when plate is given. part_names limits the export to one copy of each named part."""
     build = cached_or_build(files, overrides, profile)
-    parts = build.parts
+    design = build.design
+    fmt = fmt.lower()
+    if fmt not in ("3mf", "stl", "step"):
+        raise ValueError(f"unsupported format {fmt!r}; use 3mf, stl or step")
     if part_names:
-        missing = [n for n in part_names if n not in {p.name for p in parts}]
+        known = {p.name: p for p in design.parts}
+        missing = [n for n in part_names if n not in known]
         if missing:
-            raise ValueError(f"unknown part(s): {', '.join(missing)}. Available: {', '.join(p.name for p in parts)}")
-        parts = [p for p in parts if p.name in part_names]
+            raise ValueError(f"unknown part(s): {', '.join(missing)}. Available: {', '.join(known)}")
+        chosen = [known[n] for n in part_names]
+        design = Design(design.name, chosen, [_first(design, p) for p in chosen], [])
 
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    fmt = fmt.lower()
+    plates = layout(design, _profile(profile), spares=not part_names)
+
+    if fmt == "step" and plate is None:
+        shapes = []
+        for inst in design.instances:
+            s = inst.shape
+            s.label = inst.name
+            shapes.append(s)
+        names = [i.name for i in design.instances]
+        plate_info: dict[str, Any] = {"plate": None, "plates": len(plates)}
+    else:
+        if not plates:
+            raise ValueError("nothing to export: no part fits the build volume")
+        index = plate or 1
+        if not 1 <= index <= len(plates):
+            raise ValueError(f"there is no plate {index}; this build has {len(plates)} plate(s)")
+        chosen_plate = plates[index - 1]
+        by_name = {p.name: p for p in design.parts}
+        shapes, names = [], []
+        for item in chosen_plate["items"]:
+            s = location_from_matrix(item["matrix"]) * by_name[item["part"]].shape
+            s.label = item["name"]
+            shapes.append(s)
+            names.append(item["name"])
+        plate_info = {"plate": index, "plates": len(plates)}
 
     if fmt == "3mf":
         mesher = Mesher()
-        for p in parts:
-            shape = p.shape
-            shape.label = p.name
-            mesher.add_shape(shape, linear_deflection=0.01, angular_deflection=0.1, part_number=p.name)
+        for s, n in zip(shapes, names):
+            mesher.add_shape(s, linear_deflection=0.01, angular_deflection=0.1, part_number=n)
         mesher.write(str(target))
     elif fmt == "stl":
-        shape = parts[0].shape if len(parts) == 1 else Compound(children=[p.shape for p in parts])
-        export_stl(shape, str(target), tolerance=0.01, angular_tolerance=0.1)
-    elif fmt == "step":
-        children = []
-        for p in parts:
-            p.shape.label = p.name
-            children.append(p.shape)
-        shape = children[0] if len(children) == 1 else Compound(children=children)
-        export_step(shape, str(target))
+        export_stl(shapes[0] if len(shapes) == 1 else Compound(children=shapes), str(target), tolerance=0.01, angular_tolerance=0.1)
     else:
-        raise ValueError(f"unsupported format {fmt!r}; use 3mf, stl or step")
+        export_step(shapes[0] if len(shapes) == 1 else Compound(children=shapes), str(target))
 
-    return {"path": str(target), "parts": [p.name for p in parts], "bytes": target.stat().st_size}
+    return {"path": str(target), "parts": names, "bytes": target.stat().st_size, **plate_info}
+
+
+def _first(design: Design, part: Any) -> BuiltInstance:
+    return next(i for i in design.instances if i.part is part)

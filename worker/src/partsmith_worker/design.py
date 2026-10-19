@@ -1,0 +1,165 @@
+"""Normalize a model script's output into parts, instances and joints.
+
+New scripts define model() returning ps.Assembly (or one ps.Part). Older scripts call
+part(shape, name) at the top level; each such part becomes one instance where it was
+modeled, printed as modeled. Everything downstream (checks, plates, meshes) sees only
+the normalized Design.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+import partsmith
+
+
+@dataclass(eq=False)
+class BuiltPart:
+    name: str
+    color: str | None
+    shape: Any  # as modeled
+    print_down: str = "-Z"
+    spares: int = 0
+    material: str | None = None
+
+
+@dataclass(eq=False)
+class BuiltInstance:
+    name: str
+    part: BuiltPart
+    location: Any  # build123d Location in assembly coordinates
+
+    @property
+    def shape(self) -> Any:
+        """The part moved to its place in the assembly."""
+        return self.location * self.part.shape
+
+
+@dataclass(eq=False)
+class BuiltJoint:
+    a: BuiltInstance
+    b: BuiltInstance
+    kind: str
+    axis: Any = None
+    range: tuple[float, float] | None = None
+
+
+@dataclass
+class Design:
+    name: str
+    parts: list[BuiltPart]
+    instances: list[BuiltInstance]
+    joints: list[BuiltJoint]
+    notes: list[str] = field(default_factory=list)  # warnings about the script's use of the API
+    legacy: bool = False
+    assembly: Any = None  # what model() returned, for query
+
+
+class DesignError(Exception):
+    """Wrong use of the model API, reported like a model error at the line that caused it."""
+
+    def __init__(self, message: str, where: tuple[str, int] | None = None):
+        super().__init__(message)
+        self.where = where
+
+
+def from_model(result: Any, ctx: Any) -> Design:
+    """Normalize what model() returned."""
+    from build123d import Location
+
+    if isinstance(result, partsmith.Part):
+        result = partsmith.Assembly(result.name, [result])
+    if not isinstance(result, partsmith.Assembly):
+        hint = ' Wrap the items: return ps.Assembly("Name", [part_a, part_b.at(...)], joints=[...]).' if isinstance(result, (list, tuple)) else ""
+        raise DesignError(f"model() must return a ps.Assembly (or a single ps.Part), got {type(result).__name__}.{hint}")
+
+    parts: list[BuiltPart] = []
+    part_of: dict[int, BuiltPart] = {}
+    instances: list[BuiltInstance] = []
+    by_item: dict[int, BuiltInstance] = {}
+    counts: dict[int, int] = {}
+    explicit: set[int] = set()
+    for item in result.items:
+        if isinstance(item, partsmith.Part):
+            src, loc, name = item, Location(), None
+        elif isinstance(item, partsmith.Placed):
+            src, loc, name = item.part, item.location, item.name
+        else:
+            raise DesignError(
+                f"Assembly items must be ps.Part objects or part.at(...) instances, got {type(item).__name__}.", result._where
+            )
+        if id(item) in by_item:
+            raise DesignError(f"{item!r} is listed twice in the Assembly items. Use part.at(...) once per copy.", result._where)
+        if id(src) not in part_of:
+            if any(p.name == src.name for p in parts):
+                raise DesignError(f"Two different ps.Part objects are both named {src.name!r}. Part names must be unique.", src._where)
+            built = BuiltPart(src.name, src.color, src.shape, src.print_down, src.spares, src.material)
+            parts.append(built)
+            part_of[id(src)] = built
+        counts[id(src)] = counts.get(id(src), 0) + 1
+        inst = BuiltInstance(name or f"{src.name} #{counts[id(src)]}", part_of[id(src)], loc)
+        if name:
+            explicit.add(id(inst))
+        instances.append(inst)
+        by_item[id(item)] = inst
+    for inst in instances:
+        if id(inst) not in explicit and sum(1 for i in instances if i.part is inst.part) == 1:
+            inst.name = inst.part.name
+    names = [i.name for i in instances]
+    dupes = sorted({n for n in names if names.count(n) > 1})
+    if dupes:
+        raise DesignError(f"Instance name(s) used twice: {', '.join(dupes)}. Give each copy its own name=.", result._where)
+
+    def resolve(end: Any, joint: Any) -> BuiltInstance:
+        if id(end) in by_item:
+            return by_item[id(end)]
+        if isinstance(end, partsmith.Part):
+            built = part_of.get(id(end))
+            mine = [i for i in instances if i.part is built] if built else []
+            if len(mine) == 1:
+                return mine[0]
+            if not mine:
+                raise DesignError(f"A joint refers to ps.Part {end.name!r}, which isn't in the Assembly items.", joint._where)
+            raise DesignError(
+                f"A joint refers to ps.Part {end.name!r}, which has {len(mine)} instances. Pass the specific part.at(...) instance.",
+                joint._where,
+            )
+        if isinstance(end, partsmith.Placed):
+            raise DesignError(f"A joint refers to an instance of {end.part.name!r} that isn't in the Assembly items.", joint._where)
+        raise DesignError(f"Joint ends must be items of the Assembly, got {end!r}.", joint._where)
+
+    joints: list[BuiltJoint] = []
+    for j in result.joints:
+        if not isinstance(j, partsmith.Joint):
+            raise DesignError(f"Assembly joints must be ps.Joint(...), got {type(j).__name__}.", result._where)
+        a, b = resolve(j.a, j), resolve(j.b, j)
+        if a is b:
+            raise DesignError(f"A joint connects {a.name} to itself.", j._where)
+        joints.append(BuiltJoint(a, b, j.kind, j.axis, j.range))
+
+    notes: list[str] = []
+    for p in ctx.created_parts:
+        if id(p) not in part_of:
+            notes.append(f"ps.Part {p.name!r} was created{_at(p)} but never put in the Assembly, so it won't be printed.")
+    stray = [p for p in ctx.created_placed if id(p) not in by_item]
+    if stray:
+        names_ = ", ".join(sorted({p.name or p.part.name for p in stray}))
+        notes.append(f"{len(stray)} instance(s) created with .at() but not put in the Assembly ({names_}); they won't be printed.")
+    if ctx.parts:
+        notes.append("part(...) calls are ignored because model() defines the assembly. Use ps.Part(...) inside model().")
+    return Design(result.name, parts, instances, joints, notes, legacy=False, assembly=result)
+
+
+def from_legacy(registered: list[tuple[str, str | None, Any]]) -> Design:
+    """Older scripts: each part(shape, name) is one instance where modeled, printed as modeled."""
+    from build123d import Location
+
+    parts = [BuiltPart(name, color, shape) for name, color, shape in registered]
+    instances = [BuiltInstance(p.name, p, Location()) for p in parts]
+    return Design("Model", parts, instances, [], [], legacy=True, assembly=None)
+
+
+def _at(obj: Any) -> str:
+    where = getattr(obj, "_where", None)
+    return f" (line {where[1]})" if where else ""

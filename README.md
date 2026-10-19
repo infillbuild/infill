@@ -49,15 +49,16 @@ Browser ◀──WebSocket─────┘ live events, meshes
   - `view`, `str_replace`, `insert`, `create`, `undo_edit`: text-editor semantics on project files
   - `build(summary)`: runs `model.py` in the worker, saves a version if it succeeds, updates the browser, and returns:
     - errors with line numbers
-    - part sizes, volumes and solid counts
-    - printability warnings (overhangs, thin walls, plate fit)
-    - a 4-view render: perspective iso plus orthographic front, top and right, with dimensions
-  - `render`: section cuts, overhang overlay, face highlights, part labels, single views
-  - `query(code)`: Python against the built parts (measure, `interference`, `distance`, find face ids)
-  - `docs(topic)`: build123d cheat sheet, printing rules, silent pitfalls. Every example in it is executed by `npm run check-docs`.
+    - a headline: `OK`, `OK with N warnings` or `PROBLEMS` (overlaps, parts that don't fit, several solids in a part, blocked hinges)
+    - each part checked in its print orientation: size as printed, fits build volume ✓/✗, overhang area and `supports: none / optional / needed`, thinnest wall; locations in model coordinates
+    - instances (position, rotation, occupied space), a verdict per joint, and what goes on each plate
+    - a 4-view render of the assembly (perspective iso plus orthographic front, top and right, with dimensions), plus plate 1 when it looks different
+  - `render`: the assembly or a plate (`layout="plates"`, `plate=n`), section cuts, overhang overlay, face highlights, part labels, single views
+  - `query(code)`: Python against the build: `parts` (as modeled), `instances` (placed), `printed` (in print orientation), `assembly`, and the model's own helper functions
+  - `docs(topic)`: the model API, print orientation, joints, build123d cheat sheet, printing rules, silent pitfalls. Every example in it is executed by `npm run check-docs`.
   - `get_printer_profile`: the printer and material picked in the browser, with fit clearances
   - `resolve_link(url)`: what a link you pasted points at (see below)
-  - `create_project`, `open_project`, `list_projects`, `list_versions`, `revert`, `export` (3MF/STL/STEP), `open_in_slicer`
+  - `create_project`, `open_project`, `list_projects`, `list_versions`, `revert`, `export` (3MF/STL per plate, STEP of the assembly), `open_in_slicer` (per plate)
   - Every result starts with `since_last` when you changed something since the agent's previous call: slider changes, code edits, reverts.
 - **You point, the agent acts.** Click faces, edges or vertices in the viewport (shift-click for more) and press ⌘L, or right-click → Copy link. Paste the text into the chat with your instruction, e.g. *"make this 2 mm thicker"*:
 
@@ -66,21 +67,30 @@ Browser ◀──WebSocket─────┘ live events, meshes
   ```
 
   The agent calls `resolve_link` and gets the entities described (type, size, normal or axis, a selector for its code), found again in the latest version if the model changed, and a render from your view with them highlighted. The agent never sees what you select otherwise.
+- **Assembled or plates.** The viewport switches between the assembled object and its print plates (every copy in its print orientation, one tab per plate). Switching is view-only: no build, no version. Download and "Open in Bambu Studio" take the plate on screen.
 - **You can tweak directly.** Sliders preview while you drag and, on release, rewrite the `param()` default in the code and save a version. The Code tab is an editor (⌘S saves and builds). While the agent has unbuilt edits, both are read-only until it builds or you take over. Measure (M) snaps to vertices and hole centers; Section cuts the model along X, Y or Z. Older versions can be restored from History.
 - **Deleting is yours alone.** Hover a project in the sidebar and click the trash icon; a confirmation lists what goes (all versions, code, links). Exported files stay. Agents have no delete tool, and an agent that still has a deleted project open gets a clear error.
-- **Model scripts are plain build123d** plus two helpers from the `partsmith` library:
+- **Model scripts are plain build123d** plus a `model()` function that says what gets printed and how it fits together ([design](docs/design-parts-assemblies-plates.md)):
 
   ```python
   from build123d import *
-  from partsmith import param, part
+  import partsmith as ps
 
-  wall = param("wall", 2.4, unit="mm", min=1.2, max=6)
+  wall = ps.param("wall", 2.4, unit="mm", min=1.2, max=6)
   on_plate = (Align.CENTER, Align.CENTER, Align.MIN)
-  tray = Box(40, 30, 10, align=on_plate) - Pos(0, 0, wall) * Box(40 - 2 * wall, 30 - 2 * wall, 10, align=on_plate)
-  part(tray, name="Tray", color="#4C8BF5")
+
+  def model():
+      tray = Box(40, 30, 10, align=on_plate) - Pos(0, 0, wall) * Box(40 - 2 * wall, 30 - 2 * wall, 10, align=on_plate)
+      lid = Pos(0, 0, 10) * Box(40, 30, 2, align=on_plate)
+      tray, lid = ps.Part("Tray", tray), ps.Part("Lid", lid, print_down="+Z")   # the lid prints upside down
+      return ps.Assembly("Tray with lid", [tray, lid], joints=[ps.Joint(lid, tray, "rest")])
   ```
 
-  `clearance("sliding")` (also `press`, `snug`, `loose`) returns the per-side gap for the printer and material picked in the browser.
+  - `print_down` is the part's own axis that faces the plate. Parts can be modeled anywhere; each copy is put on the plate automatically.
+  - `part.at(Pos(...) * Rot(...))` places more copies; count = instances, `spares=` adds print-only extras.
+  - Joints (`press`, `snug`, `sliding`, `loose`, `glue`, `screw`, `rest`, `hinge`) are checked: fits against `ps.clearance(kind)`, contact, and a hinge sweep.
+  - `ps.clearance("sliding")` (also `press`, `snug`, `loose`) returns the per-side gap for the printer and material picked in the browser.
+  - Older scripts with `part(shape, name=...)` and no `model()` still build: each part is one instance, printed as modeled. The examples in `examples/` use the new form.
 
 - **Agent code only runs in the Python worker.** The server holds all state.
 - **The agent sees what you see.** Its renders come from the same three.js scene package as the browser viewport, run in headless Chrome.
@@ -94,7 +104,9 @@ apps/web          React + Tailwind UI (shadcn-style components)
 packages/scene    shared three.js scene: browser viewport and headless agent renders
 packages/schemas  Zod schemas and shared types
 worker/           Python geometry worker + `partsmith` helper library
-spike/m0          M0 spike: test parts, render harness, findings
+examples/         example projects (npm run examples loads them)
+spike/m0          M0 spike: test parts (older part() syntax, kept as legacy fixtures), render harness, findings
+spike/syntax      syntax experiment for parts, assemblies and plates; its round-2 runs are regression fixtures
 docs/             concept brief and architecture
 ```
 
@@ -105,6 +117,7 @@ npm run dev          # server with reload on :7777 + Vite on :5173 (proxies to t
 npm run typecheck
 npm run smoke        # drives a running server through MCP and the browser API (add --images <dir> to keep renders)
 npm run check-docs   # runs every code example in the docs tool through the worker
+npm run regress      # builds the syntax experiment's round-2 runs and compares joint verdicts with the spike
 ```
 
 | Variable | Default | Purpose |

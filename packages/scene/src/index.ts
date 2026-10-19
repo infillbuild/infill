@@ -1,7 +1,7 @@
 // Shared three.js scene for Partsmith: used by the browser viewport and the headless agent renderer.
 // Plain three.js, built-in materials only, no React. The caller owns the renderer and the render loop.
 import * as THREE from "three";
-import { decodeFloat32, decodeUint32, type CameraSpec, type EntityRef, type MeshPayload, type PartMesh } from "@partsmith/schemas";
+import { decodeFloat32, decodeUint32, type CameraSpec, type EntityRef, type Layout, type Matrix4, type MeshPayload, type PartMesh } from "@partsmith/schemas";
 
 export type Theme = "light" | "dark";
 export type ViewName = "iso" | "front" | "top" | "right" | "bottom";
@@ -33,8 +33,11 @@ export const VIEW_DIRECTIONS: Record<ViewName, THREE.Vector3> = {
   bottom: new THREE.Vector3(0, -1e-4, -1).normalize(),
 };
 
-/** Highlight a whole part, or some of its faces, edges and vertices (ids = indices into part.faces() etc.). */
-export type Highlight = { part: string; faces?: number[]; edges?: number[]; vertices?: number[] };
+/**
+ * Highlight a whole part, or some of its faces, edges and vertices (ids = indices into part.faces() etc.).
+ * Applies to every copy of the part, or only to `instance` when given.
+ */
+export type Highlight = { part: string; instance?: string; faces?: number[]; edges?: number[]; vertices?: number[] };
 
 /**
  * A section cut. The cut faces the matching standard view: x keeps x ≤ offset (seen from the right),
@@ -85,8 +88,12 @@ export type PartSceneOptions = {
   plate?: [number, number];
 };
 
+/** One placed copy of a part: an assembly instance or an item on a plate. Its arrays are in world coordinates. */
 type PartEntry = {
+  /** The part's name (entity ids belong to the part). */
   name: string;
+  /** The instance or plate item, e.g. "Leg #2" or "Leg (spare)". */
+  instance: string;
   group: THREE.Group;
   geometry: THREE.BufferGeometry;
   mesh: THREE.Mesh;
@@ -105,12 +112,15 @@ type PartEntry = {
   overlays: THREE.Object3D[];
 };
 
-/** One model on a build plate. Z is up; the plate is the XY plane at z = 0. */
+/** One model on a build plate, assembled or laid out on one of its print plates. Z is up; the plate is the XY plane at z = 0. */
 export class PartScene {
   readonly scene = new THREE.Scene();
   readonly camera: THREE.PerspectiveCamera;
   private theme: Theme;
+  private defaultPlate: [number, number];
   private plateSize: [number, number];
+  private payload: MeshPayload | null = null;
+  private layout: Layout = { kind: "assembled" };
   private plateGroup = new THREE.Group();
   private modelGroup = new THREE.Group();
   private shadowPlane: THREE.Mesh;
@@ -136,7 +146,8 @@ export class PartScene {
 
   constructor(options: PartSceneOptions = {}) {
     this.theme = options.theme ?? "light";
-    this.plateSize = options.plate ?? [256, 256];
+    this.defaultPlate = options.plate ?? [256, 256];
+    this.plateSize = this.defaultPlate;
 
     this.camera = new THREE.PerspectiveCamera(32, 1, 0.5, 20000);
     this.camera.up.set(0, 0, 1);
@@ -180,8 +191,11 @@ export class PartScene {
     this.applyDisplay();
   }
 
-  /** Replace the displayed model. Returns true if the model's bounds changed noticeably (callers may re-frame). */
-  setModel(payload: MeshPayload | null): boolean {
+  /**
+   * Replace the displayed model, assembled (default) or one of its plates. Returns true if the model's bounds
+   * changed noticeably (callers may re-frame).
+   */
+  setModel(payload: MeshPayload | null, layout: Layout = this.layout): boolean {
     const previous = this.bounds.clone();
     disposeGroup(this.modelGroup);
     for (const p of this.parts) (p.pickMesh.material as THREE.Material).dispose();
@@ -189,17 +203,40 @@ export class PartScene {
     this.bounds.makeEmpty();
     this.baseKey = "";
     this.hover = null;
+    this.payload = payload;
+    this.layout = layout;
+    const plate = layout.kind === "plate" ? plateLayouts(payload)[layout.index - 1] : undefined;
+    const plateSize: [number, number] = plate ? [plate.size[0], plate.size[1]] : this.defaultPlate;
+    if (plateSize[0] !== this.plateSize[0] || plateSize[1] !== this.plateSize[1]) {
+      this.plateSize = plateSize;
+      this.buildPlate();
+    }
     if (payload) {
-      payload.parts.forEach((part, i) => {
-        const entry = this.buildPart(part, i);
+      const byName = new Map(payload.parts.map((part, i) => [part.name, { part, i }]));
+      const placements = plate ? plate.items : instanceLayout(payload);
+      for (const placed of placements) {
+        const found = byName.get(placed.part);
+        if (!found) continue;
+        const entry = this.buildPart(found.part, found.i, placed.name, placed.matrix);
         this.parts.push(entry);
         this.modelGroup.add(entry.group);
-      });
+      }
       this.bounds.setFromObject(this.modelGroup);
     }
     this.updateShadowFrustum();
     this.applyDisplay();
     return previous.isEmpty() || !boxesClose(previous, this.bounds);
+  }
+
+  /** Switch between the assembled view and a plate. View-only: same payload, nothing is rebuilt on the server. */
+  setLayout(layout: Layout): boolean {
+    if (sameLayout(layout, this.layout)) return false;
+    return this.setModel(this.payload, layout);
+  }
+
+  /** How many plates the current model has (1 for meshes from before plates existed). */
+  plateCount(): number {
+    return this.payload ? plateLayouts(this.payload).length : 0;
   }
 
   /** Overlays: overhangs, highlights, section cut, labels, selection and measurement. Cheap to call repeatedly. */
@@ -271,7 +308,7 @@ export class PartScene {
     vertexHits.sort((a, b) => a.d - b.d);
     // Each visibility check is a raycast over the whole mesh, so only try the few nearest candidates.
     for (const h of vertexHits.slice(0, 4)) {
-      if (this.visible(h.p, camera)) return { type: "entity", ref: { part: h.part.name, kind: "vertex", id: h.id }, point: h.p, snap: h.p, circle: false };
+      if (this.visible(h.p, camera)) return { type: "entity", ref: refOf(h.part, "vertex", h.id), point: h.p, snap: h.p, circle: false };
     }
 
     const edgePx = o.edgePx ?? 6;
@@ -303,7 +340,7 @@ export class PartScene {
     for (const h of edgeHits.slice(0, 4)) {
       if (!this.visible(h.p, camera)) continue;
       const center = o.circleCenters ? h.part.circles.get(h.id) : undefined;
-      return { type: "entity", ref: { part: h.part.name, kind: "edge", id: h.id }, point: h.p, snap: center?.clone() ?? h.p, circle: Boolean(center) };
+      return { type: "entity", ref: refOf(h.part, "edge", h.id), point: h.p, snap: center?.clone() ?? h.p, circle: Boolean(center) };
     }
 
     const hit = this.firstSurface(ray);
@@ -313,7 +350,7 @@ export class PartScene {
       const onPlane = ray.ray.intersectPlane(this.clipPlanes[0]!, new THREE.Vector3()) ?? hit.point;
       return { type: "section", point: onPlane, snap: onPlane };
     }
-    return { type: "entity", ref: { part: hit.part.name, kind: "face", id: hit.faceId }, point: hit.point, snap: hit.point, circle: false };
+    return { type: "entity", ref: refOf(hit.part, "face", hit.faceId), point: hit.point, snap: hit.point, circle: false };
   }
 
   /** Bounds of the model, or of the build plate when empty. */
@@ -384,7 +421,7 @@ export class PartScene {
   }
 
   partNames(): string[] {
-    return this.parts.map((p) => p.name);
+    return [...new Set(this.parts.map((p) => p.name))];
   }
 
   dispose(): void {
@@ -398,12 +435,14 @@ export class PartScene {
 
   // -------------------------------------------------------------------------
 
-  private buildPart(part: PartMesh, index: number): PartEntry {
+  private buildPart(part: PartMesh, index: number, instance: string, matrix: Matrix4 | null): PartEntry {
     const group = new THREE.Group();
-    group.name = part.name;
+    group.name = instance;
+    // Bake the placement into the arrays, so picking, overlays and entity ids all work in world coordinates.
+    const m = matrix && !isIdentity(matrix) ? new THREE.Matrix4().set(...(matrix as Mat16)) : null;
 
     const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute("position", new THREE.BufferAttribute(decodeFloat32(part.positions), 3));
+    geometry.setAttribute("position", new THREE.BufferAttribute(transformed(decodeFloat32(part.positions), m), 3));
     geometry.setIndex(new THREE.BufferAttribute(decodeUint32(part.indices), 1));
     // Every face has its own vertices, so normals are smooth within a face and sharp between faces.
     geometry.computeVertexNormals();
@@ -428,7 +467,7 @@ export class PartScene {
     const pickMesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
     pickMesh.updateMatrixWorld();
 
-    const edgePoints = decodeFloat32(part.edgePositions);
+    const edgePoints = transformed(decodeFloat32(part.edgePositions), m);
     const segments: number[] = [];
     for (const [start, count] of part.edgeRanges) {
       for (let k = start; k < start + count - 1; k++) {
@@ -452,6 +491,7 @@ export class PartScene {
     const box = geometry.boundingBox ?? (geometry.computeBoundingBox(), geometry.boundingBox!);
     return {
       name: part.name,
+      instance,
       group,
       geometry,
       mesh,
@@ -459,7 +499,7 @@ export class PartScene {
       faceRanges: part.faceRanges as [number, number][],
       edgePoints,
       edgeRanges,
-      vertices: part.vertexPositions ? decodeFloat32(part.vertexPositions) : null,
+      vertices: part.vertexPositions ? transformed(decodeFloat32(part.vertexPositions), m) : null,
       circles: circleCenters(edgePoints, edgeRanges),
       diag: Math.max(box.getSize(new THREE.Vector3()).length(), 1),
       overlays: [],
@@ -510,8 +550,8 @@ export class PartScene {
   private applyBase(): void {
     const d = this.display;
     this.clipPlanes = d.section ? [sectionPlane(d.section)] : [];
-    const highlighted = new Map((d.highlight ?? []).map((h) => [h.part, h]));
-    const dimOthers = highlighted.size > 0;
+    const highlights = d.highlight ?? [];
+    const dimOthers = highlights.length > 0;
 
     for (const part of this.parts) {
       for (const o of part.overlays) {
@@ -521,7 +561,8 @@ export class PartScene {
       part.overlays = [];
 
       // Base material state: clipping, dimming.
-      const isHighlighted = highlighted.has(part.name);
+      const h = highlights.find((x) => x.part === part.name && (!x.instance || x.instance === part.instance));
+      const isHighlighted = h !== undefined;
       const dim = dimOthers && !isHighlighted;
       part.group.traverse((obj) => {
         if (obj instanceof THREE.Mesh || obj instanceof THREE.LineSegments) {
@@ -552,8 +593,7 @@ export class PartScene {
         if (idx.length) this.addOverlay(part, overlayMesh(part.geometry, idx, OVERHANG_COLOR, 0.6, this.clipPlanes));
       }
 
-      if (isHighlighted) {
-        const h = highlighted.get(part.name)!;
+      if (h) {
         const size = { edge: part.diag * 0.005, vertex: part.diag * 0.012 };
         for (const obj of entityOverlays(part, h, HIGHLIGHT_COLOR, 0.8, size, this.clipPlanes)) this.addOverlay(part, obj);
         // Highlighted edges and vertices also show faintly through the model, so hidden ones are still found.
@@ -567,7 +607,7 @@ export class PartScene {
       }
 
       if (d.labels) {
-        const label = makeLabel(part.name, this.theme);
+        const label = makeLabel(part.instance, this.theme);
         if (label) {
           const box = new THREE.Box3().setFromObject(part.mesh);
           label.position.set((box.min.x + box.max.x) / 2, (box.min.y + box.max.y) / 2, box.max.z);
@@ -581,18 +621,19 @@ export class PartScene {
   private applyInteraction(): void {
     disposeGroup(this.interactionGroup);
     const d = this.display;
-    const byPart = new Map(this.parts.map((p) => [p.name, p]));
     const px = (n: number, part: PartEntry, fallback: number) => (this.worldPerPixel !== null ? n * this.worldPerPixel : part.diag * fallback);
     const draw = (refs: EntityRef[], opacity: number, widen: number) => {
-      const grouped = new Map<string, Highlight>();
+      // Refs without an instance (older links) show on every copy of the part.
+      const grouped = new Map<PartEntry, Highlight>();
       for (const r of refs) {
-        const h = grouped.get(r.part) ?? { part: r.part, faces: [], edges: [], vertices: [] };
-        (r.kind === "face" ? h.faces! : r.kind === "edge" ? h.edges! : h.vertices!).push(r.id);
-        grouped.set(r.part, h);
+        for (const part of this.parts) {
+          if (part.name !== r.part || (r.instance && r.instance !== part.instance)) continue;
+          const h = grouped.get(part) ?? { part: r.part, faces: [], edges: [], vertices: [] };
+          (r.kind === "face" ? h.faces! : r.kind === "edge" ? h.edges! : h.vertices!).push(r.id);
+          grouped.set(part, h);
+        }
       }
-      for (const [name, h] of grouped) {
-        const part = byPart.get(name);
-        if (!part) continue;
+      for (const [part, h] of grouped) {
         const size = { edge: px(1.6 * widen, part, 0.004), vertex: px(4.5 * widen, part, 0.01) };
         for (const obj of entityOverlays(part, h, HIGHLIGHT_COLOR, opacity, size, this.clipPlanes)) this.interactionGroup.add(obj);
       }
@@ -702,8 +743,48 @@ function applySpec(camera: THREE.PerspectiveCamera, spec: CameraSpec, aspect: nu
   camera.updateMatrixWorld();
 }
 
+type Mat16 = [number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number];
+const IDENTITY: Matrix4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+
+/** Instances of the assembly; meshes from before assemblies have none, so each part is one instance where modeled. */
+function instanceLayout(payload: MeshPayload): { name: string; part: string; matrix: Matrix4 }[] {
+  return payload.instances ?? payload.parts.map((p) => ({ name: p.name, part: p.name, matrix: IDENTITY }));
+}
+
+/** The plates; meshes from before plates have none, so everything is one plate, as modeled. */
+function plateLayouts(payload: MeshPayload | null): NonNullable<MeshPayload["plates"]> {
+  if (!payload) return [];
+  if (payload.plates?.length) return payload.plates;
+  return [{ index: 1, material: "", size: [256, 256, 256], items: payload.parts.map((p) => ({ part: p.name, name: p.name, matrix: IDENTITY })) }];
+}
+
+function sameLayout(a: Layout, b: Layout): boolean {
+  return a.kind === b.kind && (a.kind === "assembled" || a.index === (b as { index: number }).index);
+}
+
+function isIdentity(m: Matrix4): boolean {
+  return m.every((v, i) => Math.abs(v - IDENTITY[i]!) < 1e-12);
+}
+
+/** Transform xyz triplets in place. */
+function transformed(points: Float32Array, m: THREE.Matrix4 | null): Float32Array {
+  if (!m) return points;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < points.length; i += 3) {
+    v.set(points[i]!, points[i + 1]!, points[i + 2]!).applyMatrix4(m);
+    points[i] = v.x;
+    points[i + 1] = v.y;
+    points[i + 2] = v.z;
+  }
+  return points;
+}
+
+function refOf(part: PartEntry, kind: EntityRef["kind"], id: number): EntityRef {
+  return { part: part.name, instance: part.instance, kind, id };
+}
+
 function sameRef(a: EntityRef | null | undefined, b: EntityRef | null | undefined): boolean {
-  return Boolean(a && b && a.part === b.part && a.kind === b.kind && a.id === b.id) || (!a && !b);
+  return Boolean(a && b && a.part === b.part && a.instance === b.instance && a.kind === b.kind && a.id === b.id) || (!a && !b);
 }
 
 /** Face id for a triangle index (faceRanges are sorted by first triangle). */
@@ -976,5 +1057,5 @@ function boxesClose(a: THREE.Box3, b: THREE.Box3): boolean {
 }
 
 export { renderViews, type RenderViewsOptions } from "./render.ts";
-export type { CameraSpec, EntityRef } from "@partsmith/schemas";
+export type { CameraSpec, EntityRef, Layout } from "@partsmith/schemas";
 export { THREE };

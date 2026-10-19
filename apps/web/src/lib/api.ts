@@ -62,12 +62,12 @@ export const api = {
   project: (id: string) => fetch(`/api/projects/${id}`).then((r) => json<ProjectDetail>(r)),
   deleteProject: (id: string) => fetch(`/api/projects/${id}`, { method: "DELETE" }).then((r) => json<{ ok: true; deleted: string }>(r)),
   focus: (id: string) => fetch(`/api/projects/${id}/focus`, { method: "POST" }).then((r) => json<{ ok: true }>(r)),
-  openInSlicer: (id: string, version?: number) =>
+  openInSlicer: (id: string, version?: number, plate?: number) =>
     fetch(`/api/projects/${id}/open-in-slicer`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ version }),
-    }).then((r) => json<{ ok: true; path: string; version: number }>(r)),
+      body: JSON.stringify({ version, plate }),
+    }).then((r) => json<{ ok: true; path: string; version: number; plate: number | null; plates: number }>(r)),
   profile: () => fetch("/api/profile").then((r) => json<ProfileState>(r)),
   setProfile: (printerId: string, materialId: string) =>
     fetch("/api/profile", {
@@ -75,8 +75,8 @@ export const api = {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ printerId, materialId }),
     }).then((r) => json<{ profile: PrinterProfile }>(r)),
-  downloadUrl: (id: string, format: "3mf" | "stl" | "step", version?: number) =>
-    `/api/projects/${id}/download?format=${format}${version ? `&version=${version}` : ""}`,
+  downloadUrl: (id: string, format: "3mf" | "stl" | "step", version?: number, plate?: number) =>
+    `/api/projects/${id}/download?format=${format}${version ? `&version=${version}` : ""}${plate ? `&plate=${plate}` : ""}`,
 
   // Human changes
   preview: (id: string, overrides: Record<string, ParamValue>, signal?: AbortSignal) =>

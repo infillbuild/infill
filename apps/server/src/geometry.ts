@@ -19,6 +19,9 @@ export type ParamEdit = { path: string; content: string; old: unknown; new: unkn
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout };
 
+/** What the worker wrote: the copies (instance or spare names) and which plate, if any (null: the assembly as STEP). */
+export type ExportResult = { path: string; parts: string[]; bytes: number; plate: number | null; plates: number };
+
 export class WorkerError extends Error {
   constructor(
     message: string,
@@ -81,13 +84,10 @@ export class GeometryWorker {
     format: "3mf" | "stl" | "step",
     outPath: string,
     parts?: string[],
-  ): Promise<{ path: string; parts: string[]; bytes: number }> {
+    plate?: number,
+  ): Promise<ExportResult> {
     return this.enqueue(
-      () => this.call("export", { files, overrides, profile, format, path: outPath, parts }, config.buildTimeoutMs) as Promise<{
-        path: string;
-        parts: string[];
-        bytes: number;
-      }>,
+      () => this.call("export", { files, overrides, profile, format, path: outPath, parts, plate }, config.buildTimeoutMs) as Promise<ExportResult>,
     );
   }
 

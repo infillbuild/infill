@@ -1,4 +1,4 @@
-// Load the M0 test parts as example projects, through MCP like an agent would.
+// Load the example projects (examples/*.py), through MCP like an agent would.
 //   npx tsx apps/server/scripts/examples.ts [http://localhost:7777/mcp]
 import fs from "node:fs";
 import path from "node:path";
@@ -12,9 +12,9 @@ const imageDir = args.includes("--images") ? args[args.indexOf("--images") + 1] 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
 const examples = [
-  { name: "Example: pipe bracket", file: "spike/m0/parts/bracket.py" },
-  { name: "Example: sliding-lid box", file: "spike/m0/parts/slide_box.py" },
-  { name: "Example: arch bridge", file: "spike/m0/parts/arch_bridge.py" },
+  { name: "Example: pipe bracket", file: "examples/bracket.py" },
+  { name: "Example: sliding-lid box", file: "examples/slide_box.py" },
+  { name: "Example: arch bridge", file: "examples/arch_bridge.py" },
 ];
 
 const client = new Client({ name: "partsmith-examples", version: "0.0.0" });

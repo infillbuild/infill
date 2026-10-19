@@ -1,4 +1,4 @@
-"""Run a project's model script and turn the result into summaries and meshes."""
+"""Run a project's model script and turn the result into summaries, checks, plates and meshes."""
 
 from __future__ import annotations
 
@@ -13,33 +13,40 @@ import sys
 import tempfile
 import time
 import traceback
+import types
 import warnings as pywarnings
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import partsmith
-from partsmith_worker.checks import check_part, warnings_for
+from partsmith_worker.assembly import check_assembly
+from partsmith_worker.design import BuiltPart, Design, DesignError, from_legacy, from_model
 from partsmith_worker.entities import describe, match
+from partsmith_worker.plates import layout
+from partsmith_worker.printability import check_printing, matrix, print_location
 from partsmith_worker.tessellate import tessellate_part
 
 ENTRY = "model.py"
-
-
-@dataclass
-class BuiltPart:
-    name: str
-    color: str | None
-    shape: Any
+LEGACY_NOTE = (
+    "This script uses the older part(shape, name) form: each part is one instance, printed as modeled. "
+    "Define model() returning ps.Assembly(...) to choose print orientations, place copies and declare joints "
+    '(docs topic "model").'
+)
 
 
 @dataclass
 class Build:
     key: str
-    parts: list[BuiltPart]
+    design: Design
     params: list[dict[str, Any]]
     warnings: list[str]
     stdout: str
+    module_globals: dict[str, Any]
+
+    @property
+    def parts(self) -> list[BuiltPart]:
+        return self.design.parts
 
 
 _last: Build | None = None
@@ -65,6 +72,8 @@ def run_build(files: dict[str, str], overrides: dict[str, Any], profile: dict[st
             "parts": [],
             "params": exc.params,
             "warnings": [],
+            "problems": [],
+            "notes": [],
             "stdout": exc.stdout,
             "error": exc.info,
             "mesh": None,
@@ -73,26 +82,45 @@ def run_build(files: dict[str, str], overrides: dict[str, Any], profile: dict[st
     _last = build
 
     prof = _profile(profile)
-    summaries = [summarize(p) for p in build.parts]
-    warnings = list(build.warnings) + printability_warnings(summaries, prof)
+    design = build.design
+    warnings = list(build.warnings)
+    problems: list[str] = []
+    summaries = []
     meshes = []
-    for p, summary in zip(build.parts, summaries):
+    for p in design.parts:
+        summary = summarize(p)
+        if not summary["valid"]:
+            warnings.append(f"{p.name}: the shape is not a valid solid. Slicers may fail or print it wrong.")
         mesh, faces = tessellate_part(p.name, p.color, p.shape)
         meshes.append(mesh)
-        if preview or summary["solids"] == 0:
-            continue
-        checks = check_part(p.shape, faces, prof)
-        summary["overhangArea"] = round(sum(f.area for f in checks.overhang_faces), 1)
-        summary["thinnestWall"] = checks.thinnest
-        warnings.extend(warnings_for(p.name, checks, prof))
+        count = sum(1 for i in design.instances if i.part is p)
+        report = check_printing(p, faces, prof, count, legacy=design.legacy, preview=preview)
+        summary.update(report.fields)
+        warnings.extend(report.warnings)
+        problems.extend(report.problems)
+        summaries.append(summary)
+
+    assembled = check_assembly(design, prof, preview=preview)
+    warnings.extend(assembled.warnings)
+    problems.extend(assembled.problems)
+    plates = layout(design, prof)
+    instances = [{"name": i.name, "part": i.part.name, "matrix": matrix(i.location)} for i in design.instances]
     return {
         "ok": True,
         "parts": summaries,
         "params": build.params,
         "warnings": warnings,
+        "problems": problems,
+        "notes": [LEGACY_NOTE] if design.legacy else [],
+        "assembly": {"name": design.name, "legacy": design.legacy},
+        "instances": assembled.instances,
+        "joints": assembled.joints,
+        "plates": [
+            {"index": pl["index"], "material": pl["material"], "items": _plate_counts(pl["items"])} for pl in plates
+        ],
         "stdout": build.stdout,
         "error": None,
-        "mesh": {"parts": meshes, "bbox": union_bbox(summaries)},
+        "mesh": {"parts": meshes, "instances": instances, "plates": plates, "bbox": _bounds(assembled.instances)},
         "durationMs": _ms(started),
     }
 
@@ -122,7 +150,7 @@ def execute(files: dict[str, str], overrides: dict[str, Any], profile: dict[str,
     for rel, content in files.items():
         target = workdir / rel
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content)
+        target.write_text(content, encoding="utf-8")  # not the locale: native exporters reset it to C
 
     ctx = partsmith._reset(overrides, _profile(profile))
     entry_path = workdir / ENTRY
@@ -130,11 +158,21 @@ def execute(files: dict[str, str], overrides: dict[str, Any], profile: dict[str,
     captured = io.StringIO()
     modules_before = set(sys.modules)
     sys.path.insert(0, str(workdir))
+    design: Design | None = None
     try:
         code = compile(files[ENTRY], str(entry_path), "exec")
         with contextlib.redirect_stdout(captured), pywarnings.catch_warnings(record=True) as caught:
             pywarnings.simplefilter("always")
             exec(code, module_globals)
+            model_fn = module_globals.get("model")
+            if isinstance(model_fn, types.FunctionType):
+                try:
+                    design = from_model(model_fn(), ctx)
+                except DesignError as exc:
+                    exc.where = exc.where or (model_fn.__code__.co_filename, model_fn.__code__.co_firstlineno)
+                    raise
+    except DesignError as exc:
+        raise ModelError(_design_error(exc, workdir, files), captured.getvalue(), _params(ctx)) from None
     except BaseException as exc:  # noqa: BLE001 - every failure is reported to the agent
         if isinstance(exc, KeyboardInterrupt):
             raise
@@ -148,20 +186,35 @@ def execute(files: dict[str, str], overrides: dict[str, Any], profile: dict[str,
         shutil.rmtree(workdir, ignore_errors=True)
 
     warnings = _python_warnings(caught, workdir)
-    parts = [BuiltPart(p.name, p.color, p.shape) for p in ctx.parts]
-    if not parts:
-        parts = _fallback_parts(module_globals)
-        if parts:
-            names = ", ".join(p.name for p in parts)
-            warnings.append(f"No part() call found, so top-level shapes were used: {names}. Register outputs with part(shape, name=...).")
-    if not parts:
+    if design is None:
+        registered = [(p.name, p.color, p.shape) for p in ctx.parts]
+        if not registered:
+            registered = _fallback_parts(module_globals)
+            if registered:
+                names = ", ".join(name for name, _, _ in registered)
+                warnings.append(f"No model() or part() found, so top-level shapes were used: {names}. Define model() returning ps.Assembly(...).")
+        if not registered:
+            raise ModelError(
+                _error(
+                    "NoPartsError",
+                    'The model ran but defined no parts. Define model() returning ps.Assembly("Name", [ps.Part("Body", shape)]).',
+                    None,
+                    None,
+                    None,
+                    "",
+                ),
+                captured.getvalue(),
+                _params(ctx),
+            )
+        design = from_legacy(registered)
+    if not design.instances:
         raise ModelError(
-            _error("NoPartsError", "The model ran but registered no parts. Call part(shape, name='Body') for each output.", None, None, None, ""),
+            _error("NoPartsError", f"The assembly {design.name!r} has no items. Add ps.Part objects or part.at(...) instances.", None, None, None, ""),
             captured.getvalue(),
             _params(ctx),
         )
-
-    return Build(build_key(files, overrides, profile), parts, _params(ctx), warnings, captured.getvalue())
+    warnings = design.notes + warnings
+    return Build(build_key(files, overrides, profile), design, _params(ctx), warnings, captured.getvalue(), module_globals)
 
 
 def summarize(p: BuiltPart) -> dict[str, Any]:
@@ -182,42 +235,27 @@ def summarize(p: BuiltPart) -> dict[str, Any]:
     }
 
 
-def printability_warnings(parts: list[dict[str, Any]], profile: partsmith.Profile) -> list[str]:
-    volume = profile.build_volume
-    out: list[str] = []
-    for p in parts:
-        name = p["name"]
-        if not p["valid"]:
-            out.append(f"{name}: the shape is not a valid solid. Slicers may fail or print it wrong.")
-        if p["solids"] == 0:
-            out.append(f"{name}: has no solid volume (a sketch, wire or surface can't be printed).")
-        elif p["solids"] > 1:
-            out.append(f"{name}: consists of {p['solids']} separate solids. Intended?")
-        size = p["size"]
-        if any(s > v + 1e-6 for s, v in zip(size, volume)):
-            out.append(
-                f"{name}: {size[0]:.1f} × {size[1]:.1f} × {size[2]:.1f} mm does not fit the build volume "
-                f"{volume[0]:.0f} × {volume[1]:.0f} × {volume[2]:.0f} mm."
-            )
-        min_z = p["bboxMin"][2]
-        if p["solids"] > 0 and abs(min_z) > 0.01:
-            out.append(f"{name}: lowest point is at z = {min_z:.2f} mm. Parts sit on the build plate at z = 0.")
-    return out
-
-
-def union_bbox(parts: list[dict[str, Any]]) -> dict[str, list[float]] | None:
-    if not parts:
+def _bounds(instances: list[dict[str, Any]]) -> dict[str, list[float]] | None:
+    """Assembled bounds: the union of every instance's occupied box."""
+    if not instances:
         return None
-    mins = [min(p["bboxMin"][i] for p in parts) for i in range(3)]
-    maxs = [max(p["bboxMax"][i] for p in parts) for i in range(3)]
+    mins = [min(i["boundsMin"][k] for i in instances) for k in range(3)]
+    maxs = [max(i["boundsMax"][k] for i in instances) for k in range(3)]
     return {"min": mins, "max": maxs}
+
+
+def _plate_counts(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    counts: dict[str, int] = {}
+    for it in items:
+        counts[it["part"]] = counts.get(it["part"], 0) + 1
+    return [{"part": k, "count": v} for k, v in counts.items()]
 
 
 # ---------------------------------------------------------------------------
 
 
-def _fallback_parts(module_globals: dict[str, Any]) -> list[BuiltPart]:
-    out: list[BuiltPart] = []
+def _fallback_parts(module_globals: dict[str, Any]) -> list[tuple[str, str | None, Any]]:
+    out: list[tuple[str, str | None, Any]] = []
     for name, value in module_globals.items():
         if name.startswith("_"):
             continue
@@ -229,9 +267,9 @@ def _fallback_parts(module_globals: dict[str, Any]) -> list[BuiltPart]:
                 continue
         except Exception:  # noqa: BLE001
             continue
-        if any(o.shape is shape for o in out):
+        if any(o[2] is shape for o in out):
             continue
-        out.append(BuiltPart(name, None, shape))
+        out.append((name, None, shape))
     return out
 
 
@@ -273,6 +311,14 @@ def _error_from_exception(exc: BaseException, workdir: Path, files: dict[str, st
         tb = "\n".join(tb_lines[:4] + ["  ..."] + tb_lines[-22:])
     message = str(exc) or repr(exc)
     return _error(type(exc).__name__, message, line, rel, code, tb)
+
+
+def _design_error(exc: DesignError, workdir: Path, files: dict[str, str]) -> dict[str, Any]:
+    rel = line = None
+    if exc.where and str(exc.where[0]).startswith(str(workdir)):
+        rel, line = str(Path(exc.where[0]).relative_to(workdir)), exc.where[1]
+    where = f"{rel} line {line}" if rel else ""
+    return _error("PartsmithError", str(exc), line, rel, _line(files, rel, line), f"PartsmithError: {exc}" + (f" ({where})" if where else ""))
 
 
 def _error(kind: str, message: str, line: int | None, file: str | None, code: str | None, tb: str) -> dict[str, Any]:
@@ -375,10 +421,16 @@ def run_query(files: dict[str, str], overrides: dict[str, Any], profile: dict[st
     build = cached_or_build(files, overrides, profile)
     partsmith._reset(overrides, _profile(profile))  # so clearance() / profile() reflect the active profile
 
+    design = build.design
     ns: dict[str, Any] = {"__name__": "__query__"}
     exec("from build123d import *", ns)
+    # The model's own names (helper functions, constants, ps), then the build's results on top.
+    ns.update({k: v for k, v in build.module_globals.items() if not k.startswith("__")})
     ns.update(
-        parts={p.name: p.shape for p in build.parts},
+        parts={p.name: p.shape for p in design.parts},
+        instances={i.name: i.shape for i in design.instances},
+        printed={p.name: print_location(p.shape, p.print_down) * p.shape for p in design.parts},
+        assembly=design.assembly,
         interference=partsmith.interference,
         distance=partsmith.distance,
         clearance=partsmith.clearance,

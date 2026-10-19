@@ -1,0 +1,411 @@
+"""Checks on the assembled pose: overlaps, contact without a joint, and each joint's verdict."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from typing import Any
+
+from partsmith_worker.checks import Cylinder, cylinder_of
+from partsmith_worker.design import BuiltInstance, BuiltJoint, Design
+
+FITS = ("press", "snug", "sliding", "loose")
+FIXED = ("press", "snug", "glue", "screw")  # parts joined this way move together
+FIT_TOLERANCE = 0.03  # mm: a measured gap within this of ps.clearance(kind) passes
+CONTACT = 0.01  # mm: closer than this counts as touching
+NEAR = 0.05  # mm: touching without a joint is reported below this (well under the 0.3 mm loose clearance)
+MAX_FIT_GAP = 1.0  # mm: gaps up to this between facing surfaces are candidates for a fit
+MIN_OVERLAP = 0.001  # mm³
+HINGE_STEP = 5  # degrees
+
+
+@dataclass
+class AssemblyReport:
+    instances: list[dict[str, Any]] = field(default_factory=list)
+    joints: list[dict[str, Any]] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    problems: list[str] = field(default_factory=list)
+
+
+def check_assembly(design: Design, profile: Any, *, preview: bool) -> AssemblyReport:
+    report = AssemblyReport()
+    shapes = {id(i): i.shape for i in design.instances}
+    boxes = {id(i): shapes[id(i)].bounding_box() for i in design.instances}
+    for inst in design.instances:
+        bb = boxes[id(inst)]
+        report.instances.append(
+            {
+                "name": inst.name,
+                "part": inst.part.name,
+                "position": _vec(inst.location.position),
+                "rotation": _rot(inst.location),
+                "boundsMin": _vec(bb.min),
+                "boundsMax": _vec(bb.max),
+            }
+        )
+    if preview:
+        report.joints = [{"a": j.a.name, "b": j.b.name, "kind": j.kind, "ok": True, "state": "not checked in a preview"} for j in design.joints]
+        return report
+
+    # Overlaps between any two instances.
+    insts = design.instances
+    overlap: dict[frozenset[int], float] = {}
+    for x in range(len(insts)):
+        for y in range(x + 1, len(insts)):
+            a, b = insts[x], insts[y]
+            if not _boxes_near(boxes[id(a)], boxes[id(b)], CONTACT):
+                continue
+            vol, where = _common(shapes[id(a)], shapes[id(b)])
+            if vol <= MIN_OVERLAP:
+                continue
+            overlap[frozenset((id(a), id(b)))] = vol
+            if design.legacy:
+                report.warnings.append(f"{a.name} and {b.name} overlap by {vol:.3f} mm³ where modeled ({where}).")
+            else:
+                report.problems.append(
+                    f"{a.name} and {b.name} overlap by {vol:.3f} mm³ in the assembly ({where}). Printed parts can't occupy the same space."
+                )
+
+    # Joints.
+    joined = {frozenset((id(j.a), id(j.b))) for j in design.joints}
+    for j in design.joints:
+        info = _joint(j, design, shapes, boxes, overlap, profile)
+        report.joints.append(info)
+        label = f"Joint {j.a.name} ↔ {j.b.name} ({j.kind})"
+        if info.pop("_problem", False):
+            report.problems.append(f"{label}: {info['state']}")
+        elif not info["ok"] and not info.get("overlap"):
+            report.warnings.append(f"{label}: {info['state']}")
+        elif info["ok"] and info.get("gap", 0) > 2.0 and j.kind != "hinge":
+            report.warnings.append(f"{label}: the parts are {info['gap']} mm apart in the assembly. Are they placed where they connect?")
+
+    # Touching without a joint (old-style scripts have no joints, so skip them).
+    if not design.legacy:
+        for x in range(len(insts)):
+            for y in range(x + 1, len(insts)):
+                a, b = insts[x], insts[y]
+                pair = frozenset((id(a), id(b)))
+                if pair in joined or pair in overlap or not _boxes_near(boxes[id(a)], boxes[id(b)], NEAR):
+                    continue
+                d, pa, pb = shapes[id(a)].distance_to_with_closest_points(shapes[id(b)])
+                if d < NEAR:
+                    at = (pa + pb) / 2
+                    report.warnings.append(
+                        f"{a.name} and {b.name} touch ({'0.00' if d < CONTACT else f'{d:.2f}'} mm apart) near "
+                        f"({_n(at.X)}, {_n(at.Y)}, {_n(at.Z)}) but have no joint. Declare how they connect, "
+                        f'e.g. ps.Joint(a, b, "rest"), or move them apart.'
+                    )
+    return report
+
+
+def _joint(j: BuiltJoint, design: Design, shapes: dict[int, Any], boxes: dict[int, Any], overlap: dict[frozenset[int], float], profile: Any) -> dict[str, Any]:
+    sa, sb = shapes[id(j.a)], shapes[id(j.b)]
+    gap = round(float(sa.distance_to(sb)), 3)
+    info: dict[str, Any] = {"a": j.a.name, "b": j.b.name, "kind": j.kind, "gap": gap, "ok": True}
+    vol = overlap.get(frozenset((id(j.a), id(j.b))), 0.0)
+    if vol > MIN_OVERLAP:
+        info.update(ok=False, overlap=round(vol, 3), state=f"the parts overlap by {vol:.3f} mm³")
+        return info
+
+    if j.kind in FITS:
+        expected = float(profile.clearances.get(j.kind, 0.0))
+        radial = _radial_fit(sa, sb)
+        if radial is not None:
+            g, d = radial
+            good = abs(g - expected) <= FIT_TOLERANCE
+            info["radialGap"] = round(g, 3)
+            info["ok"] = good
+            info["state"] = (
+                f"radial gap {g:.2f} mm at ⌀{d:.1f} ({j.kind} expects {expected:.2f} ✓)"
+                if good
+                else f'radial gap {g:.2f} mm at ⌀{d:.1f}, but {j.kind} expects {expected:.2f}. Size the hole with ps.clearance("{j.kind}").'
+            )
+            return info
+        sides, contact = _flat_fit(sa, sb)
+        if sides:
+            g = min(sides)
+            good = abs(g - expected) <= FIT_TOLERANCE
+            shown = " / ".join(f"{s:.2f}" for s in sorted(set(round(s, 2) for s in sides))[:3])
+            rest = f", resting contact {contact:.0f} mm²" if contact >= 1 else ""
+            info["flatGap"] = round(g, 3)
+            info["ok"] = good
+            info["state"] = (
+                f"flat gap {shown} mm ({j.kind} expects {expected:.2f} ✓){rest}"
+                if good
+                else f'flat gap {shown} mm{rest}, but {j.kind} expects {expected:.2f}. Size the slot with ps.clearance("{j.kind}").'
+            )
+            return info
+        info["state"] = ("touching" if gap < CONTACT else f"gap {gap} mm") + " (no round or flat fit found to judge)"
+        return info
+
+    if j.kind in ("rest", "glue"):
+        if gap >= CONTACT:
+            info.update(ok=False, state=f"gap {gap} mm, but {j.kind} expects contact")
+            return info
+        area = _contact_area(sa, sb)
+        info["contactArea"] = round(area, 1)
+        if j.kind == "rest":
+            info["state"] = f"resting ✓ (contact {area:.0f} mm²)" if area >= 1 else "resting ✓"
+        elif area < 1:
+            info.update(ok=False, state="touches only along a line or point (contact area under 1 mm²); glue needs a shared surface")
+        else:
+            info["state"] = f"touching ✓, contact area {area:.0f} mm²"
+        return info
+
+    if j.kind == "hinge":
+        info.update(_hinge(j, design, shapes, boxes))
+        return info
+
+    info["state"] = "touching" if gap < CONTACT else f"gap {gap} mm"
+    return info
+
+
+# ---------------------------------------------------------------------------
+# Hinge sweep
+# ---------------------------------------------------------------------------
+
+
+def _hinge(j: BuiltJoint, design: Design, shapes: dict[int, Any], boxes: dict[int, Any]) -> dict[str, Any]:
+    """Swing j.a (and everything fixed to it) about the axis through the range; look for collisions."""
+    moving = _fixed_group(j.a, j.b, design)
+    moving_ids = {id(i) for i in moving}
+    others = [i for i in design.instances if id(i) not in moving_ids]
+    lo, hi = float(j.range[0]), float(j.range[1])  # type: ignore[index]
+    step = HINGE_STEP if hi >= lo else -HINGE_STEP
+    angles: list[float] = []
+    a = lo
+    while (a <= hi + 1e-9) if step > 0 else (a >= hi - 1e-9):
+        angles.append(a)
+        a += step
+    if not angles or abs(angles[-1] - hi) > 1e-9:
+        angles.append(hi)
+    direction = _start_direction(j, shapes[id(j.a)], step)
+    span = f"{_deg(lo)}° to {_deg(hi)}°"
+
+    def collision(angle: float) -> tuple[BuiltInstance, float] | None:
+        for m in moving:
+            swung = shapes[id(m)].rotate(j.axis, angle)
+            sbb = swung.bounding_box()
+            for o in others:
+                if not _boxes_near(sbb, boxes[id(o)], 0.0):
+                    continue
+                vol, _ = _common(swung, shapes[id(o)])
+                if vol > 0.01:
+                    return o, vol
+        return None
+
+    free_to = None
+    for i, angle in enumerate(angles):
+        hit = collision(angle)
+        if hit is None:
+            free_to = angle
+            continue
+        other, vol = hit
+        hint = ""
+        if i <= 1 and len(angles) > 1:
+            # Blocked right away: suggest flipping only if the other direction is actually free.
+            if collision(-(angles[1] - lo) + lo) is None:
+                hint = (
+                    " It collides right away but the other direction is free: angles follow the right-hand rule about "
+                    f"the axis direction, so try range=({_deg(lo)}, {_deg(lo - (hi - lo))}) or reverse the axis direction."
+                )
+            else:
+                hint = " It is blocked right at the start in both directions: check the clearance around the hinge axis."
+        if free_to is None or free_to == lo:
+            free = "no free motion"
+        else:
+            free = f"free from {_deg(lo)}° to {_deg(free_to)}°"
+        return {
+            "ok": False,
+            "_problem": True,
+            "freeTo": free_to,
+            "state": f"{j.a.name} collides with {other.name} at {_deg(angle)}° ({vol:.1f} mm³ overlap); {free} of the declared {span}. "
+            f"At the start {j.a.name} moves toward {direction}.{hint}",
+        }
+    return {"ok": True, "freeTo": hi, "state": f"swings freely from {span} ✓; at the start {j.a.name} moves toward {direction}"}
+
+
+def _fixed_group(start: BuiltInstance, stop: BuiltInstance, design: Design) -> list[BuiltInstance]:
+    """start plus everything fixed to it (press, snug, glue, screw), not crossing over to stop."""
+    group = [start]
+    seen = {id(start), id(stop)}
+    i = 0
+    while i < len(group):
+        cur = group[i]
+        for jt in design.joints:
+            if jt.kind not in FIXED:
+                continue
+            other = jt.b if jt.a is cur else jt.a if jt.b is cur else None
+            if other is not None and id(other) not in seen:
+                seen.add(id(other))
+                group.append(other)
+        i += 1
+    return group
+
+
+def _start_direction(j: BuiltJoint, shape: Any, step: float) -> str:
+    """Which way the moving part's far side heads at the first step, e.g. '+Z (up) and -Y'."""
+    from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf
+
+    bb = shape.bounding_box()
+    o, d = j.axis.position, j.axis.direction
+    corners = [(x, y, z) for x in (bb.min.X, bb.max.X) for y in (bb.min.Y, bb.max.Y) for z in (bb.min.Z, bb.max.Z)]
+    c = bb.center()
+
+    def off_axis(p: tuple[float, float, float]) -> float:
+        v = (p[0] - o.X, p[1] - o.Y, p[2] - o.Z)
+        along = v[0] * d.X + v[1] * d.Y + v[2] * d.Z
+        return math.sqrt(max(0.0, v[0] ** 2 + v[1] ** 2 + v[2] ** 2 - along**2))
+
+    p = (c.X, c.Y, c.Z)
+    if off_axis(p) < 1.0:
+        p = max(corners, key=off_axis)
+    t = gp_Trsf()
+    t.SetRotation(gp_Ax1(gp_Pnt(o.X, o.Y, o.Z), gp_Dir(d.X, d.Y, d.Z)), math.radians(step))
+    q = gp_Pnt(*p).Transformed(t)
+    mv = (q.X() - p[0], q.Y() - p[1], q.Z() - p[2])
+    length = math.sqrt(sum(v * v for v in mv)) or 1.0
+    parts = []
+    for axis, v in zip("XYZ", mv):
+        if abs(v / length) >= 0.4:
+            label = f"{'+' if v > 0 else '-'}{axis}"
+            if axis == "Z":
+                label += " (up)" if v > 0 else " (down)"
+            parts.append(label)
+    return " and ".join(parts) or "nowhere (on the axis)"
+
+
+# ---------------------------------------------------------------------------
+# Fits and contact
+# ---------------------------------------------------------------------------
+
+
+def _cylinders(shape: Any) -> list[Cylinder]:
+    return [c for c in (cylinder_of(f) for f in shape.faces()) if c is not None]
+
+
+def _coaxial_pairs(sa: Any, sb: Any):
+    """Pairs of a pin (convex) and a hole (concave) on the same axis that overlap along it: (gap, radius, overlap length, span)."""
+    from OCP.gp import gp_Vec
+
+    cb = _cylinders(sb)
+    for ca in _cylinders(sa):
+        for cy in cb:
+            if ca.concave == cy.concave:
+                continue
+            dot = ca.direction.Dot(cy.direction)
+            if abs(abs(dot) - 1) > 1e-4:
+                continue
+            ab = gp_Vec(ca.origin, cy.origin)
+            if ab.Crossed(gp_Vec(ca.direction)).Magnitude() > 0.02:
+                continue
+            # Axial extents, both measured along a's axis.
+            off = ab.Dot(gp_Vec(ca.direction))
+            b_ends = sorted((off + cy.v_min * dot, off + cy.v_max * dot))
+            length = min(ca.v_max, b_ends[1]) - max(ca.v_min, b_ends[0])
+            if length <= 0.1:
+                continue
+            pin, hole = (cy, ca) if ca.concave else (ca, cy)
+            yield hole.radius - pin.radius, pin.radius, length, min(ca.span, cy.span)
+
+
+def _radial_fit(sa: Any, sb: Any) -> tuple[float, float] | None:
+    """Smallest clearance between a pin and a hole on the same axis: (gap, pin diameter), or None."""
+    best = None
+    for g, r, _, _ in _coaxial_pairs(sa, sb):
+        if -1e-6 <= g < MAX_FIT_GAP and (best is None or g < best[0]):
+            best = (max(g, 0.0), 2 * r)
+    return best
+
+
+def _facing_planes(sa: Any, sb: Any) -> list[tuple[float, float]]:
+    """(gap, overlap area) for planar faces of a and b that face each other within MAX_FIT_GAP."""
+    from build123d import GeomType
+
+    def planes(shape: Any) -> list[tuple[Any, Any, Any, Any]]:
+        out = []
+        for f in shape.faces():
+            if f.geom_type != GeomType.PLANE:
+                continue
+            out.append((f, f.normal_at(), f.center(), f.bounding_box()))
+        return out
+
+    pb_list = planes(sb)
+    out: list[tuple[float, float]] = []
+    for fa, na, ca, bba in planes(sa):
+        for fb, nb, cb, bbb in pb_list:
+            if na.dot(nb) > -0.9999:
+                continue
+            g = (cb - ca).dot(na)
+            if g < -CONTACT or g > MAX_FIT_GAP or not _boxes_near(bba, bbb, MAX_FIT_GAP):
+                continue
+            try:
+                common = fa & fb.translate(na * -g)
+                area = float(common.area) if common is not None else 0.0
+            except Exception:  # noqa: BLE001
+                area = 0.0
+            if area > 0.5:
+                out.append((max(g, 0.0), area))
+    return out
+
+
+def _flat_fit(sa: Any, sb: Any) -> tuple[list[float], float]:
+    """Side gaps between facing flat faces, and the resting contact area, for slots and sleeves."""
+    pairs = _facing_planes(sa, sb)
+    return [g for g, _ in pairs if g >= CONTACT], sum(a for g, a in pairs if g < CONTACT)
+
+
+def _contact_area(sa: Any, sb: Any) -> float:
+    flat = sum(a for g, a in _facing_planes(sa, sb) if g < CONTACT)
+    round_ = sum(r * span * length for g, r, length, span in _coaxial_pairs(sa, sb) if abs(g) < CONTACT)
+    return flat + round_
+
+
+# ---------------------------------------------------------------------------
+
+
+def _common(a: Any, b: Any) -> tuple[float, str]:
+    try:
+        c = a & b
+        if c is None:
+            return 0.0, ""
+        vol = float(c.volume)
+        if vol <= MIN_OVERLAP:
+            return vol, ""
+        bb = c.bounding_box()
+        return vol, f"x {_n(bb.min.X)}..{_n(bb.max.X)}, y {_n(bb.min.Y)}..{_n(bb.max.Y)}, z {_n(bb.min.Z)}..{_n(bb.max.Z)}"
+    except Exception:  # noqa: BLE001
+        return 0.0, ""
+
+
+def _boxes_near(a: Any, b: Any, tol: float) -> bool:
+    return not (
+        a.max.X < b.min.X - tol
+        or b.max.X < a.min.X - tol
+        or a.max.Y < b.min.Y - tol
+        or b.max.Y < a.min.Y - tol
+        or a.max.Z < b.min.Z - tol
+        or b.max.Z < a.min.Z - tol
+    )
+
+
+def _vec(v: Any) -> list[float]:
+    return [_r(v.X), _r(v.Y), _r(v.Z)]
+
+
+def _rot(loc: Any) -> list[float]:
+    o = loc.orientation
+    return [_r(o.X, 1), _r(o.Y, 1), _r(o.Z, 1)]
+
+
+def _r(x: float, digits: int = 3) -> float:
+    v = round(float(x), digits)
+    return 0.0 if v == 0 else v
+
+
+def _n(x: float) -> str:
+    return f"{_r(x, 1):g}"
+
+
+def _deg(x: float | None) -> str:
+    return "?" if x is None else f"{_r(x, 1):g}"

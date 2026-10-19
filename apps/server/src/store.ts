@@ -3,6 +3,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
   profileKey,
+  type BuildChecks,
   type CameraSpec,
   type EntityDescriptor,
   type Param,
@@ -200,7 +201,18 @@ export class Store {
   ): VersionRecord {
     const seq = this.latestSeq(v.projectId) + 1;
     const createdAt = new Date().toISOString();
-    const result = JSON.stringify({ parts: v.parts, params: v.params, warnings: v.warnings, profile: v.profile });
+    const result = JSON.stringify({
+      parts: v.parts,
+      params: v.params,
+      warnings: v.warnings,
+      profile: v.profile,
+      problems: v.problems,
+      notes: v.notes,
+      assembly: v.assembly,
+      instances: v.instances,
+      joints: v.joints,
+      plates: v.plates,
+    });
     this.db.exec("BEGIN");
     try {
       this.db
@@ -306,9 +318,16 @@ function toProject(r: ProjectRow): ProjectSummary {
 }
 
 function toVersion(r: VersionRow): VersionRecord {
-  const result = JSON.parse(r.result) as { parts: PartSummary[]; params: Param[]; warnings: string[]; profile?: PrinterProfile | null };
+  const result = JSON.parse(r.result) as { parts: PartSummary[]; params: Param[]; warnings: string[]; profile?: PrinterProfile | null } & Partial<BuildChecks>;
   const profile = result.profile ?? null;
   return {
+    // Versions from before assemblies have no checks.
+    problems: result.problems ?? [],
+    notes: result.notes ?? [],
+    assembly: result.assembly ?? null,
+    instances: result.instances ?? [],
+    joints: result.joints ?? [],
+    plates: result.plates ?? [],
     projectId: r.project_id,
     seq: r.seq,
     author: r.author,

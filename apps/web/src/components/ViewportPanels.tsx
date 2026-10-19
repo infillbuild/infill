@@ -155,8 +155,8 @@ export function SelectionPanel({
         {shown.map((ref, i) => {
           const d = entities?.[i];
           return (
-            <li key={`${ref.part}:${ref.kind}:${ref.id}`} className="leading-snug">
-              <span className="text-muted-foreground">{ref.part} · </span>
+            <li key={`${ref.part}:${ref.instance ?? ""}:${ref.kind}:${ref.id}`} className="leading-snug">
+              <span className="text-muted-foreground">{ref.instance ?? ref.part} · </span>
               <span className="text-foreground/90">{d ? d.label : `${ref.kind} ${ref.id}`}</span>
             </li>
           );

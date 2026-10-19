@@ -1,6 +1,6 @@
 # Architecture Sketch and MVP Cut (v0.2)
 
-Companion to [concept-brief.md](concept-brief.md). The helper library imported by model scripts is `partsmith` (`from partsmith import param, part`).
+Companion to [concept-brief.md](concept-brief.md). The helper library imported by model scripts is `partsmith` (`import partsmith as ps`). Parts, assemblies and plates are specified in [design-parts-assemblies-plates.md](design-parts-assemblies-plates.md).
 
 ## 1. System overview
 
@@ -103,7 +103,7 @@ A long-lived Python process per active project. build123d is already imported, s
 - **Hosted,** a worker is an isolated sandbox (container or microVM) with no network.
 
 ### Helper library `partsmith` (imported by model scripts, lives in the worker)
-- **`param()`, `part()`:** declare parameters and named output parts. This is the metadata layer, written as plain code.
+- **`ps.param()`, `ps.Part`, `part.at()`, `ps.Joint`, `ps.Assembly`:** parameters, printed parts with their print orientation, instances, joints. `model()` returns the assembly. This is the metadata layer, written as plain code. (`part(shape, name)` from before still works.)
 - **`clearance("sliding" | "snug" | "press")` and `profile()`:** read the active printer and material profile, which the server passes in with each build.
 - **Print-friendly helpers:**
   - chamfered base edge (against elephant's foot)
@@ -143,17 +143,21 @@ The script stays plain, runnable build123d:
 
 ```python
 from build123d import *
-from partsmith import param, part, clearance
+import partsmith as ps
 
-width = param("width", 60, unit="mm", min=20, max=200, doc="Outer width")
-wall  = param("wall", 2.4, unit="mm", min=1.2, max=6)
-screw = param("screw", "M3", choices=["M3", "M4"])
+width = ps.param("width", 60, unit="mm", min=20, max=200, doc="Outer width")
+wall  = ps.param("wall", 2.4, unit="mm", min=1.2, max=6)
+screw = ps.param("screw", "M3", choices=["M3", "M4"])
 
-with BuildPart() as body:
-    Box(width, 40, 20)
-    ...
+def body_shape():
+    with BuildPart() as body:
+        Box(width, 40, 20)
+        ...
+    return body.part
 
-part(body.part, name="Body", color="#4C8BF5")
+def model():
+    body = ps.Part("Body", body_shape(), print_down="-Z", color="#4C8BF5")
+    return ps.Assembly("Enclosure", [body])
 ```
 
 ### Parameters
@@ -358,13 +362,13 @@ How M2 was built, and where it differs from the plan above:
   - It works on the same tessellation the viewport shows. Triangles resting on the plate are ignored, with a 1° tolerance so 45° chamfers don't count.
   - Each flagged face is classified as narrow (strip ≤ 3 mm: small holes, grooves, lips; reported as "usually bridges") or major.
   - A fully overhanging face's strip width is estimated as 2 × area / perimeter, which handles U-shaped and annular faces correctly.
-- **Thin-wall check.** Up to 400 rays are cast inward from triangle centroids, preferring large triangles. A hit only counts if it lands on a surface facing back toward the start (dot product < −0.7), which removes false readings at chamfers and fillets.
+- **Thin-wall check.** Rays are cast inward from sample points. A hit only counts if it lands on a surface facing back toward the start (dot product < −0.7), which removes false readings at chamfers and fillets. (Sampling changed with assemblies; see below.)
 - **Printer profile.**
   - Printer (A1 mini, A1, P1S, X1C, H2D) and material (PLA, PETG, ABS/ASA, TPU) are picked in the browser sidebar.
   - Every build sends the profile to the worker, and each version records the profile it was built with.
   - Changing the profile makes the next build produce a new version even if the files are unchanged.
 - **`query`** runs REPL-style: it returns printed output plus the value of a trailing expression. Shapes and lists of shapes are summarized with their bounding boxes.
-- **`docs`** has five topics. `npm run check-docs` executes every code example through the worker.
+- **`docs`** had five topics (eight since assemblies). `npm run check-docs` executes every code example through the worker.
 
 ### M3 implementation notes
 How M3 was built, and where it differs from the plan above:
@@ -387,6 +391,23 @@ How M3 was built, and where it differs from the plan above:
 - **Measure and section.** Measure (M) snaps to vertices and the centers of circular edges (hole spacing), else to the surface or the section plane; it shows the distance in the scene and ΔX/ΔY/ΔZ in a panel. The section control picks the axis, moves the plane within the model's bounds and can flip which side is kept.
 - **Timeline.** Older versions can be restored from the History tab or the "Viewing vN" bar; a restore is a user version and shows up in `since_last`.
 - **Testing.** `PARTSMITH_WEB_DIST` points the server at another build of the web app, so a test server can run a new UI while another server keeps serving the old one. `npm run smoke` drives links, previews, slider releases, code saves (including a stale one), the lock and a revert through the browser API, and checks what the agent sees.
+
+### Parts, assemblies and plates: implementation notes
+How [the design](design-parts-assemblies-plates.md) was built, and where it differs:
+
+- **Worker modules.**
+  - `design.py` normalizes a script into parts, instances and joints: `model()` → `ps.Assembly` (or one `ps.Part`), else the older `part()` calls (one instance each, printed as modeled), else top-level shapes. API misuse (an ambiguous joint end, duplicate names, a list returned) is reported like a model error, at the script line that created the object.
+  - `printability.py` rotates each part so `print_down` faces the plate, centers it and drops it to z = 0. Overhangs are judged on the tessellation moved into that frame; walls are measured as modeled. Locations are reported in model coordinates with a description ("roof of a horizontal hole ⌀8 at x −20..20, z 14.9..16").
+  - `assembly.py`: overlaps (problems), touching without a joint under 0.05 mm (warnings), and joints. Round fits pair a convex and a concave cylinder on the same axis that overlap along it; concave is decided from the face's outward normal, since face orientation alone is wrong for left-handed parametrizations (teardrop holes). Flat fits judge the smallest gap between facing planar faces, with resting contact reported separately. The hinge sweep moves `a` plus everything pressed, glued or screwed to it.
+  - `plates.py`: shelf packing per material, 5 mm apart, long side along X, each plate's block centered on the plate.
+  - Older scripts keep their old leniency: several solids in a part and overlaps are warnings, and contact without a joint isn't reported.
+- **Thin walls.** Samples are spread evenly by area (large triangles are subdivided), then two finer passes search around the thinnest readings. The round-2 bridge deck now reads 10.30 mm (true 10.28; the old sampling said 12.85), and builds got slightly faster.
+- **Mesh payload.** Part meshes stay in the part's modeled frame; `instances` and `plates` carry row-major 4 × 4 matrices. The scene bakes each placement into its own arrays, so picking, overlays, labels and section caps work unchanged in both layouts. Picks carry the instance name (`EntityRef.instance`); links and the selection panel name the instance ("Tile #2 · top face"). Entity coordinates stay the part's own.
+- **Export.** 3MF and STL hold one plate (default plate 1); STEP holds the assembly as placed, or one plate. The browser exports the plate on screen.
+- **`query`** gets the model's own module globals (helper functions, constants, `ps`), plus `instances`, `printed` and `assembly`.
+- **Build render.** The assembly by default; plate 1 (iso and top) is added when a part prints in another orientation or an instance is rotated.
+- **Regression fixtures.** The six round-2 runs in `spike/syntax/runs/v2*` build through the real worker with the same joint verdicts the spike evaluator gave. The `v2alias` runs used words for `print_down`, which the shipped API rejects (with the matching axis in the error), so the comparison substitutes the axes. `npm run regress` reruns it.
+- **Locale.** Native exporters reset the process locale to C, which made Python write project files as ASCII under some environments; the worker writes them as UTF-8 explicitly.
 
 ## 10. Risks to test early
 1. **Can agents write good build123d?** M0 answers this before any app code exists.

@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import type { CameraSpec, EntityRef, MeshPayload } from "@partsmith/schemas";
+import type { CameraSpec, EntityRef, Layout, MeshPayload } from "@partsmith/schemas";
 import { PartScene, type DisplayOptions, type Section, type Theme, type Vec3, type ViewName } from "@partsmith/scene";
-import { Box, Maximize, PanelTop, Ruler, Scissors, Square, SquareDashedBottom, TriangleAlert } from "lucide-react";
+import { Box, Boxes, LayoutGrid, Maximize, PanelTop, Ruler, Scissors, Square, SquareDashedBottom, TriangleAlert } from "lucide-react";
 import { ContextMenu, LinkCopied, MeasureReadout, SectionPanel, SelectionPanel, Toast } from "@/components/ViewportPanels";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -24,6 +24,9 @@ type Props = {
   onSelectionChange: (refs: EntityRef[]) => void;
   /** A camera to apply once per key instead of framing, e.g. the view a link was made from. */
   camera?: { key: string; spec: CameraSpec } | null;
+  /** Assembled, or one of the print plates. Switching is view-only. */
+  layout: Layout;
+  onLayoutChange: (layout: Layout) => void;
   className?: string;
 };
 
@@ -51,11 +54,14 @@ export function Viewport({
   selection,
   onSelectionChange,
   camera,
+  layout,
+  onLayoutChange,
   className,
 }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const ctx = useRef<Ctx | null>(null);
   const lastFrameKey = useRef<string | null>(null);
+  const lastLayout = useRef<string | null>(null);
   const appliedCamera = useRef<string | null>(null);
   const cameraSpec = useRef(camera?.spec);
   cameraSpec.current = camera?.spec;
@@ -278,8 +284,11 @@ export function Viewport({
   useEffect(() => {
     const c = ctx.current;
     if (!c) return;
-    const boundsChanged = c.scene.setModel(mesh);
+    const boundsChanged = c.scene.setModel(mesh, layout);
     const projectChanged = lastFrameKey.current !== frameKey;
+    const layoutKey = JSON.stringify(layout);
+    const layoutChanged = lastLayout.current !== null && lastLayout.current !== layoutKey;
+    lastLayout.current = layoutKey;
     if (mesh && cameraSpec.current && camera?.key && appliedCamera.current !== camera.key) {
       // The view a link was made from.
       appliedCamera.current = camera.key;
@@ -287,13 +296,18 @@ export function Viewport({
       const el = container.current!;
       c.controls.target.copy(c.scene.applyCameraSpec(cameraSpec.current, el.clientWidth / Math.max(1, el.clientHeight)));
       c.controls.update();
-    } else if (mesh && (projectChanged || (boundsChanged && reframe))) {
+    } else if (mesh && (projectChanged || layoutChanged || (boundsChanged && reframe))) {
       frame(c.view);
       lastFrameKey.current = frameKey;
     }
     pushDisplay();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mesh, frameKey, camera?.key]);
+  }, [mesh, frameKey, camera?.key, layout]);
+
+  // Measured points are positions in one layout; they mean nothing in the other.
+  useEffect(() => {
+    setPoints([]);
+  }, [layout]);
 
   useEffect(() => {
     pushDisplay();
@@ -332,9 +346,55 @@ export function Viewport({
 
   const tool = "flex h-7 cursor-default items-center gap-1 rounded-md px-2 text-xs font-medium hover:bg-muted";
   const idle = "text-muted-foreground hover:text-foreground";
+  const active = "bg-accent/12 text-accent";
+  const plates = mesh ? (mesh.plates?.length ? mesh.plates : [{ index: 1, material: "" }]) : [];
+  const materials = new Set(plates.map((p) => p.material));
   return (
-    <div className={cn("relative overflow-hidden", className)}>
+    <div className={cn("relative overflow-clip", className)}>
       <div ref={container} className="absolute inset-0" />
+
+      {mesh && (
+        <div className="absolute top-3 left-3 flex flex-col items-start gap-1.5">
+          <div className="flex items-center gap-0.5 rounded-lg border bg-card/80 p-0.5 shadow-sm backdrop-blur" role="tablist" aria-label="Layout">
+            <button
+              role="tab"
+              aria-selected={layout.kind === "assembled"}
+              onClick={() => onLayoutChange({ kind: "assembled" })}
+              title="The parts where they go in the finished object"
+              className={cn(tool, layout.kind === "assembled" ? active : idle)}
+            >
+              <Boxes className="size-3.5" />
+              Assembled
+            </button>
+            <button
+              role="tab"
+              aria-selected={layout.kind === "plate"}
+              onClick={() => layout.kind !== "plate" && onLayoutChange({ kind: "plate", index: 1 })}
+              title="Every printed copy in its print orientation, laid out on the build plate"
+              className={cn(tool, layout.kind === "plate" ? active : idle)}
+            >
+              <LayoutGrid className="size-3.5" />
+              Plates{plates.length > 1 ? ` (${plates.length})` : ""}
+            </button>
+          </div>
+          {layout.kind === "plate" && plates.length > 1 && (
+            <div className="flex items-center gap-0.5 rounded-lg border bg-card/80 p-0.5 shadow-sm backdrop-blur" role="tablist" aria-label="Plate">
+              {plates.map((p) => (
+                <button
+                  key={p.index}
+                  role="tab"
+                  aria-selected={layout.index === p.index}
+                  onClick={() => onLayoutChange({ kind: "plate", index: p.index })}
+                  className={cn(tool, layout.index === p.index ? active : idle)}
+                >
+                  Plate {p.index}
+                  {materials.size > 1 && p.material ? <span className="text-muted-foreground">· {p.material}</span> : null}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {section && bbox && <SectionPanel section={section} bbox={bbox} onChange={setSection} className="absolute bottom-14 left-3" />}
 
@@ -409,7 +469,7 @@ export function Viewport({
 }
 
 function same(a: EntityRef, b: EntityRef): boolean {
-  return a.part === b.part && a.kind === b.kind && a.id === b.id;
+  return a.part === b.part && a.instance === b.instance && a.kind === b.kind && a.id === b.id;
 }
 
 function round(n: number): number {

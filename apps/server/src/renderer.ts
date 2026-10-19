@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { chromium, type Browser, type Page } from "playwright-core";
-import type { CameraSpec } from "@partsmith/schemas";
+import type { CameraSpec, Layout } from "@partsmith/schemas";
 import type { DisplayOptions, RenderView } from "@partsmith/scene";
 import { config } from "./config.ts";
 
@@ -13,6 +13,8 @@ export type RenderRequest = {
   tile?: [number, number];
   /** Camera for the "user" view (the view a link was made from). */
   camera?: CameraSpec;
+  /** Assembled (default) or one plate. */
+  layout?: Layout;
 };
 
 export class RenderUnavailable extends Error {}
@@ -51,7 +53,7 @@ export class AgentRenderer {
       const dataUrl = await withTimeout(
         page.evaluate(
           (r) => (window as unknown as { partsmith: { render: (r: unknown) => Promise<string> } }).partsmith.render(r),
-          { meshUrl, views: req.views, display: req.display, tile: req.tile, camera: req.camera },
+          { meshUrl, views: req.views, display: req.display, tile: req.tile, camera: req.camera, layout: req.layout },
         ),
         30_000,
         "render timed out",

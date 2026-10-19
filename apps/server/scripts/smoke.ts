@@ -65,16 +65,22 @@ function check(label: string, ok: boolean, detail: unknown = ""): void {
   console.log(`\n── ${label} ${ok ? "✓" : `✗ ${typeof detail === "string" ? detail : JSON.stringify(detail).slice(0, 400)}`}`);
 }
 
+// The M0 parts use the older part(shape, name) form: they keep it, so legacy scripts stay covered.
 const bracket = fs.readFileSync(path.join(root, "spike/m0/parts/bracket.py"), "utf8");
 const box = fs.readFileSync(path.join(root, "spike/m0/parts/slide_box.py"), "utf8");
+// model() syntax: a round-2 agent's hinged box (joints, spares, print orientation) and the converted example.
+const hingeBox = fs.readFileSync(path.join(root, "spike/syntax/runs/v2-hinge-box/model.py"), "utf8");
+const slideBox = fs.readFileSync(path.join(root, "examples/slide_box.py"), "utf8");
 
 // Reference tools
 await call("get_printer_profile", {}, { includes: ["Clearance per side"] });
 await call("docs", {}, { includes: ["pitfalls"] });
 await call("docs", { topic: "printing" }, { includes: ["Overhangs"] });
+await call("docs", { topic: "joints" }, { includes: ["hinge", "right-hand rule"] });
+check("instructions drop the z = 0 rule", !instructions.includes("sit on z = 0") && instructions.includes("print_down"));
 
 // M1 flow
-const created = await call("create_project", { name: "Smoke test bracket", model: bracket }, { images: 1, includes: ["Build OK → v1"] });
+const created = await call("create_project", { name: "Smoke test bracket", model: bracket }, { images: 1, includes: ["Build OK → v1", "Notes:", "older part(shape, name) form"] });
 const projectId = created.match(/\(id: ([^)]+)\)/)?.[1] ?? "";
 await call("view", { view_range: [1, 12] });
 await call("str_replace", { old_str: 'height = param("height", 15.0', new_str: 'height = param("height", 18.0' });
@@ -167,6 +173,59 @@ const rimIds = JSON.parse(rimText.match(/\[[\d, ]*\]/)?.[0] ?? "[]") as number[]
 await call("render", { highlight: [{ part: "Box", faces: rimIds }], labels: true }, { images: 1 });
 await call("render", { overhangs: true, views: ["iso"] }, { images: 1 });
 await call("list_projects", {});
+
+// Assemblies: parts, instances, joints and plates.
+const hinged = await call("create_project", { name: "Smoke test hinged box", model: hingeBox }, {
+  images: 2,
+  includes: [
+    "OK with 1 warning",
+    "Lid ×1: print_down +Z",
+    "Pin ×1 + 1 spare",
+    "fits build volume ✓",
+    "supports: none",
+    'Instances (assembled "',
+    "Pin ↔ Box (sliding): radial gap 0.20 mm",
+    "swings freely from 0° to 110° ✓; at the start Lid moves toward +Z (up)",
+    "Lid ↔ Box (rest): resting ✓",
+    "Plate 1 (PLA): ",
+    "Pin ×2",
+    "Plate 1, every copy in its print orientation",
+    "tall but only 3.0 mm wide",
+  ],
+  excludes: ["PROBLEMS", "older part(shape"],
+});
+const hingedId = hinged.match(/\(id: ([^)]+)\)/)?.[1] ?? "";
+await call("render", { layout: "plates", overhangs: true }, { images: 1, includes: ["plate 1 of 1", "in print orientation", "overhangs in red"] });
+await call("render", { layout: "assembled", views: ["iso"], labels: true }, { images: 1, includes: ["assembled"] });
+await call("render", { plate: 2 }, { error: true, includes: ["no plate 2"] });
+await call(
+  "query",
+  { code: 'print(sorted(instances), assembly.name)\nprint(round(printed["Lid"].bounding_box().min.Z, 3))\nmake_pin().bounding_box().size' },
+  { includes: ["['Box', 'Lid', 'Pin']", "0.0", "Vector"] },
+);
+await call("export", { format: "3mf", plate: 1 }, { includes: ["plate 1", "Pin (spare)", ".3mf"] });
+await call("export", { format: "step" }, { includes: ["assembled", ".step"] });
+await call("export", { format: "3mf", plate: 3 }, { error: true, includes: ["no plate 3"] });
+const hingedMesh = await fetch(`${base}/api/projects/${hingedId}/versions/1/mesh`).then((r) => r.json() as Promise<any>);
+check(
+  "mesh carries instances and plates",
+  hingedMesh.instances?.length === 3 && hingedMesh.plates?.length === 1 && hingedMesh.plates[0].items.length === 4 && hingedMesh.instances[0].matrix.length === 16,
+  { instances: hingedMesh.instances?.length, plates: hingedMesh.plates?.map((p: any) => p.items.length) },
+);
+const hingedDetail = (await rest("GET", `/api/projects/${hingedId}`)).json;
+check("versions carry joints and plates", hingedDetail.versions?.[0]?.joints?.length === 4 && hingedDetail.versions[0].plates.length === 1, hingedDetail.versions?.[0]?.joints);
+// Flip the hinge axis: the lid now swings into the box. A collision inside the range is a problem, with a hint.
+await call("str_replace", { old_str: "Axis((0, AX_Y, AX_Z), (-1, 0, 0))", new_str: "Axis((0, AX_Y, AX_Z), (1, 0, 0))" });
+await call("build", { summary: "Hinge axis flipped (wrong)", render: false }, {
+  includes: ["PROBLEMS: 1 problem", "Lid collides with Box at 5°", "moves toward -Z (down)", "try range=(0, -110)"],
+});
+await call("undo_edit", {});
+await call("build", { summary: "Hinge axis restored", render: false }, { includes: ["swings freely from 0° to 110°"], excludes: ["PROBLEMS"] });
+// The converted sliding-lid example: a flat fit, judged against clearance("sliding").
+await call("create_project", { name: "Smoke test sliding lid", model: slideBox }, {
+  images: 1,
+  includes: ["Lid ↔ Box (sliding): flat gap 0.20 mm (sliding expects 0.20 ✓)", "OK ·"],
+});
 
 // Deleting is browser-only: the agent has no tool for it, and can't keep using a deleted project.
 check("no delete tool for the agent", !tools.some((t) => /delete|remove/i.test(t.name)), tools.map((t) => t.name));

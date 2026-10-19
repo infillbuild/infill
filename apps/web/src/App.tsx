@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CameraSpec, EntityRef, LinkRecord, MeshPayload, ProjectDetail, ProjectSummary, ServerEvent } from "@partsmith/schemas";
+import type { CameraSpec, EntityRef, Layout, LinkRecord, MeshPayload, ProjectDetail, ProjectSummary, ServerEvent } from "@partsmith/schemas";
 import { PART_PALETTE, type DisplayOptions } from "@partsmith/scene";
 import { Bot, Check, Copy, Download, ExternalLink, History, Link2, Loader2, RotateCcw, SlidersHorizontal, User, X } from "lucide-react";
 import { ActivityFeed, type ActivityItem, type BuildState } from "@/components/Activity";
@@ -46,6 +46,8 @@ export default function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [profileState, setProfileState] = useState<ProfileState | null>(null);
   const [showOverhangs, setShowOverhangs] = useState(() => readFlag("partsmith.overhangs"));
+  // Assembled or one plate: view-only, never builds or saves a version.
+  const [layout, setLayout] = useState<Layout>(ASSEMBLED);
   const [pendingDelete, setPendingDelete] = useState<ProjectSummary | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -304,6 +306,7 @@ export default function App() {
 
   useEffect(() => {
     setActivity([]);
+    setLayout(ASSEMBLED);
   }, [selectedId]);
 
   useEffect(() => {
@@ -330,14 +333,23 @@ export default function App() {
   const selected = pickTarget && selection.seq === pickTarget.seq ? selection.refs : NO_REFS;
   const changeSelection = useCallback((refs: EntityRef[]) => setSelection({ seq: shownSeq ?? 0, refs }), [shownSeq]);
   const linkCamera = useMemo<{ key: string; spec: CameraSpec } | null>(() => (link?.camera ? { key: link.id, spec: link.camera } : null), [link]);
+  // A plate that no longer exists after a rebuild falls back to the last one.
+  const plateCount = mesh ? mesh.plates?.length || 1 : 0;
+  const shownLayout = useMemo<Layout>(
+    () => (layout.kind === "plate" && plateCount && layout.index > plateCount ? { kind: "plate", index: plateCount } : layout),
+    [layout, plateCount],
+  );
+  // Export and "open in slicer" take the plate on screen (plate 1 from the assembled view).
+  const exportPlate = shownLayout.kind === "plate" ? shownLayout.index : 1;
 
   async function openInSlicer() {
     if (!project) return;
     setSlicerBusy(true);
     setNotice(null);
     try {
-      const out = await api.openInSlicer(project.id, viewingSeq ?? undefined);
-      setNotice(`Opened v${out.version} in ${appState?.slicerApp ?? "the slicer"}`);
+      const out = await api.openInSlicer(project.id, viewingSeq ?? undefined, exportPlate);
+      const which = out.plates > 1 ? ` plate ${out.plate} of ${out.plates}` : "";
+      setNotice(`Opened v${out.version}${which} in ${appState?.slicerApp ?? "the slicer"}`);
     } catch (err) {
       setNotice(err instanceof Error ? err.message : String(err));
     } finally {
@@ -394,10 +406,14 @@ export default function App() {
                 {notice && <span className="max-w-96 truncate text-xs text-muted-foreground" title={notice}>{notice}</span>}
                 {project && shownSeq && (
                   <>
-                    <a href={api.downloadUrl(project.id, "3mf", viewingSeq ?? undefined)} className={buttonVariants({ variant: "outline", size: "sm" })}>
-                      <Download /> 3MF
+                    <a
+                      href={api.downloadUrl(project.id, "3mf", viewingSeq ?? undefined, exportPlate)}
+                      title={plateCount > 1 ? `Plate ${exportPlate} of ${plateCount}` : undefined}
+                      className={buttonVariants({ variant: "outline", size: "sm" })}
+                    >
+                      <Download /> 3MF{plateCount > 1 ? ` · plate ${exportPlate}` : ""}
                     </a>
-                    <Button size="sm" onClick={openInSlicer} disabled={slicerBusy}>
+                    <Button size="sm" onClick={openInSlicer} disabled={slicerBusy} title={plateCount > 1 ? `Plate ${exportPlate} of ${plateCount}` : undefined}>
                       {slicerBusy ? <Loader2 className="animate-spin" /> : <ExternalLink />}
                       Open in {appState.slicerApp === "BambuStudio" ? "Bambu Studio" : appState.slicerApp}
                     </Button>
@@ -419,6 +435,8 @@ export default function App() {
                   selection={selected}
                   onSelectionChange={changeSelection}
                   camera={linkCamera}
+                  layout={shownLayout}
+                  onLayoutChange={setLayout}
                   className="absolute inset-0"
                 />
                 {/* Centered in the space left of the activity feed (top right, w-80), so the two never overlap. */}
@@ -501,6 +519,7 @@ export default function App() {
 }
 
 const NO_REFS: EntityRef[] = [];
+const ASSEMBLED: Layout = { kind: "assembled" };
 
 // Per-browser UI preferences. Storage can be unavailable (private mode), so fail quietly.
 function readFlag(key: string): boolean {

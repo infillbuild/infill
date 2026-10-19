@@ -24,17 +24,41 @@ export const PartMeshSchema = z.object({
 });
 export type PartMesh = z.infer<typeof PartMeshSchema>;
 
+export const Vec3Schema = z.tuple([z.number(), z.number(), z.number()]);
+
+/** Row-major 4×4 transform (16 numbers), mm. */
+export const Matrix4Schema = z.array(z.number()).length(16);
+export type Matrix4 = z.infer<typeof Matrix4Schema>;
+
+/** One placement of a part's mesh in the assembly. Part meshes are in the part's own (modeled) frame. */
+export const InstanceMeshSchema = z.object({ name: z.string(), part: z.string(), matrix: Matrix4Schema });
+export type InstanceMesh = z.infer<typeof InstanceMeshSchema>;
+
+/** One print plate: every copy in print orientation, positioned with the origin at the plate center. */
+export const PlateLayoutSchema = z.object({
+  index: z.number().int(),
+  material: z.string(),
+  size: Vec3Schema,
+  items: z.array(z.object({ part: z.string(), name: z.string(), matrix: Matrix4Schema })),
+});
+export type PlateLayout = z.infer<typeof PlateLayoutSchema>;
+
 export const MeshPayloadSchema = z.object({
   parts: z.array(PartMeshSchema),
-  bbox: z.object({ min: z.tuple([z.number(), z.number(), z.number()]), max: z.tuple([z.number(), z.number(), z.number()]) }).nullable(),
+  /** Missing in meshes from before assemblies: then every part is one instance where modeled. */
+  instances: z.array(InstanceMeshSchema).optional(),
+  plates: z.array(PlateLayoutSchema).optional(),
+  /** Assembled bounds. */
+  bbox: z.object({ min: Vec3Schema, max: Vec3Schema }).nullable(),
 });
 export type MeshPayload = z.infer<typeof MeshPayloadSchema>;
+
+/** Assembled or one plate (1-based). View-only: switching never builds or creates a version. */
+export type Layout = { kind: "assembled" } | { kind: "plate"; index: number };
 
 // ---------------------------------------------------------------------------
 // Build results
 // ---------------------------------------------------------------------------
-
-export const Vec3Schema = z.tuple([z.number(), z.number(), z.number()]);
 
 export const PartSummarySchema = z.object({
   name: z.string(),
@@ -47,10 +71,33 @@ export const PartSummarySchema = z.object({
   solids: z.number(),
   faces: z.number(),
   edges: z.number(),
-  /** Downward-facing area steeper than the profile's overhang limit, mm². */
+  /** Downward-facing area steeper than the profile's overhang limit, in print orientation, mm². */
   overhangArea: z.number().optional(),
   /** Thinnest wall found by ray sampling, mm (null when not measured). */
   thinnestWall: z.number().nullable().optional(),
+  /** Where the thinnest wall is, model coordinates. */
+  thinnestAt: Vec3Schema.nullable().optional(),
+  minWall: z.number().optional(),
+  // Print orientation and counts (missing in versions from before assemblies).
+  /** The part's own axis that faces the plate: -Z, +Z, -X, +X, -Y, +Y. */
+  printDown: z.string().optional(),
+  /** Instances in the assembly. */
+  count: z.number().optional(),
+  spares: z.number().optional(),
+  material: z.string().optional(),
+  /** Size in print orientation. */
+  printSize: Vec3Schema.optional(),
+  fitsBuildVolume: z.boolean().optional(),
+  supports: z.enum(["none", "optional", "needed"]).optional(),
+  /** Overhang area that is wide enough to need supports, mm². */
+  supportArea: z.number().optional(),
+  /** Steepest overhang, degrees from vertical. */
+  steepest: z.number().optional(),
+  /** Where the overhangs are, in model coordinates. */
+  supportsAt: z.string().optional(),
+  /** Narrow overhangs (holes, grooves, lips) that bridge without supports. */
+  narrowOverhangs: z.number().optional(),
+  narrowWidth: z.number().optional(),
 });
 export type PartSummary = z.infer<typeof PartSummarySchema>;
 
@@ -77,7 +124,55 @@ export const BuildErrorSchema = z.object({
 });
 export type BuildError = z.infer<typeof BuildErrorSchema>;
 
-export const WorkerBuildResultSchema = z.object({
+export const InstanceSummarySchema = z.object({
+  name: z.string(),
+  part: z.string(),
+  position: Vec3Schema,
+  /** Rotation in degrees about X, Y, Z (as in Rot(x, y, z)). */
+  rotation: Vec3Schema,
+  boundsMin: Vec3Schema,
+  boundsMax: Vec3Schema,
+});
+export type InstanceSummary = z.infer<typeof InstanceSummarySchema>;
+
+export const JointSummarySchema = z.object({
+  a: z.string(),
+  b: z.string(),
+  kind: z.string(),
+  ok: z.boolean(),
+  /** The verdict in words, e.g. "radial gap 0.20 mm at ⌀3.0 (sliding expects 0.20 ✓)". */
+  state: z.string(),
+  gap: z.number().optional(),
+  radialGap: z.number().optional(),
+  flatGap: z.number().optional(),
+  contactArea: z.number().optional(),
+  overlap: z.number().optional(),
+  /** Hinges: the last free angle. */
+  freeTo: z.number().nullable().optional(),
+});
+export type JointSummary = z.infer<typeof JointSummarySchema>;
+
+export const PlateSummarySchema = z.object({
+  index: z.number().int(),
+  material: z.string(),
+  items: z.array(z.object({ part: z.string(), count: z.number() })),
+});
+export type PlateSummary = z.infer<typeof PlateSummarySchema>;
+
+/** What a build found beyond the parts: errors, the assembly and the plates. Defaults cover old versions. */
+export const BuildChecksSchema = z.object({
+  /** Errors (overlaps, parts that don't fit, several solids in a part, blocked hinges). The version is still saved. */
+  problems: z.array(z.string()).default([]),
+  /** Information that isn't a warning, e.g. the hint to move to the model() syntax. */
+  notes: z.array(z.string()).default([]),
+  assembly: z.object({ name: z.string(), legacy: z.boolean() }).nullable().default(null),
+  instances: z.array(InstanceSummarySchema).default([]),
+  joints: z.array(JointSummarySchema).default([]),
+  plates: z.array(PlateSummarySchema).default([]),
+});
+export type BuildChecks = z.infer<typeof BuildChecksSchema>;
+
+export const WorkerBuildResultSchema = BuildChecksSchema.extend({
   ok: z.boolean(),
   parts: z.array(PartSummarySchema),
   params: z.array(ParamSchema),
@@ -101,7 +196,7 @@ export type ProjectSummary = {
   latestVersion: number | null;
 };
 
-export type VersionSummary = {
+export type VersionSummary = BuildChecks & {
   projectId: string;
   seq: number;
   author: "agent" | "user";
@@ -132,6 +227,8 @@ export type EntityKind = "face" | "edge" | "vertex";
 /** A picked B-rep entity. Ids are indices into part.faces() / .edges() / .vertices() of one build. */
 export const EntityRefSchema = z.object({
   part: z.string(),
+  /** The instance it was picked on, when the part is used more than once (geometry is the part's, as modeled). */
+  instance: z.string().optional(),
   kind: z.enum(["face", "edge", "vertex"]),
   id: z.number().int().nonnegative(),
 });

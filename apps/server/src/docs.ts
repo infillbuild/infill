@@ -1,27 +1,156 @@
 // Reference material served by the `docs` MCP tool. Code examples are executed by scripts/check-docs.ts.
 
-export const DOC_TOPICS = ["build123d", "partsmith", "printing", "pitfalls", "inspection"] as const;
+export const DOC_TOPICS = ["model", "orientation", "joints", "build123d", "partsmith", "printing", "pitfalls", "inspection"] as const;
 export type DocTopic = (typeof DOC_TOPICS)[number];
 
 export const DOCS: Record<DocTopic, string> = {
-  build123d: `# build123d cheat sheet (build123d 0.13)
+  model: `# Model scripts: parts, instances, assembly
 
-Units are mm. Z is up; parts sit on z = 0. Start every model with:
+A model script is plain build123d plus a function model() that returns what gets printed and how it fits together.
 
 \`\`\`python
 from build123d import *
-from partsmith import param, part, clearance
+import partsmith as ps
+
+leg_d = ps.param("leg_d", 6.0, unit="mm", min=4, max=10, doc="Leg diameter")
+leg_len = ps.param("leg_len", 45.0, unit="mm", min=20, max=120, doc="Leg length")
+on_plate = (Align.CENTER, Align.CENTER, Align.MIN)
+leg_spots = PolarLocations(20, 4, start_angle=45)
+
+def seat_shape():                                   # plain build123d
+    seat = Cylinder(30, 5, align=on_plate)
+    seat = chamfer(seat.edges().sort_by(Axis.Z)[-1], length=1)
+    for spot in leg_spots:
+        seat -= spot * Cylinder(leg_d / 2 + ps.clearance("press"), 4, align=on_plate)
+    return seat
+
+def model():
+    seat = ps.Part("Seat", seat_shape(), print_down="+Z")   # upside down: the sockets open upward
+    leg = ps.Part("Leg", Cylinder(leg_d / 2, leg_len, align=on_plate), spares=1)
+
+    top = seat.at(Pos(0, 0, leg_len - 4))
+    legs = [leg.at(spot) for spot in leg_spots]             # 4 instances → 4 printed, plus 1 spare
+
+    return ps.Assembly("Stool", [top, *legs],
+                       joints=[ps.Joint(top, l, "press") for l in legs])
+\`\`\`
+
+| API | Meaning |
+|---|---|
+| ps.Part(name, shape, print_down="-Z", spares=0, material=None, color=None) | One printed object. |
+| part.at(placement=None, name=None) | One instance in the assembly. Placement: Pos(...), Rot(...), Pos(...) * Rot(...), (x, y, z) or nothing. |
+| ps.Assembly(name, items, joints=[]) | The finished object. Items: ps.Part (one instance where modeled) or part.at(...) instances. |
+| ps.Joint(a, b, kind, ...) | How two items connect; see docs topic "joints". |
+| model() | Returns a ps.Assembly, or one ps.Part for a one-part model. |
+
+Rules
+- Model anywhere. Model a part in place and use it directly, or model it once (e.g. at the origin) and place copies with .at(). Parts no longer need to sit on z = 0: the print orientation is applied and each copy is put on the plate automatically.
+- print_down is one of the part's own axes (docs topic "orientation"). Placement in the assembly never changes it.
+- Count = instances. A part used three times prints three times, plus its spares (print-only extras).
+- Names default to "Leg #1", "Leg #2", … ("Leg" when used once). name= overrides, with or without a placement.
+- Every ps.Part and .at() instance you create must end up in the assembly; the build warns about ones that won't be printed.
+- One solid per part. Several solids in one part is a problem; make each its own ps.Part.
+- Joint ends are instances, or a ps.Part used exactly once.
+
+The build output
+- Headline: OK, OK with N warnings, or PROBLEMS (overlaps, parts that don't fit, several solids, blocked hinges). Versions are saved either way.
+- Parts, checked in print orientation: size as printed, "fits build volume ✓/✗", overhang area with "supports: none / optional / needed", thinnest wall. Locations are in model coordinates.
+- Instances: position, rotation and the space each occupies in the assembly.
+- Joints: a verdict per joint. Plates: what goes on each print plate.
+- Touching without a joint (under 0.05 mm) is a warning: declare the joint, or move the parts apart.
+
+Older scripts with part(shape, name=...) and no model() still build: each part is one instance, printed as modeled.
+`,
+
+  orientation: `# Print orientation: print_down
+
+print_down names the part's own axis that faces the build plate when printing. All printability checks (overhangs, supports, build volume) use it, and the plates show every copy in it.
+
+| print_down | Prints |
+|---|---|
+| "-Z" (default) | as modeled |
+| "+Z" | upside down |
+| "-Y", "+Y", "-X", "+X" | on a side: that side of the part faces the plate |
+
+- Axes only; words like "upside_down" are rejected with the matching axis.
+- It is the part's own axis, as modeled: placing an instance with Rot(...) in the assembly doesn't change how it prints.
+- Choose it for: the largest flat face on the plate, overhangs under 45° (holes that run vertically print round; horizontal ones need a teardrop), and strength (layers are weakest across Z, so pins and clips print lying down).
+- A lid modeled in place on a box prints best with print_down="+Z" when its top is flat and its rim points down.
+- A pin modeled along X (lying) prints as modeled; modeled along Z (standing) it gets a "tall and thin" warning: use print_down="-X" or "-Y".
+
+\`\`\`python
+from build123d import *
+import partsmith as ps
+
+def model():
+    # A cap: open at the bottom as modeled. Upside down, its closed top sits flat on the plate.
+    cap = Cylinder(15, 12, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    cap -= Cylinder(13, 10, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    pin = Rot(0, 90, 0) * Cylinder(2, 40)               # modeled lying along X
+    return ps.Assembly("Cap and pin", [
+        ps.Part("Cap", cap, print_down="+Z"),
+        ps.Part("Pin", Pos(0, 30, 2) * pin),            # prints as modeled, lying down
+    ])
+\`\`\`
+`,
+
+  joints: `# Joints
+
+ps.Joint(a, b, kind) says how two items of the assembly connect. Each joint is checked in the assembled pose.
+
+| kind | Meaning | Check |
+|---|---|---|
+| "press", "snug", "sliding", "loose" | A fit. Size the hole or slot with ps.clearance(kind). | Round fits: the radial gap between a pin and a hole on the same axis (teardrop holes work). Flat fits (slots, sleeves): the gap between facing flat faces; resting contact is reported separately. Must match ps.clearance(kind) within ±0.03 mm. |
+| "glue" | Bonded contact | Contact expected; reports the contact area. |
+| "screw" | Fastened with a screw | Reports the gap. |
+| "rest" | Sits on, nothing fastened (a lid on a box) | Contact expected, no overlap. |
+| "hinge" | a swings relative to b: axis=Axis((x, y, z), (dx, dy, dz)) in assembly coordinates, range=(from°, to°), 0° = as placed | a (and everything pressed, glued or screwed to it) is swept through the range in 5° steps against everything else. Reports the direction of motion at the start and the last free angle; a collision inside the range is a problem. |
+
+- Order only matters for hinge (a moves). Several joints per pair are fine: a lid gets "hinge" and "rest".
+- Angles follow the right-hand rule about the axis direction. If the start collides and the other direction is free, the build says so: flip the range or the axis direction. A lid hinged along its back edge (y = max) opens upward with axis direction (-1, 0, 0) and range=(0, 110); "at the start Lid moves toward +Z (up)" confirms it.
+- Overlapping instances are a problem whether or not they have a joint. Size every fit with clearance.
+
+\`\`\`python
+from build123d import *
+import partsmith as ps
+
+on_plate = (Align.CENTER, Align.CENTER, Align.MIN)
+pin_r = 3
+
+def model():
+    base = Box(60, 60, 4, align=on_plate) + Cylinder(pin_r, 12, align=on_plate)   # plate with a fixed pin
+    arm = Box(50, 12, 4, align=(Align.MIN, Align.CENTER, Align.MIN)) + Cylinder(8, 4, align=on_plate)
+    arm -= Cylinder(pin_r + ps.clearance("loose"), 4, align=on_plate)               # turns freely on the pin
+    base_p = ps.Part("Base", base)
+    arm_p = ps.Part("Arm", Pos(0, 0, 4) * arm)                                       # resting on the base
+    return ps.Assembly("Swing arm", [base_p, arm_p], joints=[
+        ps.Joint(arm_p, base_p, "loose"),
+        ps.Joint(arm_p, base_p, "rest"),
+        ps.Joint(arm_p, base_p, "hinge", axis=Axis((0, 0, 0), (0, 0, 1)), range=(0, 90)),
+    ])
+\`\`\`
+`,
+
+  build123d: `# build123d cheat sheet (build123d 0.13)
+
+Units are mm. Z is up. Start every model with:
+
+\`\`\`python
+from build123d import *
+import partsmith as ps
 \`\`\`
 
 ## Algebra style (preferred: explicit, no hidden context)
 
 \`\`\`python
 on_plate = (Align.CENTER, Align.CENTER, Align.MIN)        # centered in XY, bottom at z = 0
-body = Box(60, 40, 10, align=on_plate)
-body -= Pos(0, 0, 2) * Box(56, 36, 10, align=on_plate)    # hollow it out, 2 mm floor
-body += Pos(30, 0, 0) * Cylinder(5, 10, align=on_plate)   # boss on the right side
-body = fillet(body.edges().filter_by(Axis.Z), radius=1)   # round vertical edges
-part(body, name="Tray")
+
+def model():
+    body = Box(60, 40, 10, align=on_plate)
+    body -= Pos(0, 0, 2) * Box(56, 36, 10, align=on_plate)    # hollow it out, 2 mm floor
+    body += Pos(30, 0, 0) * Cylinder(5, 10, align=on_plate)   # boss on the right side
+    body = fillet(body.edges().filter_by(Axis.Z), radius=1)   # round vertical edges
+    return ps.Part("Tray", body)
 \`\`\`
 
 - Primitives: Box(x, y, z), Cylinder(radius, height), Cone(bottom_r, top_r, height), Sphere(r), Torus(major, minor). All take align=.
@@ -45,14 +174,18 @@ part(body, name="Tray")
 ## Builder style (fine for simple, flat-on-XY parts)
 
 \`\`\`python
-with BuildPart() as bp:
-    Box(40, 30, 10, align=(Align.CENTER, Align.CENTER, Align.MIN))
-    with Locations((10, 0, 10)):
-        Hole(radius=1.7)                       # M3 clearance hole straight down from the top face
-    with BuildSketch(bp.faces().sort_by(Axis.Z)[-1]):
-        Text("PS", font_size=8)
-    extrude(amount=-0.6, mode=Mode.SUBTRACT)  # engrave 0.6 mm
-part(bp.part, name="Plate")
+def plate():
+    with BuildPart() as bp:
+        Box(40, 30, 10, align=(Align.CENTER, Align.CENTER, Align.MIN))
+        with Locations((10, 0, 10)):
+            Hole(radius=1.7)                       # M3 clearance hole straight down from the top face
+        with BuildSketch(bp.faces().sort_by(Axis.Z)[-1]):
+            Text("PS", font_size=8)
+        extrude(amount=-0.6, mode=Mode.SUBTRACT)  # engrave 0.6 mm
+    return bp.part
+
+def model():
+    return ps.Part("Plate", plate())
 \`\`\`
 
 - Hole(radius, depth=None), CounterBoreHole(radius, counter_bore_radius, counter_bore_depth), CounterSinkHole(radius, counter_sink_radius) drill along −Z of the current location/plane.
@@ -64,25 +197,25 @@ part(bp.part, name="Plate")
   partsmith: `# partsmith helper library
 
 \`\`\`python
-from partsmith import param, part, clearance, profile, interference, distance
+import partsmith as ps
 \`\`\`
 
-- param(name, default, unit="mm", min=..., max=..., choices=[...], doc="...") → value. Declares a user-tunable parameter shown in the UI. Values are clamped to min/max.
-- part(shape, name="Body", color="#4C8BF5") → registers an output part. Every printable output needs one. Names must be unique.
-- clearance(fit) → gap per side (mm) for the active material. fit: "press", "snug", "sliding", "loose".
-  Example: a hole for a 3 mm pin that should turn freely → radius = 1.5 + clearance("sliding").
-- profile() → active printer: .name, .build_volume, .nozzle, .layer_height, .material, .clearances, .min_wall, .max_overhang_deg.
-- interference(a, b) → overlap volume in mm³ (0.0 when the shapes don't intersect).
-- distance(a, b) → smallest distance in mm (0.0 when touching or overlapping).
+- ps.param(name, default, unit="mm", min=..., max=..., choices=[...], doc="...") → the value (a plain number or string). Declares a user-tunable parameter shown as a slider. Values are clamped to min/max. Units: "mm", "deg", or none.
+- ps.clearance(fit) → gap per side (mm) for the active printer and material. fit: "press", "snug", "sliding", "loose". Applies to holes, slots and sleeves alike.
+  Example: a hole for a 3 mm pin that should turn freely → radius = 1.5 + ps.clearance("sliding").
+- ps.Part, part.at, ps.Joint, ps.Assembly → docs topics "model", "orientation" and "joints".
+- ps.profile() → active printer: .name, .build_volume, .nozzle, .layer_height, .material, .clearances, .min_wall, .max_overhang_deg.
+- ps.interference(a, b) → overlap volume in mm³ (0.0 when the shapes don't intersect).
+- ps.distance(a, b) → smallest distance in mm (0.0 when touching or overlapping).
 
-Face and edge ids used by render(highlight=...) are indices into part.faces() / part.edges() in their natural order.
+Face and edge ids used by render(highlight=...) are indices into the part's faces() / edges() as modeled, in their natural order.
 `,
 
   printing: `# FDM design rules (0.4 mm nozzle unless the profile says otherwise)
 
 Orientation
-- Choose the orientation first: the biggest flat face on the plate, load paths along layers (layers are weakest in Z).
-- Parts must sit on z = 0 in their print orientation. Several parts go side by side, at least 5 mm apart.
+- Choose the orientation first, with print_down (docs topic "orientation"): the biggest flat face on the plate, load paths along layers (layers are weakest in Z).
+- The plates are laid out automatically, 5 mm apart, from every instance plus spares.
 
 Walls and features
 - Walls ≥ 1.2 mm (3 lines); 0.8 mm (2 lines) is the minimum. Make walls multiples of 0.4 mm.
@@ -106,35 +239,40 @@ First layer
 
 Assembly
 - Leave tool access to screws (screwdriver shaft ≈ 5–6 mm).
-- Split parts that don't fit the build volume; add pins/dowels with "snug" clearance for alignment.
+- Split parts that don't fit the build volume; add pins/dowels with "snug" clearance for alignment, and declare the joints.
 `,
 
   pitfalls: `# build123d pitfalls that fail silently
 
 1. Builder context + helper functions. A helper that builds BuildSketch(Plane.XZ), returns sk.sketch, and is add()/insert()-ed into a BuildPart: extrude() then uses the part's XY workplane and the cut has zero volume. Use the algebra style (body -= extrude(Plane.XZ * profile, ...)) or keep BuildSketch inline.
 2. Mirrored polygons flip their normal. Polygon points in the opposite order face −Z and extrude(amount=…) goes down. Pass dir=(0, 0, 1).
-3. Centered by default. Box/Cylinder are centered on the origin; use align=(Align.CENTER, Align.CENTER, Align.MIN) to sit on z = 0.
+3. Centered by default. Box/Cylinder are centered on the origin; use align=(Align.CENTER, Align.CENTER, Align.MIN) to put the bottom at z = 0.
 4. add() is deprecated; use insert().
 5. fillet/chamfer return new shapes in algebra style: body = fillet(...), not fillet(...) alone.
-6. A boolean that "works" can still be wrong. After every build check: 1 solid per part, lowest point z = 0, plausible volume. Use query and render(section=...) when unsure.
+6. A boolean that "works" can still be wrong. After every build check: 1 solid per part, plausible volume, joint verdicts. Use query and render(section=...) when unsure.
+8. ps.Part and Joint are namespaced: build123d has its own Part and Joint classes. Always write ps.Part and ps.Joint.
 7. Fillet radius too large for the adjacent faces raises "Failed creating a fillet"; use a smaller radius or fillet fewer edges.
 `,
 
   inspection: `# Checking your work
 
-- build(summary) returns sizes, volumes, solid counts, overhang/thin-wall warnings and a 4-view render (iso + orthographic front/top/right with dimensions and an axis triad).
+- build(summary) returns the checks (per part in print orientation, instances, joints, plates) and a 4-view render of the assembly, plus plate 1 when it looks different.
+- render(layout="plates", plate=1, overhangs=true) shows a plate as it prints, with unsupported overhangs in red. render(layout="assembled") (the default) shows the assembly.
 - render(views=["front"], section={"axis": "y", "offset": 0}) cuts the model to show the inside; the cut faces the matching standard view (x → right, y → front, z → top).
-- render(overhangs=true) paints unsupported overhangs red. render(highlight=[{"part": "Body", "faces": [3, 7]}]) highlights faces (ids = indices into part.faces()).
-- query(code) runs Python against the last build. Available: parts (dict name → shape), everything from build123d, interference, distance, clearance, profile. The last expression's value is returned.
-- resolve_link(url) turns a link the user pasted into entity descriptions with a selector each, e.g. parts["Body"].faces().sort_by(Axis.Z)[-1]. Selectors run in query; in model.py, select the same entity from your own variables (body.faces().sort_by(Axis.Z)[-1]).
+- render(highlight=[{"part": "Body", "faces": [3, 7]}]) highlights faces (ids = indices into the part's faces()).
+- query(code) runs Python against the last build and returns the last expression's value. Available:
+  - parts: name → shape as modeled · instances: name → shape placed in the assembly · printed: name → shape in print orientation
+  - assembly: what model() returned
+  - your model's own functions, constants and imports (call your helpers directly)
+  - everything from build123d, interference, distance, clearance, profile
+- resolve_link(url) turns a link the user pasted into entity descriptions with a selector each, e.g. parts["Body"].faces().sort_by(Axis.Z)[-1]. Selectors run in query; in model.py, select the same entity from your own variables.
 
 \`\`\`python
-# Sliding-lid box: put the lid where it ends up when closed and check nothing collides.
-box, lid = parts["Box"], parts["Lid"]
-bb = lid.bounding_box()
-closed = Pos(40 - bb.max.X, -bb.center().Y, 36.6) * lid   # front flush, centered, resting in the groove
-print("interference:", interference(box, closed))           # 0.0 → it fits
-box.faces().sort_by(Axis.Z)[-3:]                            # the three highest faces
+# Sliding-lid box: the lid is modeled in place. Check the fit and try it pushed 1 mm further in.
+box, lid = instances["Box"], instances["Lid"]
+print("gap:", distance(box, lid), "overlap:", interference(box, lid))
+print("pushed in:", interference(box, Pos(-1, 0, 0) * lid))     # > 0: the back of the groove stops it
+lid_shape().bounding_box().size                                   # a helper from model.py
 \`\`\`
 `,
 };
@@ -142,8 +280,11 @@ box.faces().sort_by(Axis.Z)[-3:]                            # the three highest 
 export function docsIndex(): string {
   return [
     "Topics (call docs with one of these):",
+    "- model: model(), ps.Part, part.at, ps.Assembly, counts and spares, the build output",
+    "- orientation: print_down, which of the part's own axes faces the build plate",
+    "- joints: fits, glue, screw, rest and hinge, and how each is checked",
     "- build123d: cheat sheet of the modeling API (algebra and builder style, selectors)",
-    "- partsmith: param, part, clearance, profile, interference, distance",
+    "- partsmith: param, clearance, profile, interference, distance",
     "- printing: FDM design rules (walls, overhangs, holes, fits, first layer)",
     "- pitfalls: build123d mistakes that fail silently",
     "- inspection: how to verify a model with build, render and query",

@@ -474,6 +474,12 @@ export class Workspace {
       parts: result.parts,
       params: result.params,
       warnings: result.warnings,
+      problems: result.problems,
+      notes: result.notes,
+      assembly: result.assembly,
+      instances: result.instances,
+      joints: result.joints,
+      plates: result.plates,
       profile,
       mesh: result.mesh,
     });
@@ -510,14 +516,21 @@ export class Workspace {
     });
   }
 
-  async export(projectId: string, format: "3mf" | "stl" | "step", seq?: number, parts?: string[]) {
+  /**
+   * 3MF and STL hold one plate laid out for printing (default: plate 1); STEP holds the assembly as placed,
+   * or one plate when plate is given. parts limits the export to one copy of each named part.
+   */
+  async export(projectId: string, format: "3mf" | "stl" | "step", seq?: number, parts?: string[], plate?: number) {
     const v = this.version(projectId, seq);
     const project = this.store.getProject(projectId)!;
-    const suffix = parts?.length ? `-${parts.map(slugify).join("+")}` : "";
+    const plateCount = v.plates.length;
+    const onPlate = format !== "step" || plate !== undefined;
+    let suffix = parts?.length ? `-${parts.map(slugify).join("+")}` : "";
+    if (onPlate && !parts?.length && plateCount > 1) suffix += `-plate${plate ?? 1}`;
     const outPath = path.join(config.exportDir, `${slugify(project.name)}-v${v.seq}${suffix}.${format}`);
     fs.mkdirSync(config.exportDir, { recursive: true });
     try {
-      const out = await this.geometry.export(v.files, v.overrides, v.profile ?? this.profile(), format, outPath, parts);
+      const out = await this.geometry.export(v.files, v.overrides, v.profile ?? this.profile(), format, outPath, parts, plate);
       return { ...out, version: v.seq };
     } catch (err) {
       const e = workerFailure(err);
@@ -525,8 +538,8 @@ export class Workspace {
     }
   }
 
-  async openInSlicer(projectId: string, seq?: number, parts?: string[]) {
-    const out = await this.export(projectId, "3mf", seq, parts);
+  async openInSlicer(projectId: string, seq?: number, parts?: string[], plate?: number) {
+    const out = await this.export(projectId, "3mf", seq, parts, plate);
     await new Promise<void>((resolve, reject) => {
       const child = spawn("open", ["-a", config.slicerApp, out.path], { stdio: "ignore" });
       child.on("error", (err) => reject(new UserFacingError(`Could not open ${config.slicerApp}: ${err.message}`)));
@@ -631,8 +644,8 @@ function linkId(): string {
 
 /** "Body · top face (planar, +Z, 60 × 40 mm)", or a count for several entities. */
 function linkLabel(entities: EntityDescriptor[]): string {
-  const parts = [...new Set(entities.map((e) => e.part))];
-  if (entities.length === 1) return `${entities[0]!.part} · ${entities[0]!.label}`;
+  const parts = [...new Set(entities.map((e) => e.instance ?? e.part))];
+  if (entities.length === 1) return `${entities[0]!.instance ?? entities[0]!.part} · ${entities[0]!.label}`;
   const counts = (["face", "edge", "vertex"] as const)
     .map((k) => [k, entities.filter((e) => e.kind === k).length] as const)
     .filter(([, n]) => n > 0)
@@ -641,7 +654,22 @@ function linkLabel(entities: EntityDescriptor[]): string {
 }
 
 function emptyResult(v: VersionRecord): WorkerBuildResult {
-  return { ok: true, parts: v.parts, params: v.params, warnings: v.warnings, stdout: "", error: null, mesh: null, durationMs: 0 };
+  return {
+    ok: true,
+    parts: v.parts,
+    params: v.params,
+    warnings: v.warnings,
+    problems: v.problems,
+    notes: v.notes,
+    assembly: v.assembly,
+    instances: v.instances,
+    joints: v.joints,
+    plates: v.plates,
+    stdout: "",
+    error: null,
+    mesh: null,
+    durationMs: 0,
+  };
 }
 
 function workerFailure(err: unknown): BuildError {

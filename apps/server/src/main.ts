@@ -138,20 +138,22 @@ app.get<{ Params: { id: string; seq: string } }>("/api/projects/:id/versions/:se
   return reply.header("content-type", "application/json").header("cache-control", "public, max-age=31536000, immutable").send(data);
 });
 
-app.get<ProjectParams & { Querystring: { format?: string; version?: string } }>("/api/projects/:id/download", async (req, reply) => {
+app.get<ProjectParams & { Querystring: { format?: string; version?: string; plate?: string } }>("/api/projects/:id/download", async (req, reply) => {
   const format = (req.query.format ?? "3mf") as "3mf" | "stl" | "step";
   if (!["3mf", "stl", "step"].includes(format)) throw new UserFacingError(`Unsupported format ${format}`);
-  const out = await workspace.export(req.params.id, format, req.query.version ? Number(req.query.version) : undefined);
+  const plate = req.query.plate ? Number(req.query.plate) : undefined;
+  const out = await workspace.export(req.params.id, format, req.query.version ? Number(req.query.version) : undefined, undefined, plate);
   return reply
     .header("content-type", "application/octet-stream")
     .header("content-disposition", `attachment; filename="${path.basename(out.path)}"`)
     .send(fs.createReadStream(out.path));
 });
 
-app.post<ProjectParams & { Body: { version?: number } }>("/api/projects/:id/open-in-slicer", async (req) => {
-  events.activity(req.params.id, "open_in_slicer", `${config.slicerApp} (from browser)`);
-  const out = await workspace.openInSlicer(req.params.id, req.body?.version);
-  return { ok: true, path: out.path, version: out.version };
+app.post<ProjectParams & { Body: { version?: number; plate?: number } }>("/api/projects/:id/open-in-slicer", async (req) => {
+  const plate = req.body?.plate;
+  events.activity(req.params.id, "open_in_slicer", `${config.slicerApp}${plate ? `, plate ${plate}` : ""} (from browser)`);
+  const out = await workspace.openInSlicer(req.params.id, req.body?.version, undefined, plate);
+  return { ok: true, path: out.path, version: out.version, plate: out.plate, plates: out.plates };
 });
 
 // -- human edits: parameters, code, reverts ---------------------------------------

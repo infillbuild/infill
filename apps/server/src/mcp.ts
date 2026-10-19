@@ -7,6 +7,7 @@ import { config } from "./config.ts";
 import { DOC_TOPICS, DOCS, docsIndex } from "./docs.ts";
 import { events } from "./events.ts";
 import { MCP_INSTRUCTIONS } from "./instructions.ts";
+import type { ExportResult } from "./geometry.ts";
 import type { AgentRenderer } from "./renderer.ts";
 import type { ChangeRecord } from "./store.ts";
 import { numbered, UserFacingError, type BuildOutcome, type ResolvedLink, type Workspace } from "./workspace.ts";
@@ -197,7 +198,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer): McpServ
 
   tool(
     "build",
-    "Run model.py, save a version if it succeeds, and update the browser. Returns errors with line numbers, part sizes, volumes, solid counts, parameters, printability warnings (overhangs, thin walls, plate fit) and a 4-view render (iso + orthographic front/top/right). Call after each batch of edits.",
+    "Run model.py, save a version if it succeeds, and update the browser. Returns errors with line numbers; a headline (OK, OK with N warnings, PROBLEMS); each part checked in its print orientation (size, fits build volume, supports, thinnest wall, locations in model coordinates); instances with position, rotation and bounds; a verdict per joint; the plates; parameters; and a 4-view render of the assembly (iso + orthographic front/top/right), plus plate 1 when it looks different. Call after each batch of edits.",
     {
       summary: z.string().describe("One line describing what changed, like a commit message, e.g. 'Add M3 countersunk holes'. Shown in the version timeline."),
       render: z.boolean().default(true).describe("Include the 4-view render. Set false for quick iterations when only numbers matter."),
@@ -213,8 +214,13 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer): McpServ
 
   tool(
     "render",
-    "Render a version (default: latest) as an image. Orthographic front/top/right views and a perspective iso view, labeled with dimensions and axes. Options: section cut, overhang overlay (red), face highlights (yellow, other parts dimmed), part labels.",
+    "Render a version (default: latest) as an image. Orthographic front/top/right views and a perspective iso view, labeled with dimensions and axes. layout: the assembly (default) or a print plate, with every copy in its print orientation. Options: section cut, overhang overlay (red), face highlights (yellow, other parts dimmed), part labels.",
     {
+      layout: z
+        .enum(["assembled", "plates"])
+        .optional()
+        .describe('"assembled" (default): instances where they go. "plates": a print plate as it will be printed; use with overhangs to check supports.'),
+      plate: z.number().int().min(1).optional().describe("Which plate (1-based) for layout \"plates\". Default 1."),
       views: z
         .array(viewArg)
         .optional()
@@ -236,7 +242,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer): McpServ
       version: z.number().int().optional(),
       project: projectArg,
     },
-    async ({ views, section, overhangs, highlight, labels, link, version, project }) => {
+    async ({ layout, plate, views, section, overhangs, highlight, labels, link, version, project }) => {
       if (link) {
         const resolved = await ws.resolveLink(parseLinkId(link));
         events.activity(resolved.link.projectId, "render", `link ${resolved.link.id}`);
@@ -244,12 +250,28 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer): McpServ
       }
       const p = current(project);
       const v = ws.version(p.id, version);
-      events.activity(p.id, "render", (views ?? ["all views"]).join(", "));
+      const plates = Math.max(1, v.plates.length);
+      const onPlate = layout === "plates" || plate !== undefined;
+      const index = plate ?? 1;
+      if (onPlate && index > plates) throw new UserFacingError(`There is no plate ${index}; v${v.seq} has ${plates} plate${plates === 1 ? "" : "s"}.`);
+      events.activity(p.id, "render", [onPlate ? `plate ${index}` : "", ...(views ?? ["all views"])].filter(Boolean).join(", "));
       const display: DisplayOptions = { section: section ?? null, overhangs, highlight, labels, overhangDeg: ws.profile().maxOverhangDeg };
       const chosen = (views ?? (overhangs ? ["iso", "front", "bottom", "right"] : undefined)) as ViewName[] | undefined;
       const single = chosen?.length === 1;
-      const png = await renderer.render({ projectId: p.id, seq: v.seq, views: chosen, display, tile: single ? [900, 675] : undefined });
-      const caption = [`v${v.seq} "${v.summary}"`, section ? `section ${section.axis} = ${section.offset} mm` : "", overhangs ? "overhangs in red" : ""]
+      const png = await renderer.render({
+        projectId: p.id,
+        seq: v.seq,
+        views: chosen,
+        display,
+        tile: single ? [900, 675] : undefined,
+        layout: onPlate ? { kind: "plate", index } : { kind: "assembled" },
+      });
+      const caption = [
+        `v${v.seq} "${v.summary}"`,
+        onPlate ? `plate ${index} of ${plates}${v.plates[index - 1] ? ` (${v.plates[index - 1]!.material})` : ""}, in print orientation` : "assembled",
+        section ? `section ${section.axis} = ${section.offset} mm` : "",
+        overhangs ? "overhangs in red" : "",
+      ]
         .filter(Boolean)
         .join(" · ");
       return [image(png), { type: "text", text: caption }];
@@ -258,7 +280,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer): McpServ
 
   tool(
     "query",
-    "Run Python against the parts of a version (default: latest build) and return printed output plus the value of the last expression. Available: parts (dict name → shape), all of build123d, interference(a, b), distance(a, b), clearance(fit), profile(). Use it to measure, check fits and find face ids. Nothing is saved.",
+    "Run Python against a version (default: latest build) and return printed output plus the value of the last expression. Available: parts (name → shape as modeled), instances (name → shape placed in the assembly), printed (name → shape in print orientation), assembly (what model() returned), the model's own functions and constants, all of build123d, interference(a, b), distance(a, b), clearance(fit), profile(). Use it to measure, check fits, try helpers and find face ids. Nothing is saved.",
     {
       code: z.string().describe('e.g. \'b = parts["Body"]\\nb.faces().sort_by(Axis.Z)[-1].area\''),
       version: z.number().int().optional(),
@@ -347,43 +369,59 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer): McpServ
 
   tool(
     "export",
-    "Export a version (default: latest) to a file for printing or CAD exchange. Returns the file path.",
+    "Export a version (default: latest) to a file. 3MF and STL hold one plate, laid out in print orientation (default plate 1); STEP holds the assembly as placed (or one plate with plate=n). Returns the file path.",
     {
       format: z.enum(["3mf", "stl", "step"]).default("3mf"),
+      plate: z.number().int().min(1).optional().describe("Which plate (1-based). See the build output's Plates section."),
       version: z.number().int().optional(),
-      parts: z.array(z.string()).optional().describe("Part names to include. Default: all parts."),
+      parts: z.array(z.string()).optional().describe("Only these parts, one copy each. Default: everything on the plate."),
       project: projectArg,
     },
-    async ({ format, version, parts, project }) => {
+    async ({ format, plate, version, parts, project }) => {
       const p = current(project);
-      events.activity(p.id, "export", format);
-      const out = await ws.export(p.id, format, version, parts);
-      return `Exported v${out.version} (${out.parts.join(", ")}) to ${out.path} (${Math.round(out.bytes / 1024)} KB).`;
+      events.activity(p.id, "export", plate ? `${format}, plate ${plate}` : format);
+      const out = await ws.export(p.id, format, version, parts, plate);
+      return `Exported v${out.version} ${exportScope(out)} (${out.parts.join(", ")}) to ${out.path} (${Math.round(out.bytes / 1024)} KB).`;
     },
   );
 
   tool(
     "open_in_slicer",
-    `Export a version (default: latest) as 3MF and open it in ${config.slicerApp}.`,
+    `Export one plate of a version (default: latest version, plate 1) as 3MF and open it in ${config.slicerApp}.`,
     {
+      plate: z.number().int().min(1).optional(),
       version: z.number().int().optional(),
       parts: z.array(z.string()).optional(),
       project: projectArg,
     },
-    async ({ version, parts, project }) => {
+    async ({ plate, version, parts, project }) => {
       const p = current(project);
-      events.activity(p.id, "open_in_slicer", config.slicerApp);
-      const out = await ws.openInSlicer(p.id, version, parts);
-      return `Opened v${out.version} in ${config.slicerApp} (${out.path}).`;
+      events.activity(p.id, "open_in_slicer", plate ? `${config.slicerApp}, plate ${plate}` : config.slicerApp);
+      const out = await ws.openInSlicer(p.id, version, parts, plate);
+      return `Opened v${out.version} ${exportScope(out)} in ${config.slicerApp} (${out.path}).`;
     },
   );
 
-  /** Append the standard 4-view render to a successful build's text. Rendering problems never fail a build. */
+  /**
+   * Append the standard 4-view render of the assembly to a successful build's text, plus plate 1 (iso and top)
+   * when the plates look meaningfully different: a part prints in another orientation or an instance is rotated.
+   * Rendering problems never fail a build.
+   */
   async function withRender(text: string, projectId: string, outcome: BuildOutcome): Promise<Content[]> {
     if (!outcome.result.ok || !outcome.version) return [{ type: "text", text }];
+    const r = outcome.result;
     try {
-      const png = await renderer.render({ projectId, seq: outcome.version.seq, display: { labels: outcome.result.parts.length > 1 } });
-      return [{ type: "text", text }, image(png)];
+      const seq = outcome.version.seq;
+      const labels = r.instances.length > 1 || r.parts.length > 1;
+      const png = await renderer.render({ projectId, seq, display: { labels } });
+      const out: Content[] = [{ type: "text", text }, image(png)];
+      const differs = r.parts.some((p) => p.printDown && p.printDown !== "-Z") || r.instances.some((i) => i.rotation.some((a) => a !== 0));
+      if (differs && r.plates.length) {
+        const plate = await renderer.render({ projectId, seq, views: ["iso", "top"], display: { labels }, layout: { kind: "plate", index: 1 } });
+        const more = r.plates.length > 1 ? ` (of ${r.plates.length}; render(layout="plates", plate=n) for the others)` : "";
+        out.push({ type: "text", text: `Plate 1${more}, every copy in its print orientation:` }, image(plate));
+      }
+      return out;
     } catch (err) {
       return [{ type: "text", text: `${text}\n(Render unavailable: ${err instanceof Error ? err.message : String(err)})` }];
     }
@@ -393,13 +431,14 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer): McpServ
 }
 
 function highlights(entities: EntityDescriptor[]): NonNullable<DisplayOptions["highlight"]> {
-  const byPart = new Map<string, { part: string; faces: number[]; edges: number[]; vertices: number[] }>();
+  const byCopy = new Map<string, { part: string; instance?: string; faces: number[]; edges: number[]; vertices: number[] }>();
   for (const e of entities) {
-    const h = byPart.get(e.part) ?? { part: e.part, faces: [], edges: [], vertices: [] };
+    const key = `${e.part}\u0000${e.instance ?? ""}`;
+    const h = byCopy.get(key) ?? { part: e.part, instance: e.instance, faces: [], edges: [], vertices: [] };
     (e.kind === "face" ? h.faces : e.kind === "edge" ? h.edges : h.vertices).push(e.id);
-    byPart.set(e.part, h);
+    byCopy.set(key, h);
   }
-  return [...byPart.values()];
+  return [...byCopy.values()];
 }
 
 /** Accepts a full link, pasted text containing one, or a bare id. */
@@ -425,7 +464,8 @@ function formatLink({ link, latest, matches }: ResolvedLink, switched: boolean):
     "",
   ];
   link.entities.forEach((e, i) => {
-    lines.push(`${i + 1}. ${e.part} ${e.kind} ${e.id}${latest.seq === link.seq ? "" : ` (in v${link.seq})`}: ${e.label}`);
+    const who = e.instance && e.instance !== e.part ? `${e.instance} (part ${e.part})` : e.part;
+    lines.push(`${i + 1}. ${who} ${e.kind} ${e.id}${latest.seq === link.seq ? "" : ` (in v${link.seq})`}: ${e.label}`);
     lines.push(`   ${entityFacts(e)}`);
     const m: EntityMatch | null = matches?.[i] ?? null;
     if (!matches) lines.push(`   selector: ${e.selector}`);
@@ -445,6 +485,9 @@ function formatLink({ link, latest, matches }: ResolvedLink, switched: boolean):
     `Image: v${shownSeq} with the linked entities in yellow${link.camera ? "; the first view is what the user was looking at when they made the link" : ""}.`,
     "Selectors run in query (parts[...] is available there); in model.py, select the same entity from your own variables.",
   );
+  if (link.entities.some((e) => e.instance && e.instance !== e.part)) {
+    lines.push("Coordinates are the part's own, as modeled, before its placement in the assembly (instances[...] in query has the placed shape).");
+  }
   return lines.join("\n");
 }
 
@@ -481,41 +524,110 @@ export function formatBuild(outcome: BuildOutcome): string {
     if (e) {
       lines.push(`${e.type}: ${e.message}`);
       if (e.line) lines.push(`at ${e.file ?? "model.py"} line ${e.line}: ${e.code ?? ""}`);
-      if (e.traceback && e.type !== "SyntaxError") lines.push("", "Traceback:", e.traceback.trim());
+      if (e.traceback && e.type !== "SyntaxError" && e.type !== "PartsmithError") lines.push("", "Traceback:", e.traceback.trim());
     }
   } else if (unchanged && version) {
     lines.push(`Build OK. No changes since v${version.seq} "${version.summary}".`);
   } else if (version) {
     lines.push(`Build OK → v${version.seq} "${version.summary}" (${Math.round(result.durationMs)} ms)`);
   }
-  if (result.ok && version?.profile) lines.push(`Printer: ${version.profile.printer.name} · ${version.profile.material.name} · ${version.profile.nozzle} mm nozzle`);
   if (result.ok) {
+    lines.push(headline(result));
+    if (version?.profile) lines.push(`Printer: ${version.profile.printer.name} · ${version.profile.material.name} · ${version.profile.nozzle} mm nozzle`);
     lines.push(formatParts(result.parts));
+    lines.push(...formatAssembly(result));
     if (result.params.length) {
       lines.push("Params: " + result.params.map((p) => `${p.name}=${p.value}${p.unit ? ` ${p.unit}` : ""}`).join(", "));
     }
+    if (result.problems.length) lines.push(`Problems:\n${result.problems.map((w) => `- ${w}`).join("\n")}`);
     lines.push(result.warnings.length ? `Warnings:\n${result.warnings.map((w) => `- ${w}`).join("\n")}` : "Warnings: none");
+    if (result.notes.length) lines.push(`Notes:\n${result.notes.map((w) => `- ${w}`).join("\n")}`);
   }
   if (result.stdout.trim()) lines.push(`stdout:\n${truncate(result.stdout.trim(), 2000)}`);
   return lines.join("\n");
 }
 
+/** "OK", "OK with 2 warnings" or "PROBLEMS: 1 problem, 2 warnings", then what the build contains. */
+function headline(r: BuildOutcome["result"]): string {
+  const n = (k: number, word: string) => `${k} ${word}${k === 1 ? "" : "s"}`;
+  const status = r.problems.length
+    ? `PROBLEMS: ${n(r.problems.length, "problem")}${r.warnings.length ? `, ${n(r.warnings.length, "warning")}` : ""}`
+    : r.warnings.length
+      ? `OK with ${n(r.warnings.length, "warning")}`
+      : "OK";
+  const contents = [n(r.parts.length, "part")];
+  if (r.instances.length) contents.push(n(r.instances.length, "instance"));
+  if (r.joints.length) contents.push(n(r.joints.length, "joint"));
+  if (r.plates.length) contents.push(n(r.plates.length, "plate"));
+  return `${status} · ${contents.join(", ")}`;
+}
+
 function formatParts(parts: BuildOutcome["result"]["parts"]): string {
   if (parts.length === 0) return "Parts: none";
+  const oriented = parts.some((p) => p.printDown);
+  const materials = new Set(parts.map((p) => p.material));
   return (
-    "Parts:\n" +
-    parts
-      .map((p) => {
-        const [x, y, z] = p.size;
-        const [mx, my, mz] = p.bboxMin;
-        const checks = [
-          p.thinnestWall != null ? `thinnest wall ${p.thinnestWall.toFixed(2)} mm` : "",
-          p.overhangArea ? `overhang ${Math.round(p.overhangArea)} mm²` : "",
-        ].filter(Boolean);
-        return `- ${p.name}: ${f(x)} × ${f(y)} × ${f(z)} mm (min corner ${f(mx)}, ${f(my)}, ${f(mz)}), volume ${(p.volume / 1000).toFixed(2)} cm³, ${p.solids} solid${p.solids === 1 ? "" : "s"}, ${p.faces} faces${p.valid ? "" : ", INVALID"}${checks.length ? `, ${checks.join(", ")}` : ""}`;
-      })
-      .join("\n")
+    (oriented ? "Parts (checked in print orientation; locations are model coordinates):\n" : "Parts:\n") +
+    parts.map((p) => (p.printDown ? orientedPart(p, materials.size > 1) : legacyPart(p))).join("\n")
   );
+}
+
+function orientedPart(p: BuildOutcome["result"]["parts"][number], showMaterial: boolean): string {
+  const count = `×${p.count ?? 1}${p.spares ? ` + ${p.spares} spare${p.spares === 1 ? "" : "s"}` : ""}`;
+  const [x, y, z] = p.printSize ?? p.size;
+  const facts = [
+    `print_down ${p.printDown} → ${f(x)} × ${f(y)} × ${f(z)} mm as printed, fits build volume ${p.fitsBuildVolume === false ? "✗" : "✓"}`,
+    `${(p.volume / 1000).toFixed(2)} cm³, ${p.solids} solid${p.solids === 1 ? "" : "s"}${p.valid ? "" : ", INVALID"}`,
+  ];
+  if (p.supports) {
+    let supports = `overhang ${Math.round(p.overhangArea ?? 0)} mm², supports: ${p.supports}`;
+    if (p.supports === "needed") supports += ` under ${Math.round(p.supportArea ?? 0)} mm² (see warnings)`;
+    if (p.supports === "optional") supports += ` (mild, steepest ${p.steepest}°: ${p.supportsAt})`;
+    if (p.narrowOverhangs) supports += `; ${p.narrowOverhangs} narrow overhang${p.narrowOverhangs === 1 ? "" : "s"} that bridge (≤ ${p.narrowWidth} mm wide)`;
+    facts.push(supports);
+  }
+  if (p.thinnestWall != null) facts.push(`thinnest wall ${p.thinnestWall.toFixed(2)} mm (min ${(p.minWall ?? 0.8).toFixed(2)})`);
+  if (showMaterial && p.material) facts.push(p.material);
+  return `- ${p.name} ${count}: ${facts.join("; ")}`;
+}
+
+function legacyPart(p: BuildOutcome["result"]["parts"][number]): string {
+  const [x, y, z] = p.size;
+  const [mx, my, mz] = p.bboxMin;
+  const checks = [
+    p.thinnestWall != null ? `thinnest wall ${p.thinnestWall.toFixed(2)} mm` : "",
+    p.overhangArea ? `overhang ${Math.round(p.overhangArea)} mm²` : "",
+  ].filter(Boolean);
+  return `- ${p.name}: ${f(x)} × ${f(y)} × ${f(z)} mm (min corner ${f(mx)}, ${f(my)}, ${f(mz)}), volume ${(p.volume / 1000).toFixed(2)} cm³, ${p.solids} solid${p.solids === 1 ? "" : "s"}, ${p.faces} faces${p.valid ? "" : ", INVALID"}${checks.length ? `, ${checks.join(", ")}` : ""}`;
+}
+
+function formatAssembly(r: BuildOutcome["result"]): string[] {
+  const lines: string[] = [];
+  if (r.instances.length) {
+    lines.push(r.assembly?.legacy ? "Instances (as modeled):" : `Instances (assembled${r.assembly ? ` "${r.assembly.name}"` : ""}):`);
+    for (const i of r.instances) {
+      const at = `at (${i.position.map(f).join(", ")})`;
+      const rot = i.rotation.some((a) => a !== 0) ? `, rotated (${i.rotation.map(f).join(", ")})°` : "";
+      const occ = ["x", "y", "z"].map((axis, k) => `${axis} ${f(i.boundsMin[k]!)}..${f(i.boundsMax[k]!)}`).join(", ");
+      lines.push(`- ${i.name}${i.name === i.part ? "" : ` (${i.part})`} ${at}${rot}; occupies ${occ}`);
+    }
+  }
+  if (r.joints.length) {
+    lines.push("Joints:");
+    for (const j of r.joints) lines.push(`- ${j.a} ↔ ${j.b} (${j.kind}): ${j.state}`);
+  }
+  if (r.plates.length) {
+    lines.push(`Plates: ${r.plates.length}`);
+    for (const p of r.plates) {
+      lines.push(`- Plate ${p.index} (${p.material}): ${p.items.map((it) => (it.count > 1 ? `${it.part} ×${it.count}` : it.part)).join(", ")}`);
+    }
+  }
+  return lines;
+}
+
+function exportScope(out: ExportResult): string {
+  if (out.plate === null) return "assembled";
+  return out.plates > 1 ? `plate ${out.plate} of ${out.plates}` : "plate 1";
 }
 
 function f(n: number): string {

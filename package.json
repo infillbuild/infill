@@ -15,7 +15,8 @@
     "typecheck": "tsc -p packages/schemas && tsc -p packages/scene && tsc -p apps/server && tsc -p apps/web",
     "smoke": "tsx apps/server/scripts/smoke.ts",
     "examples": "tsx apps/server/scripts/examples.ts",
-    "check-docs": "tsx apps/server/scripts/check-docs.ts"
+    "check-docs": "tsx apps/server/scripts/check-docs.ts",
+    "regress": "PYTHONPATH=worker/src uv run --project worker python spike/syntax/regress.py"
   },
   "engines": {
     "node": ">=22"

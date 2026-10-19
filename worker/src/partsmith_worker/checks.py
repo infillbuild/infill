@@ -1,7 +1,8 @@
 """Printability checks on built parts: overhangs and thin walls.
 
 Both work on the per-face tessellation the viewport uses, so warnings and the
-overhang overlay agree with what the user sees.
+overhang overlay agree with what the user sees. Overhangs are judged on the faces in
+print orientation; their locations are kept in model coordinates for the report.
 """
 
 from __future__ import annotations
@@ -35,6 +36,9 @@ class OverhangFace:
     z_min: float = math.inf
     z_max: float = -math.inf
     width: float = 0.0  # smallest XY extent of the overhanging region
+    # Bounds of the overhanging triangles in model coordinates: (xmin, ymin, zmin, xmax, ymax, zmax).
+    box: tuple[float, float, float, float, float, float] | None = None
+    face: Any = None  # the B-rep face as modeled
 
 
 @dataclass
@@ -45,60 +49,29 @@ class PartChecks:
     samples: int = 0
 
 
-def check_part(shape: Any, faces: list[FaceTess], profile: Any) -> PartChecks:
+def check_part(shape: Any, faces: list[FaceTess], profile: Any, print_faces: list[FaceTess] | None = None) -> PartChecks:
+    """shape and faces as modeled; print_faces: the same faces in print orientation (default: as modeled).
+
+    Walls are measured as modeled, so their locations are in model coordinates already.
+    """
     out = PartChecks()
-    out.overhang_faces = _overhangs(faces, profile.max_overhang_deg)
+    out.overhang_faces = _overhangs(print_faces or faces, profile.max_overhang_deg, faces)
     out.thinnest, out.thinnest_at, out.samples = _thinnest_wall(shape, faces)
     return out
-
-
-def warnings_for(name: str, checks: PartChecks, profile: Any) -> list[str]:
-    warnings: list[str] = []
-
-    major = [f for f in checks.overhang_faces if f.area >= MIN_AREA and f.width > NARROW]
-    minor = [f for f in checks.overhang_faces if f not in major and f.area >= MIN_AREA]
-    if major:
-        area = sum(f.area for f in major)
-        steepest = max(f.steepest for f in major)
-        z_lo = min(f.z_min for f in major)
-        z_hi = max(f.z_max for f in major)
-        ids = ", ".join(str(f.index) for f in major[:8]) + ("…" if len(major) > 8 else "")
-        if steepest < 60:
-            advice = "Mild: usually prints with slight sagging; supports are optional."
-        else:
-            advice = "Needs supports unless it bridges between two supported edges; consider chamfers, teardrop/pointed shapes or another print orientation."
-        warnings.append(
-            f"{name}: overhang of {area:.0f} mm² steeper than {profile.max_overhang_deg:.0f}° from vertical "
-            f"(steepest {steepest:.0f}°, z {z_lo:.1f}–{z_hi:.1f} mm, faces {ids}). {advice}"
-        )
-    if minor:
-        widest = max(f.width for f in minor)
-        warnings.append(
-            f"{name}: {len(minor)} narrow overhang{'s' if len(minor) > 1 else ''} (at most {widest:.1f} mm wide, "
-            f"faces {', '.join(str(f.index) for f in minor[:8])}). These usually bridge without supports."
-        )
-
-    if checks.thinnest is not None and checks.thinnest < profile.min_wall:
-        x, y, z = checks.thinnest_at or (0.0, 0.0, 0.0)
-        severity = "too thin to print" if checks.thinnest < profile.nozzle else "weak, fewer than 2 extrusion lines"
-        warnings.append(
-            f"{name}: wall only {checks.thinnest:.2f} mm thick near ({x:.1f}, {y:.1f}, {z:.1f}), {severity} "
-            f"(minimum {profile.min_wall:.2f} mm for a {profile.nozzle} mm nozzle)."
-        )
-    return warnings
 
 
 # ---------------------------------------------------------------------------
 
 
-def _overhangs(faces: list[FaceTess], max_deg: float) -> list[OverhangFace]:
+def _overhangs(faces: list[FaceTess], max_deg: float, model_faces: list[FaceTess]) -> list[OverhangFace]:
     # 1° of tolerance so faces at exactly the limit (45° chamfers) don't count.
     limit = math.sin(math.radians(max_deg + 1.0))
     result: list[OverhangFace] = []
-    for f in faces:
-        oh = OverhangFace(f.index)
+    for f, mf in zip(faces, model_faces):
+        oh = OverhangFace(f.index, face=mf.face)
         xs: list[float] = []
         ys: list[float] = []
+        box = [math.inf, math.inf, math.inf, -math.inf, -math.inf, -math.inf]
         for a, b, c in f.triangles:
             pa, pb, pc = f.vertices[a], f.vertices[b], f.vertices[c]
             if max(pa.Z, pb.Z, pc.Z) <= PLATE_EPS:
@@ -117,8 +90,13 @@ def _overhangs(faces: list[FaceTess], max_deg: float) -> list[OverhangFace]:
                 oh.z_max = max(oh.z_max, p.Z)
                 xs.append(p.X)
                 ys.append(p.Y)
+            for i in (a, b, c):
+                m = mf.vertices[i]
+                box[:3] = [min(box[0], m.X), min(box[1], m.Y), min(box[2], m.Z)]
+                box[3:] = [max(box[3], m.X), max(box[4], m.Y), max(box[5], m.Z)]
         if oh.area > 0:
             oh.width = _overhang_width(f, oh, xs, ys)
+            oh.box = tuple(box)  # type: ignore[assignment]
             result.append(oh)
     return result
 
@@ -141,39 +119,31 @@ def _overhang_width(f: FaceTess, oh: OverhangFace, xs: list[float], ys: list[flo
     return extent
 
 
-def _thinnest_wall(shape: Any, faces: list[FaceTess], max_samples: int = 400) -> tuple[float | None, tuple[float, float, float] | None, int]:
-    """Cast rays inward from sample points and measure the distance to the opposite surface."""
+Vec = tuple[float, float, float]
+
+
+def _thinnest_wall(shape: Any, faces: list[FaceTess], max_samples: int = 600) -> tuple[float | None, tuple[float, float, float] | None, int]:
+    """Cast rays inward from sample points and measure the distance to the opposite surface.
+
+    A coarse pass covers the whole surface evenly; two finer passes then search around the
+    thinnest readings, since the thinnest spot is often a crease (an arch apex under a deck).
+    """
     try:
         from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
         from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
     except Exception:  # noqa: BLE001
         return None, None, 0
 
-    samples: list[tuple[Vector, Vector, float]] = []  # (point, outward normal, triangle area)
-    for f in faces:
-        for a, b, c in f.triangles:
-            pa, pb, pc = f.vertices[a], f.vertices[b], f.vertices[c]
-            n = (pb - pa).cross(pc - pa)
-            length = n.length
-            if length < 1e-9:
-                continue
-            samples.append(((pa + pb + pc) / 3, n / length, length / 2))
-    if not samples:
+    tris = _triangles(faces)
+    if not tris:
         return None, None, 0
-    # Prefer large triangles (real walls), then thin out evenly.
-    samples.sort(key=lambda s: -s[2])
-    samples = samples[: max_samples * 3][:: max(1, len(samples[: max_samples * 3]) // max_samples)]
-
     inter = IntCurvesFace_ShapeIntersector()
     inter.Load(shape.wrapped, 1e-6)
-    thinnest: float | None = None
-    at: tuple[float, float, float] | None = None
-    for point, normal, _ in samples:
-        start = point - normal * 1e-4
-        inward = -normal
-        inter.Perform(gp_Lin(gp_Pnt(start.X, start.Y, start.Z), gp_Dir(inward.X, inward.Y, inward.Z)), 0.0, 1e6)
+
+    def measure(p: Vec, n: Vec) -> float | None:
+        inter.Perform(gp_Lin(gp_Pnt(p[0] - n[0] * 1e-4, p[1] - n[1] * 1e-4, p[2] - n[2] * 1e-4), gp_Dir(-n[0], -n[1], -n[2])), 0.0, 1e6)
         if not inter.IsDone():
-            continue
+            return None
         for i in sorted(range(1, inter.NbPnt() + 1), key=inter.WParameter):
             w = inter.WParameter(i)
             if w < 1e-3:
@@ -181,13 +151,169 @@ def _thinnest_wall(shape: Any, faces: list[FaceTess], max_samples: int = 400) ->
             # Only count surfaces facing back at us: the other side of the same wall.
             hit = inter.Pnt(i)
             try:
-                hit_normal = Face(inter.Face(i)).normal_at(Vector(hit.X(), hit.Y(), hit.Z()))
+                hn = Face(inter.Face(i)).normal_at(Vector(hit.X(), hit.Y(), hit.Z()))
             except Exception:  # noqa: BLE001
-                continue
-            if hit_normal.dot(normal) > -0.7:
-                continue
-            if thinnest is None or w < thinnest:
-                thinnest = w
-                at = (round(point.X, 2), round(point.Y, 2), round(point.Z, 2))
-            break
-    return (round(thinnest, 3) if thinnest is not None else None), at, len(samples)
+                return None
+            return w if hn.X * n[0] + hn.Y * n[1] + hn.Z * n[2] <= -0.7 else None
+        return None
+
+    per_sample = sum(t[4] for t in tris) / max_samples
+    readings: list[tuple[float, Vec]] = []
+    count = 0
+
+    def run(samples: list[tuple[Vec, Vec]]) -> None:
+        nonlocal count
+        for p, n in samples:
+            count += 1
+            w = measure(p, n)
+            if w is not None:
+                readings.append((w, p))
+
+    run(_wall_samples(tris, per_sample))
+    if not readings:
+        return None, None, count
+    spacing = math.sqrt(per_sample)
+    for radius, sites in ((spacing, 4), (spacing / 4, 1)):
+        best: list[Vec] = []
+        for _, site in sorted(readings):
+            if all(_dist(site, b) > radius for b in best):
+                best.append(site)
+            if len(best) == sites:
+                break
+        for site in best:
+            run(_samples_near(tris, site, radius, radius / 3))
+    w, p = min(readings)
+    return round(w, 3), (round(p[0], 2), round(p[1], 2), round(p[2], 2)), count
+
+
+def _triangles(faces: list[FaceTess]) -> list[tuple[Vec, Vec, Vec, Vec, float]]:
+    """(a, b, c, outward unit normal, area) for every non-degenerate triangle, as plain tuples."""
+    out = []
+    for f in faces:
+        pts = [(v.X, v.Y, v.Z) for v in f.vertices]
+        for a, b, c in f.triangles:
+            pa, pb, pc = pts[a], pts[b], pts[c]
+            n = _cross(_sub(pb, pa), _sub(pc, pa))
+            length = math.sqrt(n[0] ** 2 + n[1] ** 2 + n[2] ** 2)
+            if length >= 1e-9:
+                out.append((pa, pb, pc, (n[0] / length, n[1] / length, n[2] / length), length / 2))
+    return out
+
+
+def _wall_samples(tris: list[tuple[Vec, Vec, Vec, Vec, float]], per_sample: float) -> list[tuple[Vec, Vec]]:
+    """Points spread evenly by area (one per `per_sample` mm²), with outward normals.
+
+    Large flat faces tessellate into a couple of triangles; sampling only their centroids
+    missed whole walls (a bridge deck), so big triangles are subdivided and small ones thinned.
+    """
+    out: list[tuple[Vec, Vec]] = []
+    carry = 0.0
+    for pa, pb, pc, n, area in tris:
+        if area < per_sample:
+            carry += area
+            if carry >= per_sample:
+                carry -= per_sample
+                out.append((_lerp(pa, pb, pc, 1 / 3, 1 / 3), n))
+            continue
+        # Split into m² similar sub-triangles and take each one's centroid.
+        m = max(1, round(math.sqrt(area / per_sample)))
+        for i in range(m):
+            for j in range(m - i):
+                out.append((_lerp(pa, pb, pc, (i + 1 / 3) / m, (j + 1 / 3) / m), n))
+                if i + j < m - 1:
+                    out.append((_lerp(pa, pb, pc, (i + 2 / 3) / m, (j + 2 / 3) / m), n))
+    return out
+
+
+def _samples_near(tris: list[tuple[Vec, Vec, Vec, Vec, float]], site: Vec, radius: float, step: float) -> list[tuple[Vec, Vec]]:
+    """A grid of surface points within radius of site: on each nearby triangle, the grid points inside it."""
+    out: list[tuple[Vec, Vec]] = []
+    k = int(radius / step)
+    for pa, pb, pc, n, _ in tris:
+        if any(site[i] < min(pa[i], pb[i], pc[i]) - radius or site[i] > max(pa[i], pb[i], pc[i]) + radius for i in range(3)):
+            continue
+        # Project the site onto the triangle's plane; walk a grid in the plane around it.
+        d = _dot(_sub(site, pa), n)
+        if abs(d) > radius:
+            continue
+        center = (site[0] - n[0] * d, site[1] - n[1] * d, site[2] - n[2] * d)
+        e1 = _sub(pb, pa)
+        l1 = math.sqrt(_dot(e1, e1))
+        e1 = (e1[0] / l1, e1[1] / l1, e1[2] / l1)
+        e2 = _cross(n, e1)
+        ab, ac = _sub(pb, pa), _sub(pc, pa)
+        d00, d01, d11 = _dot(ab, ab), _dot(ab, ac), _dot(ac, ac)
+        denom = d00 * d11 - d01 * d01
+        if abs(denom) < 1e-12:
+            continue
+        for i in range(-k, k + 1):
+            for j in range(-k, k + 1):
+                if i * i + j * j > k * k:
+                    continue
+                p = tuple(center[c] + e1[c] * i * step + e2[c] * j * step for c in range(3))
+                ap = _sub(p, pa)  # type: ignore[arg-type]
+                d20, d21 = _dot(ap, ab), _dot(ap, ac)
+                v = (d11 * d20 - d01 * d21) / denom
+                w = (d00 * d21 - d01 * d20) / denom
+                if v >= 0 and w >= 0 and v + w <= 1:
+                    out.append((p, n))  # type: ignore[arg-type]
+    return out
+
+
+def _lerp(a: Vec, b: Vec, c: Vec, u: float, v: float) -> Vec:
+    return (a[0] + (b[0] - a[0]) * u + (c[0] - a[0]) * v, a[1] + (b[1] - a[1]) * u + (c[1] - a[1]) * v, a[2] + (b[2] - a[2]) * u + (c[2] - a[2]) * v)
+
+
+def _sub(a: Vec, b: Vec) -> Vec:
+    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+
+def _dot(a: Vec, b: Vec) -> float:
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def _cross(a: Vec, b: Vec) -> Vec:
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def _dist(a: Vec, b: Vec) -> float:
+    return math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2)
+
+
+@dataclass
+class Cylinder:
+    """A cylindrical face: axis, radius, which side the material is on, and its extent along the axis."""
+
+    origin: Any  # gp_Pnt on the axis
+    direction: Any  # gp_Dir
+    radius: float
+    concave: bool  # a hole (material outside the cylinder) rather than a pin or boss
+    v_min: float  # extent along the axis, measured from origin
+    v_max: float
+    span: float  # angular extent in radians (2π for a full round)
+
+
+def cylinder_of(face: Any) -> Cylinder | None:
+    """Cylinder data for a build123d Face, or None if it isn't cylindrical."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_Cylinder
+    from OCP.gp import gp_Pnt, gp_Vec
+    from OCP.TopAbs import TopAbs_REVERSED
+
+    ad = BRepAdaptor_Surface(face.wrapped)
+    if ad.GetType() != GeomAbs_Cylinder:
+        return None
+    cyl = ad.Cylinder()
+    axis = cyl.Axis()
+    u0, u1, v0, v1 = ad.FirstUParameter(), ad.LastUParameter(), ad.FirstVParameter(), ad.LastVParameter()
+    # The material side: compare the face's outward normal with the direction away from the axis.
+    # (Face orientation alone isn't enough: the surface may be parametrized left-handed.)
+    point, du, dv = gp_Pnt(), gp_Vec(), gp_Vec()
+    ad.D1((u0 + u1) / 2, (v0 + v1) / 2, point, du, dv)
+    normal = du.Crossed(dv)
+    if face.wrapped.Orientation() == TopAbs_REVERSED:
+        normal.Reverse()
+    radial = gp_Vec(axis.Location(), point)
+    radial.Subtract(gp_Vec(axis.Direction()).Multiplied(radial.Dot(gp_Vec(axis.Direction()))))
+    concave = normal.Dot(radial) < 0
+    return Cylinder(axis.Location(), axis.Direction(), cyl.Radius(), concave, min(v0, v1), max(v0, v1), abs(u1 - u0))

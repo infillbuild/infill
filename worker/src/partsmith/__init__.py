@@ -1,25 +1,33 @@
 """Partsmith helper library, imported by model scripts.
 
-A model script stays plain, runnable build123d. These helpers add the metadata
-layer the app reads after a build:
+A model script stays plain build123d. These helpers add what the app reads after a build:
+parts with their print orientation, instances placed in an assembly, and joints.
 
     from build123d import *
-    from partsmith import param, part
+    import partsmith as ps
 
-    width = param("width", 60, unit="mm", min=20, max=200, doc="Outer width")
+    width = ps.param("width", 60, unit="mm", min=20, max=200, doc="Outer width")
 
-    with BuildPart() as body:
-        Box(width, 40, 20)
+    def model():
+        body = ps.Part("Body", Box(width, 40, 20), print_down="-Z")
+        return ps.Assembly("Box", [body])
 
-    part(body.part, name="Body", color="#4C8BF5")
+The older form, part(shape, name=...) without model(), still works: each part becomes one
+instance, printed as modeled.
 """
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass, field
 from typing import Any
 
-__all__ = ["param", "part", "profile", "clearance", "interference", "distance", "Profile"]
+__all__ = ["param", "part", "profile", "clearance", "interference", "distance", "Profile", "Part", "Joint", "Assembly"]
+
+PRINT_DOWN = ("-Z", "+Z", "-X", "+X", "-Y", "+Y")
+# Words agents reach for; print_down takes axes only, but the error names the matching axis.
+_WORDS = {"as_modeled": "-Z", "upside_down": "+Z", "on_front": "-Y", "on_back": "+Y", "on_left": "-X", "on_right": "+X"}
+JOINT_KINDS = ("press", "snug", "sliding", "loose", "glue", "screw", "rest", "hinge")
 
 
 @dataclass
@@ -63,6 +71,9 @@ class _Context:
     params: list[Param] = field(default_factory=list)
     parts: list[RegisteredPart] = field(default_factory=list)
     profile: Profile = field(default_factory=Profile)
+    # ps.Part objects and part.at(...) instances created during this build, to warn about ones never assembled.
+    created_parts: list[Any] = field(default_factory=list)
+    created_placed: list[Any] = field(default_factory=list)
 
 
 _ctx = _Context()
@@ -147,3 +158,137 @@ def _shape(value: Any) -> Any:
     if hasattr(value, "part") and not hasattr(value, "wrapped"):
         return value.part
     return value
+
+
+# ---------------------------------------------------------------------------
+# The model API: import partsmith as ps; model() returns ps.Assembly(...)
+# ---------------------------------------------------------------------------
+
+
+class Part:
+    """One printed object: build123d geometry, how it lies on the plate, and spare copies to print.
+
+    print_down: the part's own axis (as modeled) that faces the build plate: "-Z" (default, printed as
+    modeled), "+Z" (upside down), "-Y", "+Y", "-X", "+X" (on a side). Placement never changes it.
+    spares: extra copies that go on the plates but not into the assembly.
+    """
+
+    def __init__(
+        self,
+        name: str,
+        shape: Any,
+        *,
+        print_down: str = "-Z",
+        spares: int = 0,
+        material: str | None = None,
+        color: str | None = None,
+    ) -> None:
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("ps.Part needs a name, e.g. ps.Part(\"Body\", shape)")
+        shape = _shape(shape)
+        if not hasattr(shape, "wrapped"):
+            raise TypeError(f"ps.Part({name!r}): expected a build123d shape, got {type(shape).__name__}")
+        if print_down in _WORDS:
+            raise ValueError(
+                f"ps.Part({name!r}): print_down takes an axis, not a word: use print_down=\"{_WORDS[print_down]}\" "
+                f"for {print_down!r}. Axes: -Z (as modeled), +Z (upside down), -X, +X, -Y, +Y (on a side)."
+            )
+        if print_down not in PRINT_DOWN:
+            raise ValueError(
+                f"ps.Part({name!r}): print_down must be one of {', '.join(PRINT_DOWN)} "
+                f"(the part's own axis that faces the plate; \"+Z\" = upside down), got {print_down!r}"
+            )
+        if not isinstance(spares, int) or isinstance(spares, bool) or spares < 0:
+            raise ValueError(f"ps.Part({name!r}): spares must be a whole number ≥ 0, got {spares!r}")
+        self.name = name
+        self.shape = shape
+        self.print_down = print_down
+        self.spares = spares
+        self.material = material
+        self.color = color
+        self._where = _caller()
+        _ctx.created_parts.append(self)
+
+    def at(self, placement: Any = None, *, name: str | None = None) -> "Placed":
+        """One instance of this part in the assembly.
+
+        placement: Pos(x, y, z), Rot(rx, ry, rz), Pos(...) * Rot(...), an (x, y, z) tuple, or nothing (as modeled).
+        """
+        placed = Placed(self, _location(placement, f"{self.name}.at()"), name)
+        _ctx.created_placed.append(placed)
+        return placed
+
+    def __repr__(self) -> str:
+        return f"ps.Part({self.name!r})"
+
+
+class Placed:
+    """An instance: a part at a placement in the assembly. Created with part.at(...)."""
+
+    def __init__(self, part: Part, location: Any, name: str | None) -> None:
+        self.part = part
+        self.location = location
+        self.name = name
+        self._where = _caller()
+
+    def __repr__(self) -> str:
+        return f"{self.part.name}.at(...)" if self.name is None else f"{self.part.name}.at(name={self.name!r})"
+
+
+class Joint:
+    """How two items of the assembly connect.
+
+    kind: "press", "snug", "sliding", "loose" (fits; size holes with clearance(kind)), "glue", "screw",
+    "rest" (sits on, nothing fastened) or "hinge" (a swings relative to b about axis=Axis(origin, direction),
+    in assembly coordinates, through range=(from°, to°), right-hand rule about the axis direction).
+    """
+
+    def __init__(self, a: Any, b: Any, kind: str, *, axis: Any = None, range: Any = None) -> None:  # noqa: A002
+        if kind not in JOINT_KINDS:
+            raise ValueError(f"ps.Joint kind must be one of {', '.join(JOINT_KINDS)}, got {kind!r}")
+        if kind == "hinge":
+            from build123d import Axis
+
+            if not isinstance(axis, Axis):
+                raise ValueError("ps.Joint(a, b, \"hinge\", ...) needs axis=Axis((x, y, z), (dx, dy, dz)) in assembly coordinates")
+            if not (isinstance(range, (tuple, list)) and len(range) == 2 and all(isinstance(v, (int, float)) for v in range)):
+                raise ValueError("ps.Joint(a, b, \"hinge\", ...) needs range=(from_degrees, to_degrees)")
+        elif axis is not None or range is not None:
+            raise ValueError(f"ps.Joint(..., {kind!r}): axis and range only apply to \"hinge\"")
+        for end in (a, b):
+            if not isinstance(end, (Part, Placed)):
+                raise TypeError(f"ps.Joint ends must be a ps.Part or a part.at(...) instance, got {type(end).__name__}")
+        self.a, self.b, self.kind = a, b, kind
+        self.axis = axis
+        self.range = tuple(range) if range is not None else None
+        self._where = _caller()
+
+
+class Assembly:
+    """The finished object: ps.Part items (one instance where modeled) and part.at(...) instances, plus joints."""
+
+    def __init__(self, name: str, items: Any, joints: Any = ()) -> None:
+        self.name = name
+        self.items = list(items)
+        self.joints = list(joints)
+        self._where = _caller()
+
+
+def _caller() -> tuple[str, int] | None:
+    """File and line in the model script that created an object, for error messages."""
+    frame = sys._getframe(1)
+    while frame is not None and frame.f_globals.get("__name__") == __name__:
+        frame = frame.f_back
+    return (frame.f_code.co_filename, frame.f_lineno) if frame is not None else None
+
+
+def _location(placement: Any, what: str) -> Any:
+    from build123d import Location, Pos
+
+    if placement is None:
+        return Location()
+    if isinstance(placement, Location):
+        return placement
+    if isinstance(placement, (tuple, list)) and len(placement) == 3 and all(isinstance(v, (int, float)) for v in placement):
+        return Pos(*placement)
+    raise TypeError(f"{what}: placement must be Pos(...), Rot(...), Pos(...) * Rot(...), an (x, y, z) tuple or nothing; got {placement!r}")

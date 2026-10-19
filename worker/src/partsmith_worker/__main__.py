@@ -75,6 +75,7 @@ def main() -> None:
                     params["format"],
                     params["path"],
                     params.get("parts"),
+                    params.get("plate"),
                 )
             else:
                 raise ValueError(f"unknown method {method!r}")
