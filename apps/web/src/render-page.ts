@@ -1,8 +1,8 @@
-// Headless render page: the server loads this in Chrome and calls window.partsmith.render().
+// Headless render page: the server loads this in Chrome and calls window.infill.render().
 // Uses the same scene package as the viewport, so the agent sees what the user sees.
 import * as THREE from "three";
-import type { CameraSpec, Layout, MeshPayload } from "@partsmith/schemas";
-import { PartScene, renderViews, type DisplayOptions, type RenderView } from "@partsmith/scene";
+import type { CameraSpec, Layout, MeshPayload } from "@infill/schemas";
+import { PartScene, renderViews, type DisplayOptions, type RenderView } from "@infill/scene";
 
 export type RenderRequest = {
   meshUrl: string;
@@ -31,7 +31,7 @@ async function render(req: RenderRequest): Promise<string> {
 }
 
 const gl = renderer.getContext();
-(window as unknown as { partsmith: unknown }).partsmith = {
+(window as unknown as { infill: unknown }).infill = {
   ready: true,
   info: { renderer: gl.getParameter(gl.RENDERER) as string, webgl2: renderer.capabilities.isWebGL2 },
   render,

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Param } from "@partsmith/schemas";
+import type { Param } from "@infill/schemas";
 import { Loader2 } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";

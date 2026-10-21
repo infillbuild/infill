@@ -1,8 +1,8 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { describeProfile, type EntityDescriptor, type EntityMatch, type ProjectSummary } from "@partsmith/schemas";
-import type { DisplayOptions, RenderView, ViewName } from "@partsmith/scene";
+import { describeProfile, type EntityDescriptor, type EntityMatch, type ProjectSummary } from "@infill/schemas";
+import type { DisplayOptions, RenderView, ViewName } from "@infill/scene";
 import { config } from "./config.ts";
 import { DOC_TOPICS, DOCS, docsIndex } from "./docs.ts";
 import { events } from "./events.ts";
@@ -28,7 +28,7 @@ const projectArg = z
   .describe("Project id or name. Defaults to the project opened in this session with open_project or create_project.");
 
 export function createMcpServer(ws: Workspace, renderer: AgentRenderer): McpServer {
-  const server = new McpServer({ name: "partsmith", version: "0.1.0" }, { instructions: MCP_INSTRUCTIONS });
+  const server = new McpServer({ name: "infill", version: "0.1.0" }, { instructions: MCP_INSTRUCTIONS });
   const session: Session = { projectId: null, cursor: ws.latestChangeId() };
 
   const current = (ref?: string): ProjectSummary => {
@@ -64,7 +64,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer): McpServ
 
   // -- projects -------------------------------------------------------------
 
-  tool("list_projects", "List all Partsmith projects with their latest version.", {}, () => {
+  tool("list_projects", "List all Infill projects with their latest version.", {}, () => {
     const projects = ws.listProjects();
     if (projects.length === 0) return "No projects yet. Create one with create_project.";
     return projects
@@ -244,7 +244,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer): McpServ
       link: z
         .string()
         .optional()
-        .describe("A Partsmith link (…/l/<id>) the user pasted: renders the latest version from the view the link was made in, with its entities highlighted."),
+        .describe("An Infill link (…/l/<id>) the user pasted: renders the latest version from the view the link was made in, with its entities highlighted."),
       version: z.number().int().optional(),
       project: projectArg,
     },
@@ -323,7 +323,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer): McpServ
 
   tool(
     "resolve_link",
-    "Resolve a Partsmith link the user pasted (http://localhost:…/l/<id>, often after a short description like 'Body · top face'). Returns the project, the version the link was made on, a description of each linked face/edge/vertex (type, normal or axis, size, area, center, bounding box, a query selector), where those entities are in the latest version (re-matched geometrically if the model changed since), and a render with them highlighted. Opens the link's project in this session. Call it before acting on a link.",
+    "Resolve an Infill link the user pasted (http://localhost:…/l/<id>, often after a short description like 'Body · top face'). Returns the project, the version the link was made on, a description of each linked face/edge/vertex (type, normal or axis, size, area, center, bounding box, a query selector), where those entities are in the latest version (re-matched geometrically if the model changed since), and a render with them highlighted. Opens the link's project in this session. Call it before acting on a link.",
     { url: z.string().describe("The link, e.g. http://localhost:7777/l/k3f9x2 (the pasted text around it is fine too).") },
     async ({ url }) => {
       const resolved = await ws.resolveLink(parseLinkId(url));
@@ -364,7 +364,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer): McpServ
 
   tool(
     "docs",
-    "Reference material: build123d cheat sheet, the partsmith helpers, FDM printing design rules, silent pitfalls, and how to inspect models. Call without a topic for the index.",
+    "Reference material: build123d cheat sheet, the infill helpers, FDM printing design rules, silent pitfalls, and how to inspect models. Call without a topic for the index.",
     { topic: z.enum(DOC_TOPICS).optional() },
     ({ topic }) => (topic ? DOCS[topic] : docsIndex()),
   );
@@ -452,7 +452,7 @@ function highlights(entities: EntityDescriptor[]): NonNullable<DisplayOptions["h
 /** Accepts a full link, pasted text containing one, or a bare id. */
 export function parseLinkId(input: string): string {
   const m = input.match(/\/l\/([a-z0-9]{4,32})\b/i) ?? input.trim().match(/^([a-z0-9]{4,32})$/i);
-  if (!m) throw new UserFacingError(`"${input.slice(0, 80)}" is not a Partsmith link. Links look like ${config.publicUrl}/l/k3f9x2.`);
+  if (!m) throw new UserFacingError(`"${input.slice(0, 80)}" is not an Infill link. Links look like ${config.publicUrl}/l/k3f9x2.`);
   return m[1]!.toLowerCase();
 }
 
@@ -532,7 +532,7 @@ export function formatBuild(outcome: BuildOutcome): string {
     if (e) {
       lines.push(`${e.type}: ${e.message}`);
       if (e.line) lines.push(`at ${e.file ?? "model.py"} line ${e.line}: ${e.code ?? ""}`);
-      if (e.traceback && e.type !== "SyntaxError" && e.type !== "PartsmithError") lines.push("", "Traceback:", e.traceback.trim());
+      if (e.traceback && e.type !== "SyntaxError" && e.type !== "InfillError") lines.push("", "Traceback:", e.traceback.trim());
     }
   } else if (unchanged && version) {
     lines.push(`Build OK. No changes since v${version.seq} "${version.summary}".`);

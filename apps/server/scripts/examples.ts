@@ -17,7 +17,7 @@ const examples = [
   { name: "Example: arch bridge", file: "examples/arch_bridge.py" },
 ];
 
-const client = new Client({ name: "partsmith-examples", version: "0.0.0" });
+const client = new Client({ name: "infill-examples", version: "0.0.0" });
 await client.connect(new StreamableHTTPClientTransport(new URL(url)));
 for (const ex of examples) {
   const model = fs.readFileSync(path.join(root, ex.file), "utf8");

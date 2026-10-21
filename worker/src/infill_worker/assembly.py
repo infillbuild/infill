@@ -6,12 +6,12 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
-from partsmith_worker.checks import Cylinder, cylinder_of
-from partsmith_worker.design import BuiltInstance, BuiltJoint, Design
+from infill_worker.checks import Cylinder, cylinder_of
+from infill_worker.design import BuiltInstance, BuiltJoint, Design
 
 FITS = ("press", "snug", "sliding", "loose")
 FIXED = ("press", "snug", "glue", "screw")  # parts joined this way move together
-FIT_TOLERANCE = 0.03  # mm: a measured gap within this of ps.clearance(kind) passes
+FIT_TOLERANCE = 0.03  # mm: a measured gap within this of infill.clearance(kind) passes
 CONTACT = 0.01  # mm: closer than this counts as touching
 NEAR = 0.05  # mm: touching without a joint is reported below this (well under the 0.3 mm loose clearance)
 MAX_FIT_GAP = 1.0  # mm: gaps up to this between facing surfaces are candidates for a fit
@@ -93,7 +93,7 @@ def check_assembly(design: Design, profile: Any, *, preview: bool) -> AssemblyRe
                     report.warnings.append(
                         f"{a.name} and {b.name} touch ({'0.00' if d < CONTACT else f'{d:.2f}'} mm apart) near "
                         f"({_n(at.X)}, {_n(at.Y)}, {_n(at.Z)}) but have no joint. Declare how they connect, "
-                        f'e.g. ps.Joint(a, b, "rest"), or move them apart.'
+                        f'e.g. infill.Joint(a, b, "rest"), or move them apart.'
                     )
     return report
 
@@ -118,7 +118,7 @@ def _joint(j: BuiltJoint, design: Design, shapes: dict[int, Any], boxes: dict[in
             info["state"] = (
                 f"radial gap {g:.2f} mm at ⌀{d:.1f} ({j.kind} expects {expected:.2f} ✓)"
                 if good
-                else f'radial gap {g:.2f} mm at ⌀{d:.1f}, but {j.kind} expects {expected:.2f}. Size the hole with ps.clearance("{j.kind}").'
+                else f'radial gap {g:.2f} mm at ⌀{d:.1f}, but {j.kind} expects {expected:.2f}. Size the hole with infill.clearance("{j.kind}").'
             )
             return info
         sides, contact = _flat_fit(sa, sb)
@@ -132,7 +132,7 @@ def _joint(j: BuiltJoint, design: Design, shapes: dict[int, Any], boxes: dict[in
             info["state"] = (
                 f"flat gap {shown} mm ({j.kind} expects {expected:.2f} ✓){rest}"
                 if good
-                else f'flat gap {shown} mm{rest}, but {j.kind} expects {expected:.2f}. Size the slot with ps.clearance("{j.kind}").'
+                else f'flat gap {shown} mm{rest}, but {j.kind} expects {expected:.2f}. Size the slot with infill.clearance("{j.kind}").'
             )
             return info
         info["state"] = ("touching" if gap < CONTACT else f"gap {gap} mm") + " (no round or flat fit found to judge)"

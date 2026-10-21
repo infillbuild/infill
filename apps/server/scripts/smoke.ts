@@ -1,4 +1,4 @@
-// End-to-end smoke test: drives a running Partsmith server through MCP like an agent would,
+// End-to-end smoke test: drives a running Infill server through MCP like an agent would,
 // and through the browser API like a user would (sliders, code edits, links).
 //   npx tsx apps/server/scripts/smoke.ts [http://localhost:7777/mcp] [--images <dir>]
 import fs from "node:fs";
@@ -15,7 +15,7 @@ const base = new URL(url).origin;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 if (imageDir) fs.mkdirSync(imageDir, { recursive: true });
 
-const client = new Client({ name: "partsmith-smoke", version: "0.0.0" });
+const client = new Client({ name: "infill-smoke", version: "0.0.0" });
 await client.connect(new StreamableHTTPClientTransport(new URL(url)));
 
 const instructions = client.getInstructions() ?? "";

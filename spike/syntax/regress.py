@@ -3,17 +3,19 @@
     npm run regress      (PYTHONPATH=worker/src uv run --project worker python spike/syntax/regress.py)
 
 Each run's eval.json holds the verdicts the spike evaluator gave. The shipped API takes axes only for print_down,
-so the alias condition's words are replaced by their axes before building.
+so the alias condition's words are replaced by their axes before building. The runs predate the rename to Infill,
+so their `partsmith` imports are pointed at `infill`.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import sys
 import time
 from pathlib import Path
 
-from partsmith_worker.build import run_build
+from infill_worker.build import run_build
 
 RUNS = Path(__file__).resolve().parent / "runs"
 WORDS = {"as_modeled": "-Z", "upside_down": "+Z", "on_front": "-Y", "on_back": "+Y", "on_left": "-X", "on_right": "+X"}
@@ -26,6 +28,7 @@ def main() -> int:
         files = {str(p.relative_to(run)): p.read_text(encoding="utf-8") for p in run.rglob("*.py")}
         for word, axis in WORDS.items():
             files = {k: v.replace(f'"{word}"', f'"{axis}"') for k, v in files.items()}
+        files = {k: re.sub(r"\bpartsmith\b", "infill", v) for k, v in files.items()}
         started = time.perf_counter()
         r = run_build(files, {}, None)
         secs = time.perf_counter() - started

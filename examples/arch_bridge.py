@@ -9,16 +9,16 @@ Written in build123d's algebra style (shape = a + b - c).
 import math
 
 from build123d import *
-import partsmith as ps
+import infill
 
-span = ps.param("span", 26.0, unit="mm", min=10, max=60, doc="Clear span of each arch")
-n_arches = ps.param("arches", 3, min=1, max=7, doc="Number of arches")
-pier = ps.param("pier", 10.0, unit="mm", min=4, max=30, doc="Pier width between arches")
-width = ps.param("width", 24.0, unit="mm", min=10, max=80, doc="Bridge width (Y)")
-spring = ps.param("spring", 6.0, unit="mm", min=0, max=30, doc="Height where the arch curve starts")
-deck_above = ps.param("deck_above", 7.0, unit="mm", min=3, max=30, doc="Masonry above the arch crown")
-parapet_h = ps.param("parapet_h", 6.0, unit="mm", min=0, max=20, doc="Parapet height above the deck")
-parapet_t = ps.param("parapet_t", 2.4, unit="mm", min=1.2, max=6, doc="Parapet thickness")
+span = infill.param("span", 26.0, unit="mm", min=10, max=60, doc="Clear span of each arch")
+n_arches = infill.param("arches", 3, min=1, max=7, doc="Number of arches")
+pier = infill.param("pier", 10.0, unit="mm", min=4, max=30, doc="Pier width between arches")
+width = infill.param("width", 24.0, unit="mm", min=10, max=80, doc="Bridge width (Y)")
+spring = infill.param("spring", 6.0, unit="mm", min=0, max=30, doc="Height where the arch curve starts")
+deck_above = infill.param("deck_above", 7.0, unit="mm", min=3, max=30, doc="Masonry above the arch crown")
+parapet_h = infill.param("parapet_h", 6.0, unit="mm", min=0, max=20, doc="Parapet height above the deck")
+parapet_t = infill.param("parapet_t", 2.4, unit="mm", min=1.2, max=6, doc="Parapet thickness")
 
 n = int(n_arches)
 length = n * span + (n + 1) * pier
@@ -59,6 +59,6 @@ def bridge_shape() -> Part:
 
 
 def model():
-    bridge = ps.Part("Bridge", bridge_shape(), print_down="-Z", color="#C9B79C")
+    bridge = infill.Part("Bridge", bridge_shape(), print_down="-Z", color="#C9B79C")
     print(f"length {length:.1f} mm, crown at z = {spring + rise:.1f} mm, deck at z = {deck_z:.1f} mm")
-    return ps.Assembly("Arch bridge", [bridge])
+    return infill.Assembly("Arch bridge", [bridge])

@@ -5,30 +5,32 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "../../..");
 
-function defaultDataDir(): string {
-  if (process.platform === "darwin") return path.join(os.homedir(), "Library", "Application Support", "Partsmith");
-  return path.join(process.env.XDG_DATA_HOME ?? path.join(os.homedir(), ".local", "share"), "partsmith");
+function defaultDataDir(appName: string): string {
+  if (process.platform === "darwin") return path.join(os.homedir(), "Library", "Application Support", appName);
+  return path.join(process.env.XDG_DATA_HOME ?? path.join(os.homedir(), ".local", "share"), appName.toLowerCase());
 }
 
-const port = Number(process.env.PARTSMITH_PORT ?? 7777);
-const host = process.env.PARTSMITH_HOST ?? "127.0.0.1";
-const dataDir = process.env.PARTSMITH_HOME ?? defaultDataDir();
+const port = Number(process.env.INFILL_PORT ?? 7777);
+const host = process.env.INFILL_HOST ?? "127.0.0.1";
+const dataDir = process.env.INFILL_HOME ?? defaultDataDir("Infill");
 
 export const config = {
   port,
   host,
-  publicUrl: process.env.PARTSMITH_PUBLIC_URL ?? `http://localhost:${port}`,
+  publicUrl: process.env.INFILL_PUBLIC_URL ?? `http://localhost:${port}`,
   dataDir,
-  dbPath: path.join(dataDir, "partsmith.db"),
+  dbPath: path.join(dataDir, "infill.db"),
+  /** Where data lived before the rename from Partsmith; moved to dataDir once (see migrate.ts). Null with INFILL_HOME set. */
+  legacyDataDir: process.env.INFILL_HOME ? null : defaultDataDir("Partsmith"),
   exportDir: path.join(dataDir, "exports"),
   repoRoot,
   workerDir: path.join(repoRoot, "worker"),
   /** The built web app. Override to test a build without touching the one a running server serves. */
-  webDist: process.env.PARTSMITH_WEB_DIST ?? path.join(repoRoot, "apps", "web", "dist"),
-  uv: process.env.PARTSMITH_UV ?? "uv",
-  python: process.env.PARTSMITH_PYTHON ?? "3.12",
-  slicerApp: process.env.PARTSMITH_SLICER ?? "BambuStudio",
+  webDist: process.env.INFILL_WEB_DIST ?? path.join(repoRoot, "apps", "web", "dist"),
+  uv: process.env.INFILL_UV ?? "uv",
+  python: process.env.INFILL_PYTHON ?? "3.12",
+  slicerApp: process.env.INFILL_SLICER ?? "BambuStudio",
   /** Optional Chrome/Chromium binary for agent renders (default: installed Google Chrome). */
-  chromePath: process.env.PARTSMITH_CHROME ?? null,
-  buildTimeoutMs: Number(process.env.PARTSMITH_BUILD_TIMEOUT_MS ?? 120_000),
+  chromePath: process.env.INFILL_CHROME ?? null,
+  buildTimeoutMs: Number(process.env.INFILL_BUILD_TIMEOUT_MS ?? 120_000),
 };

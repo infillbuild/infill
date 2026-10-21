@@ -19,18 +19,18 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import partsmith
-from partsmith_worker.assembly import check_assembly
-from partsmith_worker.design import BuiltPart, Design, DesignError, from_legacy, from_model
-from partsmith_worker.entities import describe, match
-from partsmith_worker.plates import layout
-from partsmith_worker.printability import check_printing, matrix, print_location
-from partsmith_worker.tessellate import tessellate_part
+import infill
+from infill_worker.assembly import check_assembly
+from infill_worker.design import BuiltPart, Design, DesignError, from_legacy, from_model
+from infill_worker.entities import describe, match
+from infill_worker.plates import layout
+from infill_worker.printability import check_printing, matrix, print_location
+from infill_worker.tessellate import tessellate_part
 
 ENTRY = "model.py"
 LEGACY_NOTE = (
     "This script uses the older part(shape, name) form: each part is one instance, printed as modeled. "
-    "Define model() returning ps.Assembly(...) to choose print orientations, place copies and declare joints "
+    "Define model() returning infill.Assembly(...) to choose print orientations, place copies and declare joints "
     '(docs topic "model").'
 )
 
@@ -146,13 +146,13 @@ def execute(files: dict[str, str], overrides: dict[str, Any], profile: dict[str,
     if ENTRY not in files:
         raise ModelError(_error("FileNotFoundError", f"The project has no {ENTRY}. Create it with the create tool.", None, None, None, ""))
 
-    workdir = Path(tempfile.mkdtemp(prefix="partsmith-build-"))
+    workdir = Path(tempfile.mkdtemp(prefix="infill-build-"))
     for rel, content in files.items():
         target = workdir / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")  # not the locale: native exporters reset it to C
 
-    ctx = partsmith._reset(overrides, _profile(profile))
+    ctx = infill._reset(overrides, _profile(profile))
     entry_path = workdir / ENTRY
     module_globals: dict[str, Any] = {"__name__": "__main__", "__file__": str(entry_path)}
     captured = io.StringIO()
@@ -192,12 +192,12 @@ def execute(files: dict[str, str], overrides: dict[str, Any], profile: dict[str,
             registered = _fallback_parts(module_globals)
             if registered:
                 names = ", ".join(name for name, _, _ in registered)
-                warnings.append(f"No model() or part() found, so top-level shapes were used: {names}. Define model() returning ps.Assembly(...).")
+                warnings.append(f"No model() or part() found, so top-level shapes were used: {names}. Define model() returning infill.Assembly(...).")
         if not registered:
             raise ModelError(
                 _error(
                     "NoPartsError",
-                    'The model ran but defined no parts. Define model() returning ps.Assembly("Name", [ps.Part("Body", shape)]).',
+                    'The model ran but defined no parts. Define model() returning infill.Assembly("Name", [infill.Part("Body", shape)]).',
                     None,
                     None,
                     None,
@@ -209,7 +209,7 @@ def execute(files: dict[str, str], overrides: dict[str, Any], profile: dict[str,
         design = from_legacy(registered)
     if not design.instances:
         raise ModelError(
-            _error("NoPartsError", f"The assembly {design.name!r} has no items. Add ps.Part objects or part.at(...) instances.", None, None, None, ""),
+            _error("NoPartsError", f"The assembly {design.name!r} has no items. Add infill.Part objects or part.at(...) instances.", None, None, None, ""),
             captured.getvalue(),
             _params(ctx),
         )
@@ -318,7 +318,7 @@ def _design_error(exc: DesignError, workdir: Path, files: dict[str, str]) -> dic
     if exc.where and str(exc.where[0]).startswith(str(workdir)):
         rel, line = str(Path(exc.where[0]).relative_to(workdir)), exc.where[1]
     where = f"{rel} line {line}" if rel else ""
-    return _error("PartsmithError", str(exc), line, rel, _line(files, rel, line), f"PartsmithError: {exc}" + (f" ({where})" if where else ""))
+    return _error("InfillError", str(exc), line, rel, _line(files, rel, line), f"InfillError: {exc}" + (f" ({where})" if where else ""))
 
 
 def _error(kind: str, message: str, line: int | None, file: str | None, code: str | None, tb: str) -> dict[str, Any]:
@@ -348,14 +348,14 @@ def _params(ctx: Any) -> list[dict[str, Any]]:
     ]
 
 
-def _profile(profile: dict[str, Any] | None) -> partsmith.Profile:
+def _profile(profile: dict[str, Any] | None) -> infill.Profile:
     """Translate the server's PrinterProfile JSON into the helper library's Profile."""
     if not profile:
-        return partsmith.Profile()
+        return infill.Profile()
     printer = profile.get("printer") or {}
     material = profile.get("material") or {}
-    defaults = partsmith.Profile()
-    return partsmith.Profile(
+    defaults = infill.Profile()
+    return infill.Profile(
         name=str(printer.get("name", defaults.name)),
         build_volume=tuple(printer.get("buildVolume", defaults.build_volume)),  # type: ignore[arg-type]
         nozzle=float(profile.get("nozzle", defaults.nozzle)),
@@ -419,22 +419,22 @@ def run_query(files: dict[str, str], overrides: dict[str, Any], profile: dict[st
 
     started = time.perf_counter()
     build = cached_or_build(files, overrides, profile)
-    partsmith._reset(overrides, _profile(profile))  # so clearance() / profile() reflect the active profile
+    infill._reset(overrides, _profile(profile))  # so clearance() / profile() reflect the active profile
 
     design = build.design
     ns: dict[str, Any] = {"__name__": "__query__"}
     exec("from build123d import *", ns)
-    # The model's own names (helper functions, constants, ps), then the build's results on top.
+    # The model's own names (helper functions, constants, infill), then the build's results on top.
     ns.update({k: v for k, v in build.module_globals.items() if not k.startswith("__")})
     ns.update(
         parts={p.name: p.shape for p in design.parts},
         instances={i.name: i.shape for i in design.instances},
         printed={p.name: print_location(p.shape, p.print_down) * p.shape for p in design.parts},
         assembly=design.assembly,
-        interference=partsmith.interference,
-        distance=partsmith.distance,
-        clearance=partsmith.clearance,
-        profile=partsmith.profile,
+        interference=infill.interference,
+        distance=infill.distance,
+        clearance=infill.clearance,
+        profile=infill.profile,
     )
 
     try:

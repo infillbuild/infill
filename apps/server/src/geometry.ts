@@ -11,7 +11,7 @@ import {
   type EntityRef,
   type PrinterProfile,
   type WorkerBuildResult,
-} from "@partsmith/schemas";
+} from "@infill/schemas";
 import { config } from "./config.ts";
 
 /** A rewritten param() default: the new file text, and the literal before and after as written in the code. */
@@ -141,7 +141,7 @@ export class GeometryWorker {
     if (this.ready) return this.ready;
     this.ready = new Promise<void>((resolve, reject) => {
       const env = { ...process.env, PYTHONPATH: path.join(config.workerDir, "src"), PYTHONUNBUFFERED: "1" };
-      const proc = spawn(config.uv, ["run", "--project", config.workerDir, "--python", config.python, "python", "-m", "partsmith_worker"], {
+      const proc = spawn(config.uv, ["run", "--project", config.workerDir, "--python", config.python, "python", "-m", "infill_worker"], {
         cwd: config.workerDir,
         env,
         stdio: ["pipe", "pipe", "pipe"],
@@ -175,7 +175,7 @@ export class GeometryWorker {
       readline.createInterface({ input: proc.stderr }).on("line", (line) => {
         this.stderrTail.push(line);
         if (this.stderrTail.length > 50) this.stderrTail.shift();
-        if (process.env.PARTSMITH_DEBUG_WORKER || !started) console.log("[worker]", line);
+        if (process.env.INFILL_DEBUG_WORKER || !started) console.log("[worker]", line);
       });
 
       proc.on("error", (err) => {

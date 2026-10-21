@@ -1,6 +1,6 @@
 // Multi-view composite renders (for the agent, and later thumbnails).
 import * as THREE from "three";
-import type { CameraSpec } from "@partsmith/schemas";
+import type { CameraSpec } from "@infill/schemas";
 import type { PartScene, RenderView } from "./index.ts";
 
 export type RenderViewsOptions = {

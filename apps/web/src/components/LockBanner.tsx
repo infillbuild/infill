@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { EditLock } from "@partsmith/schemas";
+import type { EditLock } from "@infill/schemas";
 import { Bot, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";

@@ -11,7 +11,7 @@ import type {
   PrinterProfile,
   ProjectDetail,
   ProjectSummary,
-} from "@partsmith/schemas";
+} from "@infill/schemas";
 
 export type ProfileState = { profile: PrinterProfile; printers: Printer[]; materials: Material[] };
 

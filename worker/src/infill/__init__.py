@@ -1,16 +1,16 @@
-"""Partsmith helper library, imported by model scripts.
+"""Infill helper library, imported by model scripts.
 
 A model script stays plain build123d. These helpers add what the app reads after a build:
 parts with their print orientation, instances placed in an assembly, and joints.
 
     from build123d import *
-    import partsmith as ps
+    import infill
 
-    width = ps.param("width", 60, unit="mm", min=20, max=200, doc="Outer width")
+    width = infill.param("width", 60, unit="mm", min=20, max=200, doc="Outer width")
 
     def model():
-        body = ps.Part("Body", Box(width, 40, 20), print_down="-Z")
-        return ps.Assembly("Box", [body])
+        body = infill.Part("Body", Box(width, 40, 20), print_down="-Z")
+        return infill.Assembly("Box", [body])
 
 The older form, part(shape, name=...) without model(), still works: each part becomes one
 instance, printed as modeled.
@@ -71,7 +71,7 @@ class _Context:
     params: list[Param] = field(default_factory=list)
     parts: list[RegisteredPart] = field(default_factory=list)
     profile: Profile = field(default_factory=Profile)
-    # ps.Part objects and part.at(...) instances created during this build, to warn about ones never assembled.
+    # infill.Part objects and part.at(...) instances created during this build, to warn about ones never assembled.
     created_parts: list[Any] = field(default_factory=list)
     created_placed: list[Any] = field(default_factory=list)
 
@@ -161,7 +161,7 @@ def _shape(value: Any) -> Any:
 
 
 # ---------------------------------------------------------------------------
-# The model API: import partsmith as ps; model() returns ps.Assembly(...)
+# The model API: import infill; model() returns infill.Assembly(...)
 # ---------------------------------------------------------------------------
 
 
@@ -184,22 +184,22 @@ class Part:
         color: str | None = None,
     ) -> None:
         if not isinstance(name, str) or not name.strip():
-            raise ValueError("ps.Part needs a name, e.g. ps.Part(\"Body\", shape)")
+            raise ValueError("infill.Part needs a name, e.g. infill.Part(\"Body\", shape)")
         shape = _shape(shape)
         if not hasattr(shape, "wrapped"):
-            raise TypeError(f"ps.Part({name!r}): expected a build123d shape, got {type(shape).__name__}")
+            raise TypeError(f"infill.Part({name!r}): expected a build123d shape, got {type(shape).__name__}")
         if print_down in _WORDS:
             raise ValueError(
-                f"ps.Part({name!r}): print_down takes an axis, not a word: use print_down=\"{_WORDS[print_down]}\" "
+                f"infill.Part({name!r}): print_down takes an axis, not a word: use print_down=\"{_WORDS[print_down]}\" "
                 f"for {print_down!r}. Axes: -Z (as modeled), +Z (upside down), -X, +X, -Y, +Y (on a side)."
             )
         if print_down not in PRINT_DOWN:
             raise ValueError(
-                f"ps.Part({name!r}): print_down must be one of {', '.join(PRINT_DOWN)} "
+                f"infill.Part({name!r}): print_down must be one of {', '.join(PRINT_DOWN)} "
                 f"(the part's own axis that faces the plate; \"+Z\" = upside down), got {print_down!r}"
             )
         if not isinstance(spares, int) or isinstance(spares, bool) or spares < 0:
-            raise ValueError(f"ps.Part({name!r}): spares must be a whole number ≥ 0, got {spares!r}")
+            raise ValueError(f"infill.Part({name!r}): spares must be a whole number ≥ 0, got {spares!r}")
         self.name = name
         self.shape = shape
         self.print_down = print_down
@@ -219,7 +219,7 @@ class Part:
         return placed
 
     def __repr__(self) -> str:
-        return f"ps.Part({self.name!r})"
+        return f"infill.Part({self.name!r})"
 
 
 class Placed:
@@ -245,19 +245,19 @@ class Joint:
 
     def __init__(self, a: Any, b: Any, kind: str, *, axis: Any = None, range: Any = None) -> None:  # noqa: A002
         if kind not in JOINT_KINDS:
-            raise ValueError(f"ps.Joint kind must be one of {', '.join(JOINT_KINDS)}, got {kind!r}")
+            raise ValueError(f"infill.Joint kind must be one of {', '.join(JOINT_KINDS)}, got {kind!r}")
         if kind == "hinge":
             from build123d import Axis
 
             if not isinstance(axis, Axis):
-                raise ValueError("ps.Joint(a, b, \"hinge\", ...) needs axis=Axis((x, y, z), (dx, dy, dz)) in assembly coordinates")
+                raise ValueError("infill.Joint(a, b, \"hinge\", ...) needs axis=Axis((x, y, z), (dx, dy, dz)) in assembly coordinates")
             if not (isinstance(range, (tuple, list)) and len(range) == 2 and all(isinstance(v, (int, float)) for v in range)):
-                raise ValueError("ps.Joint(a, b, \"hinge\", ...) needs range=(from_degrees, to_degrees)")
+                raise ValueError("infill.Joint(a, b, \"hinge\", ...) needs range=(from_degrees, to_degrees)")
         elif axis is not None or range is not None:
-            raise ValueError(f"ps.Joint(..., {kind!r}): axis and range only apply to \"hinge\"")
+            raise ValueError(f"infill.Joint(..., {kind!r}): axis and range only apply to \"hinge\"")
         for end in (a, b):
             if not isinstance(end, (Part, Placed)):
-                raise TypeError(f"ps.Joint ends must be a ps.Part or a part.at(...) instance, got {type(end).__name__}")
+                raise TypeError(f"infill.Joint ends must be an infill.Part or a part.at(...) instance, got {type(end).__name__}")
         self.a, self.b, self.kind = a, b, kind
         self.axis = axis
         self.range = tuple(range) if range is not None else None
@@ -265,7 +265,7 @@ class Joint:
 
 
 class Assembly:
-    """The finished object: ps.Part items (one instance where modeled) and part.at(...) instances, plus joints."""
+    """The finished object: infill.Part items (one instance where modeled) and part.at(...) instances, plus joints."""
 
     def __init__(self, name: str, items: Any, joints: Any = ()) -> None:
         self.name = name

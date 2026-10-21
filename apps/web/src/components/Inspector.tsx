@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import type { BuildError, ProjectDetail, VersionSummary } from "@partsmith/schemas";
-import { PART_PALETTE, type Theme } from "@partsmith/scene";
+import type { BuildError, ProjectDetail, VersionSummary } from "@infill/schemas";
+import { PART_PALETTE, type Theme } from "@infill/scene";
 import { AlertTriangle, Bot, Check, CircleX, RotateCcw, User } from "lucide-react";
 import { LockBanner } from "@/components/LockBanner";
 import { Params } from "@/components/Params";

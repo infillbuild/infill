@@ -1,4 +1,4 @@
-import type { BuildError } from "@partsmith/schemas";
+import type { BuildError } from "@infill/schemas";
 import { AlertCircle, Loader2 } from "lucide-react";
 import { cn, relativeTime } from "@/lib/utils";
 

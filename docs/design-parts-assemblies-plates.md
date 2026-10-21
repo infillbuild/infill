@@ -37,10 +37,10 @@ The assembled view and the plates are two views of the same build. Switching bet
 
 ```python
 from build123d import *
-import partsmith as ps
+import infill
 
-leg_d = ps.param("leg_d", 6.0, unit="mm", min=4, max=10, doc="Leg diameter")
-leg_len = ps.param("leg_len", 45.0, unit="mm", min=20, max=120, doc="Leg length")
+leg_d = infill.param("leg_d", 6.0, unit="mm", min=4, max=10, doc="Leg diameter")
+leg_len = infill.param("leg_len", 45.0, unit="mm", min=20, max=120, doc="Leg length")
 on_plate = (Align.CENTER, Align.CENTER, Align.MIN)
 leg_spots = PolarLocations(20, 4, start_angle=45)
 
@@ -48,35 +48,35 @@ def seat_shape():                                   # plain build123d
     seat = Cylinder(30, 5, align=on_plate)
     seat = chamfer(seat.edges().sort_by(Axis.Z)[-1], length=1)
     for spot in leg_spots:
-        seat -= spot * Cylinder(leg_d / 2 + ps.clearance("press"), 4, align=on_plate)
+        seat -= spot * Cylinder(leg_d / 2 + infill.clearance("press"), 4, align=on_plate)
     return seat
 
 def model():
-    seat = ps.Part("Seat", seat_shape(), print_down="+Z")   # upside down: the sockets open upward
-    leg = ps.Part("Leg", Cylinder(leg_d / 2, leg_len, align=on_plate), spares=1)
+    seat = infill.Part("Seat", seat_shape(), print_down="+Z")   # upside down: the sockets open upward
+    leg = infill.Part("Leg", Cylinder(leg_d / 2, leg_len, align=on_plate), spares=1)
 
     top = seat.at(Pos(0, 0, leg_len - 4))
     legs = [leg.at(spot) for spot in leg_spots]             # 4 instances → 4 printed, plus 1 spare
 
-    return ps.Assembly("Stool", [top, *legs],
-                       joints=[ps.Joint(top, l, "press") for l in legs])
+    return infill.Assembly("Stool", [top, *legs],
+                           joints=[infill.Joint(top, l, "press") for l in legs])
 ```
 
 ### Reference
 
 | API | Meaning |
 |---|---|
-| `ps.param(name, default, unit, min, max, doc)` | A tunable value (slider in the UI). Returns a plain number. Unit values are documented (`mm`, `deg`, unitless). |
-| `ps.clearance(fit)` | Gap per side for `press`, `snug`, `sliding`, `loose`, from the active printer and material. Applies to holes, slots and sleeves alike. |
-| `ps.Part(name, shape, print_down="-Z", spares=0, material=None)` | One printed object. |
+| `infill.param(name, default, unit, min, max, doc)` | A tunable value (slider in the UI). Returns a plain number. Unit values are documented (`mm`, `deg`, unitless). |
+| `infill.clearance(fit)` | Gap per side for `press`, `snug`, `sliding`, `loose`, from the active printer and material. Applies to holes, slots and sleeves alike. |
+| `infill.Part(name, shape, print_down="-Z", spares=0, material=None)` | One printed object. |
 | `part.at(placement=None, name=None)` | One instance. Placement: `Pos(...)`, `Rot(...)`, `Pos(...) * Rot(...)`, `(x, y, z)` or nothing. |
-| `ps.Joint(a, b, kind, **options)` | A joint between two items of the assembly; see section 4. |
-| `ps.Assembly(name, items, joints=[])` | The finished object. Items are `ps.Part` (one instance where modeled) or `part.at(...)` instances. |
-| `model()` | Defined by the script; returns a `ps.Assembly`, or a single `ps.Part` for one-part models. |
+| `infill.Joint(a, b, kind, **options)` | A joint between two items of the assembly; see section 4. |
+| `infill.Assembly(name, items, joints=[])` | The finished object. Items are `infill.Part` (one instance where modeled) or `part.at(...)` instances. |
+| `model()` | Defined by the script; returns a `infill.Assembly`, or a single `infill.Part` for one-part models. |
 
 ### Rules
 
-- **The namespace is `ps`.** `ps.Part` and `ps.Joint` don't shadow build123d's `Part` and `Joint`. The experiment's reviewer flagged that clash in the un-namespaced variant.
+- **The namespace is `infill`.** `infill.Part` and `infill.Joint` don't shadow build123d's `Part` and `Joint`. The experiment's reviewer flagged that clash in the un-namespaced variant.
 - **Model anywhere.** Parts no longer need to sit on z = 0. The print orientation is applied and the part is put on the plate automatically. Model a part in place (and use it directly), or model it once and place copies with `.at()`.
 - **`print_down` is one of the part's own axes:** `-Z` (default, printed as modeled), `+Z` (upside down), `-Y`, `+Y`, `-X`, `+X` (on a side). Placement in the assembly never changes it.
   - Axes only. Word aliases were tested and rejected (section 9).
@@ -89,13 +89,13 @@ def model():
 
 | Kind | Meaning | Check |
 |---|---|---|
-| `press`, `snug`, `sliding`, `loose` | A fit; holes and slots are enlarged by `ps.clearance(kind)` | The measured gap compared with the expected clearance, ±0.03 mm. **Round fits:** the radial gap between coaxial cylinders (teardrop holes work). **Flat fits** (slots, sleeves): the gap between parallel facing faces. Resting contact (a plate standing on a slot floor) is reported separately from the side gaps. |
+| `press`, `snug`, `sliding`, `loose` | A fit; holes and slots are enlarged by `infill.clearance(kind)` | The measured gap compared with the expected clearance, ±0.03 mm. **Round fits:** the radial gap between coaxial cylinders (teardrop holes work). **Flat fits** (slots, sleeves): the gap between parallel facing faces. Resting contact (a plate standing on a slot floor) is reported separately from the side gaps. |
 | `glue` | Bonded contact | Contact expected; reports the contact area. |
 | `screw` | Fastened with a screw | Reports the gap; hole alignment is a later addition. |
 | `rest` | Sits on, nothing fastened (a lid on a box) | Contact expected, no overlap. |
 | `hinge` | `axis=Axis(origin, dir)` in assembly coordinates, `range=(from°, to°)`; `a` swings relative to `b` | `a` is swept through the range in 5° steps against everything not fixed to it. Reports the direction of motion at the start, and the maximum free angle when blocked. A collision inside the declared range is an error. When the first step collides but the other direction is free, a hint suggests flipping the range or axis. |
 
-- **Joint ends are instances,** or a `ps.Part` that's used exactly once.
+- **Joint ends are instances,** or a `infill.Part` that's used exactly once.
 - **Order only matters for `hinge`.**
 - **Several joints per pair are fine** (`hinge` + `rest` for a lid).
 
@@ -157,16 +157,16 @@ The plate count, and what's on each plate (part names and copies).
 - **`docs`:** new topics for the model API, joints and orientation. Examples are executed by `npm run check-docs`.
 - **Instructions:** "parts must sit on z = 0" goes away; instead: choose `print_down`, declare joints, read the joint verdicts.
 
-### Helpers in the `partsmith` library
+### Helpers in the `infill` library
 
 Agents kept hand-writing these:
-- `ps.teardrop_hole(d, depth, part_print_down=...)`: knows which way "up" is when printing
-- `ps.text_on(face, "…", cap_height=10, depth=0.8)`: font size vs. cap height, placing on a face. Both round-2 sign agents made the same text-plane mistake.
-- `ps.split(shape, plane, dowels=...)`: two parts plus dowel holes and joints
+- `infill.teardrop_hole(d, depth, part_print_down=...)`: knows which way "up" is when printing
+- `infill.text_on(face, "…", cap_height=10, depth=0.8)`: font size vs. cap height, placing on a face. Both round-2 sign agents made the same text-plane mistake.
+- `infill.split(shape, plane, dowels=...)`: two parts plus dowel holes and joints
 
 ## 8. Compatibility
 
-Existing scripts (`from partsmith import param, part`, no `model()`) keep working:
+Existing scripts (`from infill import param, part`, no `model()`) keep working:
 - each `part(shape, name)` becomes a part with one instance where modeled, printed as modeled (`-Z`)
 - the build output suggests the new syntax
 

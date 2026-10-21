@@ -22,9 +22,9 @@ from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import quoteattr
 
-from partsmith_worker.printability import location_from_matrix
+from infill_worker.printability import location_from_matrix
 
-# Partsmith printer id -> Bambu machine model.
+# Infill printer id -> Bambu machine model.
 PRINTER_MODELS = {
     "bambu-a1-mini": "Bambu Lab A1 mini",
     "bambu-a1": "Bambu Lab A1",
@@ -60,7 +60,7 @@ class Presets:
 def profiles_dir() -> Path | None:
     """The BBL system profiles folder of the installed Bambu Studio: the one it keeps up to date, else the bundled one."""
     candidates: list[Path] = []
-    if env := os.environ.get("PARTSMITH_BAMBU_PROFILES"):
+    if env := os.environ.get("INFILL_BAMBU_PROFILES"):
         candidates.append(Path(env))
     home = Path.home()
     if sys.platform == "darwin":

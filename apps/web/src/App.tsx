@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CameraSpec, EntityRef, Layout, LinkRecord, MeshPayload, ProjectDetail, ProjectSummary, ServerEvent } from "@partsmith/schemas";
-import { PART_PALETTE, type DisplayOptions } from "@partsmith/scene";
+import type { CameraSpec, EntityRef, Layout, LinkRecord, MeshPayload, ProjectDetail, ProjectSummary, ServerEvent } from "@infill/schemas";
+import { PART_PALETTE, type DisplayOptions } from "@infill/scene";
 import { Bot, Check, Copy, Download, ExternalLink, History, Link2, Loader2, RotateCcw, SlidersHorizontal, User, X } from "lucide-react";
 import { ActivityFeed, type ActivityItem, type BuildState } from "@/components/Activity";
 import { Inspector } from "@/components/Inspector";
@@ -45,7 +45,7 @@ export default function App() {
   const [slicerBusy, setSlicerBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [profileState, setProfileState] = useState<ProfileState | null>(null);
-  const [showOverhangs, setShowOverhangs] = useState(() => readFlag("partsmith.overhangs"));
+  const [showOverhangs, setShowOverhangs] = useState(() => readFlag("infill.overhangs"));
   // Assembled or one plate: view-only, never builds or saves a version.
   const [layout, setLayout] = useState<Layout>(ASSEMBLED);
   const [pendingDelete, setPendingDelete] = useState<ProjectSummary | null>(null);
@@ -77,7 +77,7 @@ export default function App() {
 
   const toggleOverhangs = () =>
     setShowOverhangs((v) => {
-      writeFlag("partsmith.overhangs", !v);
+      writeFlag("infill.overhangs", !v);
       return !v;
     });
 
@@ -361,7 +361,7 @@ export default function App() {
   if (!appState) {
     return (
       <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-        <Loader2 className="mr-2 size-4 animate-spin" /> Connecting to Partsmith…
+        <Loader2 className="mr-2 size-4 animate-spin" /> Connecting to Infill…
       </div>
     );
   }
@@ -542,14 +542,14 @@ function writeFlag(key: string, value: boolean): void {
 }
 
 function EmptyState({ mcpUrl }: { mcpUrl: string }) {
-  const command = `claude mcp add --transport http partsmith ${mcpUrl}`;
+  const command = `claude mcp add --transport http infill ${mcpUrl}`;
   const [copied, setCopied] = useState(false);
   return (
     <div className="flex h-full items-center justify-center bg-viewport p-8">
       <div className="w-full max-w-lg rounded-xl border bg-card p-6 shadow-sm">
         <h2 className="text-base font-semibold">Connect an agent</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Partsmith is designed by talking to an agent. Add it to Claude Code (or any MCP client), then describe what you want to print.
+          Infill is designed by talking to an agent. Add it to Claude Code (or any MCP client), then describe what you want to print.
         </p>
         <div className="mt-4 flex items-center gap-2 rounded-lg bg-muted py-1.5 pr-1.5 pl-3">
           <code className="min-w-0 flex-1 truncate font-mono text-xs">{command}</code>

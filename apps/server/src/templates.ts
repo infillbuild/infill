@@ -1,11 +1,11 @@
 export const STARTER_MODEL = `from build123d import *
-import partsmith as ps
+import infill
 
 # Units are mm, Z is up. Model parts anywhere; print_down says which of a part's own
 # axes faces the build plate: "-Z" as modeled, "+Z" upside down, "-X" ... "+Y" on a side.
-width = ps.param("width", 40, unit="mm", min=10, max=200, doc="Outer width (X)")
-depth = ps.param("depth", 30, unit="mm", min=10, max=200, doc="Outer depth (Y)")
-height = ps.param("height", 10, unit="mm", min=2, max=100, doc="Height (Z)")
+width = infill.param("width", 40, unit="mm", min=10, max=200, doc="Outer width (X)")
+depth = infill.param("depth", 30, unit="mm", min=10, max=200, doc="Outer depth (Y)")
+height = infill.param("height", 10, unit="mm", min=2, max=100, doc="Height (Z)")
 
 
 def body_shape():
@@ -18,6 +18,6 @@ def body_shape():
 
 
 def model():
-    body = ps.Part("Body", body_shape(), print_down="-Z", color="#4C8BF5")
-    return ps.Assembly("Starter", [body])
+    body = infill.Part("Body", body_shape(), print_down="-Z", color="#4C8BF5")
+    return infill.Assembly("Starter", [body])
 `;

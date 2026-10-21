@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { chromium, type Browser, type Page } from "playwright-core";
-import type { CameraSpec, Layout } from "@partsmith/schemas";
-import type { DisplayOptions, RenderView } from "@partsmith/scene";
+import type { CameraSpec, Layout } from "@infill/schemas";
+import type { DisplayOptions, RenderView } from "@infill/scene";
 import { config } from "./config.ts";
 
 export type RenderRequest = {
@@ -54,7 +54,7 @@ export class AgentRenderer {
     try {
       const dataUrl = await withTimeout(
         page.evaluate(
-          (r) => (window as unknown as { partsmith: { render: (r: unknown) => Promise<string> } }).partsmith.render(r),
+          (r) => (window as unknown as { infill: { render: (r: unknown) => Promise<string> } }).infill.render(r),
           { meshUrl, views: req.views, display: req.display, tile: req.tile, camera: req.camera, layout: req.layout, zoom: req.zoom },
         ),
         30_000,
@@ -82,10 +82,10 @@ export class AgentRenderer {
       const page = await this.browser.newPage({ viewport: { width: 1024, height: 768 } });
       page.on("pageerror", (err) => console.warn("[renderer] page error:", err.message));
       await page.goto(`http://localhost:${config.port}/render.html`);
-      await page.waitForFunction(() => Boolean((window as unknown as { partsmith?: { ready: boolean } }).partsmith?.ready), null, {
+      await page.waitForFunction(() => Boolean((window as unknown as { infill?: { ready: boolean } }).infill?.ready), null, {
         timeout: 15_000,
       });
-      const info = await page.evaluate(() => (window as unknown as { partsmith: { info: { renderer: string } } }).partsmith.info.renderer);
+      const info = await page.evaluate(() => (window as unknown as { infill: { info: { renderer: string } } }).infill.info.renderer);
       this.gpuInfo = info;
       console.log(`[renderer] ready (${info})`);
       return page;
@@ -117,7 +117,7 @@ async function launch(): Promise<Browser> {
     }
   }
   throw new RenderUnavailable(
-    `Could not start a headless browser for renders. Install Google Chrome or set PARTSMITH_CHROME.\n${errors.join("\n")}`,
+    `Could not start a headless browser for renders. Install Google Chrome or set INFILL_CHROME.\n${errors.join("\n")}`,
   );
 }
 

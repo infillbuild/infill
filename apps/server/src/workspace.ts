@@ -18,7 +18,7 @@ import {
   type ProjectDetail,
   type ProjectSummary,
   type WorkerBuildResult,
-} from "@partsmith/schemas";
+} from "@infill/schemas";
 import { config } from "./config.ts";
 import { changedRanges, compactDiff, diffLines } from "./diff.ts";
 import { events } from "./events.ts";

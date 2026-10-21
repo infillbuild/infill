@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import type { ServerEvent } from "@partsmith/schemas";
+import type { ServerEvent } from "@infill/schemas";
 
 /** In-process event bus. Every workspace change goes through here to reach the browser. */
 class EventBus {

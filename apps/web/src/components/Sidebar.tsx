@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ProjectSummary } from "@partsmith/schemas";
+import type { ProjectSummary } from "@infill/schemas";
 import { Printer, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -31,7 +31,7 @@ export function Sidebar({
     <nav className="flex h-full w-[232px] shrink-0 flex-col border-r bg-card">
       <div className="flex h-12 items-center gap-2 px-4">
         <img src="/favicon.svg" alt="" className="size-5" />
-        <span className="text-sm font-semibold tracking-tight">Partsmith</span>
+        <span className="text-sm font-semibold tracking-tight">Infill</span>
         <span
           title={connected ? "Connected to server" : "Disconnected. Reconnecting…"}
           className={cn("ml-auto size-1.5 rounded-full", connected ? "bg-success" : "animate-pulse bg-destructive")}

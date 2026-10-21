@@ -1,6 +1,6 @@
 # Architecture Sketch and MVP Cut (v0.2)
 
-Companion to [concept-brief.md](concept-brief.md). The helper library imported by model scripts is `partsmith` (`import partsmith as ps`). Parts, assemblies and plates are specified in [design-parts-assemblies-plates.md](design-parts-assemblies-plates.md).
+Companion to [concept-brief.md](concept-brief.md). The helper library imported by model scripts is `infill` (`import infill`). Parts, assemblies and plates are specified in [design-parts-assemblies-plates.md](design-parts-assemblies-plates.md).
 
 ## 1. System overview
 
@@ -20,7 +20,7 @@ Companion to [concept-brief.md](concept-brief.md). The helper library imported b
                                      │  RPC (JSON + binary mesh buffers)
                                      ▼
 ┌────────────── Geometry workers (Python sandbox, one per active project) ────────┐
-│  build123d + partsmith   · runs model.py · keeps the last build in memory        │
+│  build123d + infill   · runs model.py · keeps the last build in memory        │
 │  tessellate · measure / query · printability · requirements ·                   │
 │  link descriptors · export 3MF/STEP/STL                                         │
 │  No access to the store or network: files go in, results come out.              │
@@ -102,8 +102,8 @@ A long-lived Python process per active project. build123d is already imported, s
 - **Locally,** a worker is a subprocess with a timeout and a memory cap.
 - **Hosted,** a worker is an isolated sandbox (container or microVM) with no network.
 
-### Helper library `partsmith` (imported by model scripts, lives in the worker)
-- **`ps.param()`, `ps.Part`, `part.at()`, `ps.Joint`, `ps.Assembly`:** parameters, printed parts with their print orientation, instances, joints. `model()` returns the assembly. This is the metadata layer, written as plain code. (`part(shape, name)` from before still works.)
+### Helper library `infill` (imported by model scripts, lives in the worker)
+- **`infill.param()`, `infill.Part`, `part.at()`, `infill.Joint`, `infill.Assembly`:** parameters, printed parts with their print orientation, instances, joints. `model()` returns the assembly. This is the metadata layer, written as plain code. (`part(shape, name)` from before still works.)
 - **`clearance("sliding" | "snug" | "press")` and `profile()`:** read the active printer and material profile, which the server passes in with each build.
 - **Print-friendly helpers:**
   - chamfered base edge (against elephant's foot)
@@ -119,7 +119,7 @@ apps/server       Fastify server: MCP, API, WebSocket, store, worker pool, agent
 apps/web          React app (Vite, Tailwind, shadcn/ui)
 packages/scene    shared three.js scene, used by apps/web and the agent renderer
 packages/schemas  Zod schemas: tool inputs, build results, events
-worker/           Python geometry worker + partsmith helper library
+worker/           Python geometry worker + infill helper library
 ```
 
 ### One-command start
@@ -143,11 +143,11 @@ The script stays plain, runnable build123d:
 
 ```python
 from build123d import *
-import partsmith as ps
+import infill
 
-width = ps.param("width", 60, unit="mm", min=20, max=200, doc="Outer width")
-wall  = ps.param("wall", 2.4, unit="mm", min=1.2, max=6)
-screw = ps.param("screw", "M3", choices=["M3", "M4"])
+width = infill.param("width", 60, unit="mm", min=20, max=200, doc="Outer width")
+wall  = infill.param("wall", 2.4, unit="mm", min=1.2, max=6)
+screw = infill.param("screw", "M3", choices=["M3", "M4"])
 
 def body_shape():
     with BuildPart() as body:
@@ -156,8 +156,8 @@ def body_shape():
     return body.part
 
 def model():
-    body = ps.Part("Body", body_shape(), print_down="-Z", color="#4C8BF5")
-    return ps.Assembly("Enclosure", [body])
+    body = infill.Part("Body", body_shape(), print_down="-Z", color="#4C8BF5")
+    return infill.Assembly("Enclosure", [body])
 ```
 
 ### Parameters
@@ -187,7 +187,7 @@ Each requirement is text plus an optional check expression evaluated against the
 | Spec | `set_requirements(items)` | |
 | Versions | `list_versions()`, `revert(version)` | |
 | Output | `export(format, parts?)`, `open_in_slicer(parts?)` | |
-| Knowledge | `get_printer_profile()`, `docs(topic)` | build123d cheat sheet, `partsmith` helpers, printing design rules. |
+| Knowledge | `get_printer_profile()`, `docs(topic)` | build123d cheat sheet, `infill` helpers, printing design rules. |
 
 ### What `build(summary)` is
 The agent's "run it and show me" button.
@@ -305,7 +305,7 @@ Selecting something adds it to the message input as a chip automatically, becaus
   - [ ] Shared scene package; agent renders via headless Chromium: multi-view, highlight, face labels, section
   - [ ] `docs` tool with build123d cheat sheet and printing design rules
 - **Helper library and printing:**
-  - [ ] `partsmith` helpers: `param`, `part`, `clearance`, `profile` + 4–5 print helpers + bd_warehouse
+  - [ ] `infill` helpers: `param`, `part`, `clearance`, `profile` + 4–5 print helpers + bd_warehouse
   - [ ] Printability checks: build-plate fit, overhang map, thin-wall warnings
   - [ ] Requirements checklist with automated checks
   - [ ] Printer profile: one Bambu printer, PLA + PETG clearances
@@ -346,7 +346,7 @@ Selecting something adds it to the message input as a chip automatically, becaus
 |---|---|---|---|---|
 | M0 | Spike: can agents write good build123d? (2–3 evenings) | Claude Code + plain build123d + a small render script, on the three test parts | Go/no-go, plus a list of what the tools and docs must cover | Done: go ([findings](../spike/m0/FINDINGS.md)) |
 | M1 | Walking skeleton | TS server, store, edit tools, `build` via one Python worker, live viewport, 3MF export | First part printed through the app | Done (printing not yet tried) |
-| M2 | Agent feedback quality | Renders, `query`, error explanations, printability, `docs`, `partsmith` helpers, printer profile | The agent fixes its own mistakes | Done, see notes below |
+| M2 | Agent feedback quality | Renders, `query`, error explanations, printability, `docs`, `infill` helpers, printer profile | The agent fixes its own mistakes | Done, see notes below |
 | M3 | Human side | Picking + copy links, parameters, code editor + lock, timeline, activity feed, measure and section | You can steer by pointing and tweaking | Done, see notes below |
 | M4 | Complete the MVP | Imports, requirements, slicer handoff, visual polish | MVP done |
 
@@ -390,13 +390,13 @@ How M3 was built, and where it differs from the plan above:
 - **since_last.** Human changes are stored as text in a `changes` table: param changes (with file and line), code edits (line ranges plus a short diff), reverts, take-overs and printer profile changes (global). Each MCP session keeps a cursor; every tool result, including errors, starts with the changes for the session's project since its previous call. Failed human builds are reported as such ("the build FAILED (NameError …), so no version was saved and the files contain the broken edit").
 - **Measure and section.** Measure (M) snaps to vertices and the centers of circular edges (hole spacing), else to the surface or the section plane; it shows the distance in the scene and ΔX/ΔY/ΔZ in a panel. The section control picks the axis, moves the plane within the model's bounds and can flip which side is kept.
 - **Timeline.** Older versions can be restored from the History tab or the "Viewing vN" bar; a restore is a user version and shows up in `since_last`.
-- **Testing.** `PARTSMITH_WEB_DIST` points the server at another build of the web app, so a test server can run a new UI while another server keeps serving the old one. `npm run smoke` drives links, previews, slider releases, code saves (including a stale one), the lock and a revert through the browser API, and checks what the agent sees.
+- **Testing.** `INFILL_WEB_DIST` points the server at another build of the web app, so a test server can run a new UI while another server keeps serving the old one. `npm run smoke` drives links, previews, slider releases, code saves (including a stale one), the lock and a revert through the browser API, and checks what the agent sees.
 
 ### Parts, assemblies and plates: implementation notes
 How [the design](design-parts-assemblies-plates.md) was built, and where it differs:
 
 - **Worker modules.**
-  - `design.py` normalizes a script into parts, instances and joints: `model()` → `ps.Assembly` (or one `ps.Part`), else the older `part()` calls (one instance each, printed as modeled), else top-level shapes. API misuse (an ambiguous joint end, duplicate names, a list returned) is reported like a model error, at the script line that created the object.
+  - `design.py` normalizes a script into parts, instances and joints: `model()` → `infill.Assembly` (or one `infill.Part`), else the older `part()` calls (one instance each, printed as modeled), else top-level shapes. API misuse (an ambiguous joint end, duplicate names, a list returned) is reported like a model error, at the script line that created the object.
   - `printability.py` rotates each part so `print_down` faces the plate, centers it and drops it to z = 0. Overhangs are judged on the tessellation moved into that frame; walls are measured as modeled. Locations are reported in model coordinates with a description ("roof of a horizontal hole ⌀8 at x −20..20, z 14.9..16").
   - `assembly.py`: overlaps (problems), touching without a joint under 0.05 mm (warnings), and joints. Round fits pair a convex and a concave cylinder on the same axis that overlap along it; concave is decided from the face's outward normal, since face orientation alone is wrong for left-handed parametrizations (teardrop holes). Flat fits judge the smallest gap between facing planar faces, with resting contact reported separately. The hinge sweep moves `a` plus everything pressed, glued or screwed to it.
   - `plates.py`: shelf packing per material, 5 mm apart, long side along X, each plate's block centered on the plate.
@@ -405,8 +405,8 @@ How [the design](design-parts-assemblies-plates.md) was built, and where it diff
 - **Mesh payload.** Part meshes stay in the part's modeled frame; `instances` and `plates` carry row-major 4 × 4 matrices. The scene bakes each placement into its own arrays, so picking, overlays, labels and section caps work unchanged in both layouts. Picks carry the instance name (`EntityRef.instance`); links and the selection panel name the instance ("Tile #2 · top face"). Entity coordinates stay the part's own.
 - **Views.** The assembled view has an endless floor grid at z = 0 (a shader that fades with distance, fainter from below) and quiet overall width, depth and height guides on the sides facing the camera; agent renders leave the guides out. The plate view shows the plate with its size along two edges and frames the whole plate; `render(zoom=2)` gets closer.
 - **Printer changes.** The printer and material sit in one line at the bottom of the sidebar; changing them goes through a dialog, then rebuilds the open project as a user version ("Rebuilt for Bambu Lab A1 mini · PLA"), so plates and clearances match the selection. It is reported in `since_last` and skipped while the agent has unbuilt edits.
-- **Export.** 3MF and STL hold one plate (default plate 1); STEP holds the assembly as placed, or one plate. The browser exports the plate on screen. For a Bambu printer the 3MF is a Bambu Studio project: `worker/src/partsmith_worker/bambu.py` takes the printer, process and filament presets from the installed Bambu Studio's system profiles (or `PARTSMITH_BAMBU_PROFILES`) and writes them flattened into `Metadata/project_settings.config`, so the project opens on those presets, unmodified. Without the profiles, or for a material Bambu has no preset for, it writes a plain 3MF.
-- **`query`** gets the model's own module globals (helper functions, constants, `ps`), plus `instances`, `printed` and `assembly`.
+- **Export.** 3MF and STL hold one plate (default plate 1); STEP holds the assembly as placed, or one plate. The browser exports the plate on screen. For a Bambu printer the 3MF is a Bambu Studio project: `worker/src/infill_worker/bambu.py` takes the printer, process and filament presets from the installed Bambu Studio's system profiles (or `INFILL_BAMBU_PROFILES`) and writes them flattened into `Metadata/project_settings.config`, so the project opens on those presets, unmodified. Without the profiles, or for a material Bambu has no preset for, it writes a plain 3MF.
+- **`query`** gets the model's own module globals (helper functions, constants, `infill`), plus `instances`, `printed` and `assembly`.
 - **Build render.** The assembly by default; plate 1 (iso and top) is added when a part prints in another orientation or an instance is rotated.
 - **Regression fixtures.** The six round-2 runs in `spike/syntax/runs/v2*` build through the real worker with the same joint verdicts the spike evaluator gave. The `v2alias` runs used words for `print_down`, which the shipped API rejects (with the matching axis in the error), so the comparison substitutes the axes. `npm run regress` reruns it.
 - **Locale.** Native exporters reset the process locale to C, which made Python write project files as ASCII under some environments; the worker writes them as UTF-8 explicitly.

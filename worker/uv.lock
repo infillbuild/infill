@@ -281,6 +281,17 @@ wheels = [
 ]
 
 [[package]]
+name = "infill-worker"
+version = "0.1.0"
+source = { virtual = "." }
+dependencies = [
+    { name = "build123d" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "build123d", specifier = ">=0.9" }]
+
+[[package]]
 name = "ipython"
 version = "9.17.1"
 source = { registry = "https://pypi.org/simple" }
@@ -472,17 +483,6 @@ sdist = { url = "https://files.pythonhosted.org/packages/30/4b/90c937815137d43ce
 wheels = [
     { url = "https://files.pythonhosted.org/packages/99/5d/8268b644392ee874ee82a635cd0df1773de230bde356c38de28e298392cc/parso-0.8.7-py2.py3-none-any.whl", hash = "sha256:a8926eb2a1b915486941fdbd31e86a4baf88fe8c210f25f2f35ecec5b574ca1c", size = 107025, upload-time = "2026-05-01T23:12:58.867Z" },
 ]
-
-[[package]]
-name = "partsmith-worker"
-version = "0.1.0"
-source = { virtual = "." }
-dependencies = [
-    { name = "build123d" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "build123d", specifier = ">=0.9" }]
 
 [[package]]
 name = "pexpect"

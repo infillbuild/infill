@@ -17,7 +17,7 @@ const badgeVariants = cva(
           "border-border text-foreground [a&]:hover:bg-accent [a&]:hover:text-accent-foreground",
         ghost: "[a&]:hover:bg-accent [a&]:hover:text-accent-foreground",
         link: "text-primary underline-offset-4 [a&]:hover:underline",
-        // Partsmith: quiet tinted status pills.
+        // Infill: quiet tinted status pills.
         subtle: "bg-muted text-foreground/80 tabular-nums",
         brand: "bg-brand/12 text-brand",
         success: "bg-success/12 text-success",

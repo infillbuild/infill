@@ -1,4 +1,4 @@
-"""Partsmith geometry worker.
+"""Infill geometry worker.
 
 Speaks newline-delimited JSON on a private copy of stdout:
     request:  {"id": 1, "method": "build", "params": {...}}
@@ -24,9 +24,9 @@ def main() -> None:
     out = os.fdopen(proto_fd, "w", buffering=1, encoding="utf-8")
 
     # Import after the redirect: OCCT can print during import.
-    from partsmith_worker import build as builder
-    from partsmith_worker.export import export
-    from partsmith_worker.params import ParamEditError, set_param_default
+    from infill_worker import build as builder
+    from infill_worker.export import export
+    from infill_worker.params import ParamEditError, set_param_default
 
     def send(msg: dict[str, Any]) -> None:
         out.write(json.dumps(msg, separators=(",", ":")) + "\n")

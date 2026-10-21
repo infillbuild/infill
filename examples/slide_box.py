@@ -2,20 +2,20 @@
 
 The lid slides in along +X through the open front, guided by a groove in the side walls
 and the back wall. Both parts print flat, open side up (print_down="-Z"). The groove is
-sized with ps.clearance("sliding"), and the joint checks that gap.
+sized with infill.clearance("sliding"), and the joint checks that gap.
 """
 
 from build123d import *
-import partsmith as ps
+import infill
 
-length = ps.param("length", 80.0, unit="mm", min=30, max=200, doc="Outer length (X, slide direction)")
-width = ps.param("width", 60.0, unit="mm", min=30, max=200, doc="Outer width (Y)")
-height = ps.param("height", 40.0, unit="mm", min=15, max=150, doc="Outer height (Z)")
-wall = ps.param("wall", 2.4, unit="mm", min=1.6, max=5, doc="Wall thickness")
-floor_t = ps.param("floor", 2.0, unit="mm", min=1.2, max=5, doc="Floor thickness")
-lid_t = ps.param("lid_t", 2.0, unit="mm", min=1.2, max=4, doc="Lid thickness")
+length = infill.param("length", 80.0, unit="mm", min=30, max=200, doc="Outer length (X, slide direction)")
+width = infill.param("width", 60.0, unit="mm", min=30, max=200, doc="Outer width (Y)")
+height = infill.param("height", 40.0, unit="mm", min=15, max=150, doc="Outer height (Z)")
+wall = infill.param("wall", 2.4, unit="mm", min=1.6, max=5, doc="Wall thickness")
+floor_t = infill.param("floor", 2.0, unit="mm", min=1.2, max=5, doc="Floor thickness")
+lid_t = infill.param("lid_t", 2.0, unit="mm", min=1.2, max=4, doc="Lid thickness")
 
-gap = ps.clearance("sliding")  # per side, for the active printer and material
+gap = infill.clearance("sliding")  # per side, for the active printer and material
 groove_d = wall / 2  # groove depth into the walls
 lip = 1.2  # material left above the groove
 groove_h = lid_t + 2 * gap
@@ -55,6 +55,6 @@ def lid_shape() -> Part:
 
 
 def model():
-    box = ps.Part("Box", box_shape(), print_down="-Z", color="#4C8BF5")
-    lid = ps.Part("Lid", lid_shape(), print_down="-Z", color="#F59E0B")  # flat, grip up
-    return ps.Assembly("Sliding-lid box", [box, lid], joints=[ps.Joint(lid, box, "sliding")])
+    box = infill.Part("Box", box_shape(), print_down="-Z", color="#4C8BF5")
+    lid = infill.Part("Lid", lid_shape(), print_down="-Z", color="#F59E0B")  # flat, grip up
+    return infill.Assembly("Sliding-lid box", [box, lid], joints=[infill.Joint(lid, box, "sliding")])

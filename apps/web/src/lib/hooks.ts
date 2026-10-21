@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { ServerEvent } from "@partsmith/schemas";
-import type { Theme } from "@partsmith/scene";
+import type { ServerEvent } from "@infill/schemas";
+import type { Theme } from "@infill/scene";
 
 /** Live server events over WebSocket, reconnecting with backoff. */
 export function useServerEvents(onEvent: (e: ServerEvent) => void): boolean {

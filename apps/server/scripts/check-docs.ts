@@ -3,12 +3,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_PROFILE } from "@partsmith/schemas";
+import { DEFAULT_PROFILE } from "@infill/schemas";
 import { DOCS, DOC_TOPICS } from "../src/docs.ts";
 import { GeometryWorker } from "../src/geometry.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
-const TRIVIAL = "from build123d import *\nimport partsmith as ps\n\ndef model():\n    return ps.Part('X', Box(1, 1, 1))\n";
+const TRIVIAL = "from build123d import *\nimport infill\n\ndef model():\n    return infill.Part('X', Box(1, 1, 1))\n";
 const worker = new GeometryWorker();
 let failures = 0;
 
@@ -19,7 +19,7 @@ for (const topic of DOC_TOPICS) {
     try {
       if (code.includes("def model(")) {
         // A complete model: needs the standard imports (the first block shows them on their own).
-        const model = code.includes("from build123d import") ? code : `from build123d import *\nimport partsmith as ps\n${code}`;
+        const model = code.includes("from build123d import") ? code : `from build123d import *\nimport infill\n${code}`;
         const res = await worker.build({ "model.py": model }, {}, DEFAULT_PROFILE);
         if (!res.ok) throw new Error(`${res.error?.type}: ${res.error?.message} (line ${res.error?.line})`);
         // Examples teach by example: they must come out clean.
@@ -61,15 +61,15 @@ try {
 
 // The joints topic: a lid hinged along its back edge opens upward with axis direction (-1, 0, 0).
 const hinge = `from build123d import *
-import partsmith as ps
+import infill
 on_plate = (Align.CENTER, Align.CENTER, Align.MIN)
 def model():
     box = Box(40, 30, 20, align=on_plate) - Pos(0, 0, 2) * Box(36, 26, 20, align=on_plate)
-    lid = ps.Part("Lid", Pos(0, 0, 20) * Box(40, 30, 2, align=on_plate))
-    box = ps.Part("Box", box)
-    return ps.Assembly("Hinged box", [box, lid], joints=[
-        ps.Joint(lid, box, "hinge", axis=Axis((0, 15, 20), (-1, 0, 0)), range=(0, 110)),
-        ps.Joint(lid, box, "rest"),
+    lid = infill.Part("Lid", Pos(0, 0, 20) * Box(40, 30, 2, align=on_plate))
+    box = infill.Part("Box", box)
+    return infill.Assembly("Hinged box", [box, lid], joints=[
+        infill.Joint(lid, box, "hinge", axis=Axis((0, 15, 20), (-1, 0, 0)), range=(0, 110)),
+        infill.Joint(lid, box, "rest"),
     ])
 `;
 try {

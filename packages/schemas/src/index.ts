@@ -1,8 +1,8 @@
-// Shared types and schemas for the Partsmith server, web app and scene package.
+// Shared types and schemas for the Infill server, web app and scene package.
 import { z } from "zod";
 
 // ---------------------------------------------------------------------------
-// Geometry payloads (produced by the Python worker, rendered by @partsmith/scene)
+// Geometry payloads (produced by the Python worker, rendered by @infill/scene)
 // ---------------------------------------------------------------------------
 
 /** Base64-encoded little-endian typed array buffers keep payloads compact in JSON. */

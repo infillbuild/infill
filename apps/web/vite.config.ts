@@ -3,7 +3,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { fileURLToPath } from "node:url";
 
-const server = process.env.PARTSMITH_SERVER ?? "http://localhost:7777";
+const server = process.env.INFILL_SERVER ?? "http://localhost:7777";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],

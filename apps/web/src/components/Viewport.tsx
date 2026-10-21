@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import type { CameraSpec, EntityRef, Layout, MeshPayload } from "@partsmith/schemas";
-import { PartScene, type DisplayOptions, type Section, type Theme, type Vec3, type ViewName } from "@partsmith/scene";
+import type { CameraSpec, EntityRef, Layout, MeshPayload } from "@infill/schemas";
+import { PartScene, type DisplayOptions, type Section, type Theme, type Vec3, type ViewName } from "@infill/scene";
 import { Box, Boxes, LayoutGrid, Maximize, PanelTop, Ruler, Scissors, Square, SquareDashedBottom, TriangleAlert } from "lucide-react";
 import { ContextMenu, LinkCopied, MeasureReadout, SectionPanel, SelectionPanel, Toast } from "@/components/ViewportPanels";
 import { Button } from "@/components/ui/button";
@@ -137,7 +137,7 @@ export function Viewport({
     controls.zoomToCursor = true;
     ctx.current = { renderer, scene, controls, view: "iso" };
     // Debug handle for poking at the scene from devtools.
-    (window as unknown as { __partsmith?: Ctx }).__partsmith = ctx.current;
+    (window as unknown as { __infill?: Ctx }).__infill = ctx.current;
 
     const resize = () => {
       const { clientWidth: w, clientHeight: h } = el;

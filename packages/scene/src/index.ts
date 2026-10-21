@@ -1,7 +1,7 @@
-// Shared three.js scene for Partsmith: used by the browser viewport and the headless agent renderer.
+// Shared three.js scene for Infill: used by the browser viewport and the headless agent renderer.
 // Plain three.js, built-in materials only, no React. The caller owns the renderer and the render loop.
 import * as THREE from "three";
-import { decodeFloat32, decodeUint32, type CameraSpec, type EntityRef, type Layout, type Matrix4, type MeshPayload, type PartMesh } from "@partsmith/schemas";
+import { decodeFloat32, decodeUint32, type CameraSpec, type EntityRef, type Layout, type Matrix4, type MeshPayload, type PartMesh } from "@infill/schemas";
 
 export type Theme = "light" | "dark";
 export type ViewName = "iso" | "front" | "top" | "right" | "bottom";
@@ -1244,5 +1244,5 @@ function boxesClose(a: THREE.Box3, b: THREE.Box3): boolean {
 }
 
 export { renderViews, type RenderViewsOptions } from "./render.ts";
-export type { CameraSpec, EntityRef, Layout } from "@partsmith/schemas";
+export type { CameraSpec, EntityRef, Layout } from "@infill/schemas";
 export { THREE };

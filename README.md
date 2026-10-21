@@ -1,6 +1,6 @@
-# Partsmith
+# Infill
 
-An agent-driven CAD workbench for 3D printing. You describe what you want; an AI agent writes the model as a [build123d](https://github.com/gumyr/build123d) script through MCP tools; you watch every build live in the browser and send the result to your slicer.
+[infill.build](https://infill.build) · An agent-driven CAD workbench for 3D printing. You describe what you want; an AI agent writes the model as a [build123d](https://github.com/gumyr/build123d) script through MCP tools; you watch every build live in the browser and send the result to your slicer.
 
 **Status:**
 - **M0** (agent build123d spike): done, see [spike/m0/FINDINGS.md](spike/m0/FINDINGS.md)
@@ -13,7 +13,7 @@ See [docs/concept-brief.md](docs/concept-brief.md) and [docs/architecture.md](do
 
 ## Quick start
 
-Requirements: Node 22+, [uv](https://docs.astral.sh/uv/) (Python is fetched automatically), Google Chrome for the agent's renders (or set `PARTSMITH_CHROME`), macOS for "Open in Bambu Studio".
+Requirements: Node 22+, [uv](https://docs.astral.sh/uv/) (Python is fetched automatically), Google Chrome for the agent's renders (or set `INFILL_CHROME`), macOS for "Open in Bambu Studio".
 
 ```bash
 npm install
@@ -26,7 +26,7 @@ Open http://localhost:7777. The first start downloads the Python geometry stack 
 Connect Claude Code (or any MCP client):
 
 ```bash
-claude mcp add --transport http partsmith http://localhost:7777/mcp
+claude mcp add --transport http infill http://localhost:7777/mcp
 ```
 
 Then ask it something like *"Design a wall bracket for a 32 mm pipe with two M3 screws."*
@@ -74,27 +74,27 @@ Browser ◀──WebSocket─────┘ live events, meshes
 
   ```python
   from build123d import *
-  import partsmith as ps
+  import infill
 
-  wall = ps.param("wall", 2.4, unit="mm", min=1.2, max=6)
+  wall = infill.param("wall", 2.4, unit="mm", min=1.2, max=6)
   on_plate = (Align.CENTER, Align.CENTER, Align.MIN)
 
   def model():
       tray = Box(40, 30, 10, align=on_plate) - Pos(0, 0, wall) * Box(40 - 2 * wall, 30 - 2 * wall, 10, align=on_plate)
       lid = Pos(0, 0, 10) * Box(40, 30, 2, align=on_plate)
-      tray, lid = ps.Part("Tray", tray), ps.Part("Lid", lid, print_down="+Z")   # the lid prints upside down
-      return ps.Assembly("Tray with lid", [tray, lid], joints=[ps.Joint(lid, tray, "rest")])
+      tray, lid = infill.Part("Tray", tray), infill.Part("Lid", lid, print_down="+Z")   # the lid prints upside down
+      return infill.Assembly("Tray with lid", [tray, lid], joints=[infill.Joint(lid, tray, "rest")])
   ```
 
   - `print_down` is the part's own axis that faces the plate. Parts can be modeled anywhere; each copy is put on the plate automatically.
   - `part.at(Pos(...) * Rot(...))` places more copies; count = instances, `spares=` adds print-only extras.
-  - Joints (`press`, `snug`, `sliding`, `loose`, `glue`, `screw`, `rest`, `hinge`) are checked: fits against `ps.clearance(kind)`, contact, and a hinge sweep.
-  - `ps.clearance("sliding")` (also `press`, `snug`, `loose`) returns the per-side gap for the printer and material picked in the browser.
+  - Joints (`press`, `snug`, `sliding`, `loose`, `glue`, `screw`, `rest`, `hinge`) are checked: fits against `infill.clearance(kind)`, contact, and a hinge sweep.
+  - `infill.clearance("sliding")` (also `press`, `snug`, `loose`) returns the per-side gap for the printer and material picked in the browser.
   - Older scripts with `part(shape, name=...)` and no `model()` still build: each part is one instance, printed as modeled. The examples in `examples/` use the new form.
 
 - **Agent code only runs in the Python worker.** The server holds all state.
 - **The agent sees what you see.** Its renders come from the same three.js scene package as the browser viewport, run in headless Chrome.
-- **Data** lives in `~/Library/Application Support/Partsmith` (override with `PARTSMITH_HOME`).
+- **Data** lives in `~/Library/Application Support/Infill` (override with `INFILL_HOME`).
 
 ## Repository layout
 
@@ -103,7 +103,7 @@ apps/server       Fastify server: MCP endpoint, REST API, WebSocket events, SQLi
 apps/web          React + Tailwind UI (shadcn/ui on Radix; add components with npx shadcn add <name> in apps/web)
 packages/scene    shared three.js scene: browser viewport and headless agent renders
 packages/schemas  Zod schemas and shared types
-worker/           Python geometry worker + `partsmith` helper library
+worker/           Python geometry worker + `infill` helper library
 examples/         example projects (npm run examples loads them)
 spike/m0          M0 spike: test parts (older part() syntax, kept as legacy fixtures), render harness, findings
 spike/syntax      syntax experiment for parts, assemblies and plates; its round-2 runs are regression fixtures
@@ -122,11 +122,11 @@ npm run regress      # builds the syntax experiment's round-2 runs and compares 
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `PARTSMITH_PORT` | `7777` | Server port |
-| `PARTSMITH_HOME` | `~/Library/Application Support/Partsmith` | Data folder (database, exports) |
-| `PARTSMITH_SLICER` | `BambuStudio` | App opened by "Open in slicer" (e.g. `OrcaSlicer`) |
-| `PARTSMITH_BAMBU_PROFILES` | installed Bambu Studio's | `BBL` system profiles folder the 3MF export takes its presets from |
-| `PARTSMITH_BUILD_TIMEOUT_MS` | `120000` | Build timeout before the worker is restarted |
-| `PARTSMITH_CHROME` | installed Google Chrome | Chrome/Chromium binary for agent renders |
-| `PARTSMITH_DEBUG_WORKER` | unset | Print worker stderr |
-| `PARTSMITH_WEB_DIST` | `apps/web/dist` | Built web app to serve (e.g. a test build next to a running server) |
+| `INFILL_PORT` | `7777` | Server port |
+| `INFILL_HOME` | `~/Library/Application Support/Infill` | Data folder (database, exports) |
+| `INFILL_SLICER` | `BambuStudio` | App opened by "Open in slicer" (e.g. `OrcaSlicer`) |
+| `INFILL_BAMBU_PROFILES` | installed Bambu Studio's | `BBL` system profiles folder the 3MF export takes its presets from |
+| `INFILL_BUILD_TIMEOUT_MS` | `120000` | Build timeout before the worker is restarted |
+| `INFILL_CHROME` | installed Google Chrome | Chrome/Chromium binary for agent renders |
+| `INFILL_DEBUG_WORKER` | unset | Print worker stderr |
+| `INFILL_WEB_DIST` | `apps/web/dist` | Built web app to serve (e.g. a test build next to a running server) |

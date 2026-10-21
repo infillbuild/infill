@@ -1,7 +1,7 @@
 [project]
-name = "partsmith-worker"
+name = "infill-worker"
 version = "0.1.0"
-description = "Partsmith geometry worker: runs build123d model scripts, tessellates, measures and exports"
+description = "Infill geometry worker: runs build123d model scripts, tessellates, measures and exports"
 requires-python = ">=3.12,<3.14"
 dependencies = [
     "build123d>=0.9",

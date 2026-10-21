@@ -1,6 +1,6 @@
 // Reference material served by the `docs` MCP tool. Code examples are executed by scripts/check-docs.ts.
 
-export const DOC_TOPICS = ["model", "orientation", "joints", "build123d", "partsmith", "printing", "pitfalls", "inspection"] as const;
+export const DOC_TOPICS = ["model", "orientation", "joints", "build123d", "infill", "printing", "pitfalls", "inspection"] as const;
 export type DocTopic = (typeof DOC_TOPICS)[number];
 
 export const DOCS: Record<DocTopic, string> = {
@@ -10,10 +10,10 @@ A model script is plain build123d plus a function model() that returns what gets
 
 \`\`\`python
 from build123d import *
-import partsmith as ps
+import infill
 
-leg_d = ps.param("leg_d", 6.0, unit="mm", min=4, max=10, doc="Leg diameter")
-leg_len = ps.param("leg_len", 45.0, unit="mm", min=20, max=120, doc="Leg length")
+leg_d = infill.param("leg_d", 6.0, unit="mm", min=4, max=10, doc="Leg diameter")
+leg_len = infill.param("leg_len", 45.0, unit="mm", min=20, max=120, doc="Leg length")
 on_plate = (Align.CENTER, Align.CENTER, Align.MIN)
 leg_spots = PolarLocations(20, 4, start_angle=45)
 
@@ -21,36 +21,36 @@ def seat_shape():                                   # plain build123d
     seat = Cylinder(30, 5, align=on_plate)
     seat = chamfer(seat.edges().sort_by(Axis.Z)[-1], length=1)
     for spot in leg_spots:
-        seat -= spot * Cylinder(leg_d / 2 + ps.clearance("press"), 4, align=on_plate)
+        seat -= spot * Cylinder(leg_d / 2 + infill.clearance("press"), 4, align=on_plate)
     return seat
 
 def model():
-    seat = ps.Part("Seat", seat_shape(), print_down="+Z")   # upside down: the sockets open upward
-    leg = ps.Part("Leg", Cylinder(leg_d / 2, leg_len, align=on_plate), spares=1)
+    seat = infill.Part("Seat", seat_shape(), print_down="+Z")   # upside down: the sockets open upward
+    leg = infill.Part("Leg", Cylinder(leg_d / 2, leg_len, align=on_plate), spares=1)
 
     top = seat.at(Pos(0, 0, leg_len - 4))
     legs = [leg.at(spot) for spot in leg_spots]             # 4 instances → 4 printed, plus 1 spare
 
-    return ps.Assembly("Stool", [top, *legs],
-                       joints=[ps.Joint(top, l, "press") for l in legs])
+    return infill.Assembly("Stool", [top, *legs],
+                           joints=[infill.Joint(top, l, "press") for l in legs])
 \`\`\`
 
 | API | Meaning |
 |---|---|
-| ps.Part(name, shape, print_down="-Z", spares=0, material=None, color=None) | One printed object. |
+| infill.Part(name, shape, print_down="-Z", spares=0, material=None, color=None) | One printed object. |
 | part.at(placement=None, name=None) | One instance in the assembly. Placement: Pos(...), Rot(...), Pos(...) * Rot(...), (x, y, z) or nothing. |
-| ps.Assembly(name, items, joints=[]) | The finished object. Items: ps.Part (one instance where modeled) or part.at(...) instances. |
-| ps.Joint(a, b, kind, ...) | How two items connect; see docs topic "joints". |
-| model() | Returns a ps.Assembly, or one ps.Part for a one-part model. |
+| infill.Assembly(name, items, joints=[]) | The finished object. Items: infill.Part (one instance where modeled) or part.at(...) instances. |
+| infill.Joint(a, b, kind, ...) | How two items connect; see docs topic "joints". |
+| model() | Returns an infill.Assembly, or one infill.Part for a one-part model. |
 
 Rules
 - Model anywhere. Model a part in place and use it directly, or model it once (e.g. at the origin) and place copies with .at(). Parts no longer need to sit on z = 0: the print orientation is applied and each copy is put on the plate automatically.
 - print_down is one of the part's own axes (docs topic "orientation"). Placement in the assembly never changes it.
 - Count = instances. A part used three times prints three times, plus its spares (print-only extras).
 - Names default to "Leg #1", "Leg #2", … ("Leg" when used once). name= overrides, with or without a placement.
-- Every ps.Part and .at() instance you create must end up in the assembly; the build warns about ones that won't be printed.
-- One solid per part. Several solids in one part is a problem; make each its own ps.Part.
-- Joint ends are instances, or a ps.Part used exactly once.
+- Every infill.Part and .at() instance you create must end up in the assembly; the build warns about ones that won't be printed.
+- One solid per part. Several solids in one part is a problem; make each its own infill.Part.
+- Joint ends are instances, or an infill.Part used exactly once.
 
 The build output
 - Headline: OK, OK with N warnings, or PROBLEMS (overlaps, parts that don't fit, several solids, blocked hinges). Versions are saved either way.
@@ -80,27 +80,27 @@ print_down names the part's own axis that faces the build plate when printing. A
 
 \`\`\`python
 from build123d import *
-import partsmith as ps
+import infill
 
 def model():
     # A cap: open at the bottom as modeled. Upside down, its closed top sits flat on the plate.
     cap = Cylinder(15, 12, align=(Align.CENTER, Align.CENTER, Align.MIN))
     cap -= Cylinder(13, 10, align=(Align.CENTER, Align.CENTER, Align.MIN))
     pin = Rot(0, 90, 0) * Cylinder(2, 40)               # modeled lying along X
-    return ps.Assembly("Cap and pin", [
-        ps.Part("Cap", cap, print_down="+Z"),
-        ps.Part("Pin", Pos(0, 30, 2) * pin),            # prints as modeled, lying down
+    return infill.Assembly("Cap and pin", [
+        infill.Part("Cap", cap, print_down="+Z"),
+        infill.Part("Pin", Pos(0, 30, 2) * pin),            # prints as modeled, lying down
     ])
 \`\`\`
 `,
 
   joints: `# Joints
 
-ps.Joint(a, b, kind) says how two items of the assembly connect. Each joint is checked in the assembled pose.
+infill.Joint(a, b, kind) says how two items of the assembly connect. Each joint is checked in the assembled pose.
 
 | kind | Meaning | Check |
 |---|---|---|
-| "press", "snug", "sliding", "loose" | A fit. Size the hole or slot with ps.clearance(kind). | Round fits: the radial gap between a pin and a hole on the same axis (teardrop holes work). Flat fits (slots, sleeves): the gap between facing flat faces; resting contact is reported separately. Must match ps.clearance(kind) within ±0.03 mm. |
+| "press", "snug", "sliding", "loose" | A fit. Size the hole or slot with infill.clearance(kind). | Round fits: the radial gap between a pin and a hole on the same axis (teardrop holes work). Flat fits (slots, sleeves): the gap between facing flat faces; resting contact is reported separately. Must match infill.clearance(kind) within ±0.03 mm. |
 | "glue" | Bonded contact | Contact expected; reports the contact area. |
 | "screw" | Fastened with a screw | Reports the gap. |
 | "rest" | Sits on, nothing fastened (a lid on a box) | Contact expected, no overlap. |
@@ -112,7 +112,7 @@ ps.Joint(a, b, kind) says how two items of the assembly connect. Each joint is c
 
 \`\`\`python
 from build123d import *
-import partsmith as ps
+import infill
 
 on_plate = (Align.CENTER, Align.CENTER, Align.MIN)
 pin_r = 3
@@ -120,13 +120,13 @@ pin_r = 3
 def model():
     base = Box(60, 60, 4, align=on_plate) + Cylinder(pin_r, 12, align=on_plate)   # plate with a fixed pin
     arm = Box(50, 12, 4, align=(Align.MIN, Align.CENTER, Align.MIN)) + Cylinder(8, 4, align=on_plate)
-    arm -= Cylinder(pin_r + ps.clearance("loose"), 4, align=on_plate)               # turns freely on the pin
-    base_p = ps.Part("Base", base)
-    arm_p = ps.Part("Arm", Pos(0, 0, 4) * arm)                                       # resting on the base
-    return ps.Assembly("Swing arm", [base_p, arm_p], joints=[
-        ps.Joint(arm_p, base_p, "loose"),
-        ps.Joint(arm_p, base_p, "rest"),
-        ps.Joint(arm_p, base_p, "hinge", axis=Axis((0, 0, 0), (0, 0, 1)), range=(0, 90)),
+    arm -= Cylinder(pin_r + infill.clearance("loose"), 4, align=on_plate)               # turns freely on the pin
+    base_p = infill.Part("Base", base)
+    arm_p = infill.Part("Arm", Pos(0, 0, 4) * arm)                                       # resting on the base
+    return infill.Assembly("Swing arm", [base_p, arm_p], joints=[
+        infill.Joint(arm_p, base_p, "loose"),
+        infill.Joint(arm_p, base_p, "rest"),
+        infill.Joint(arm_p, base_p, "hinge", axis=Axis((0, 0, 0), (0, 0, 1)), range=(0, 90)),
     ])
 \`\`\`
 `,
@@ -137,7 +137,7 @@ Units are mm. Z is up. Start every model with:
 
 \`\`\`python
 from build123d import *
-import partsmith as ps
+import infill
 \`\`\`
 
 ## Algebra style (preferred: explicit, no hidden context)
@@ -150,7 +150,7 @@ def model():
     body -= Pos(0, 0, 2) * Box(56, 36, 10, align=on_plate)    # hollow it out, 2 mm floor
     body += Pos(30, 0, 0) * Cylinder(5, 10, align=on_plate)   # boss on the right side
     body = fillet(body.edges().filter_by(Axis.Z), radius=1)   # round vertical edges
-    return ps.Part("Tray", body)
+    return infill.Part("Tray", body)
 \`\`\`
 
 - Primitives: Box(x, y, z), Cylinder(radius, height), Cone(bottom_r, top_r, height), Sphere(r), Torus(major, minor). All take align=.
@@ -185,7 +185,7 @@ def plate():
     return bp.part
 
 def model():
-    return ps.Part("Plate", plate())
+    return infill.Part("Plate", plate())
 \`\`\`
 
 - Hole(radius, depth=None), CounterBoreHole(radius, counter_bore_radius, counter_bore_depth), CounterSinkHole(radius, counter_sink_radius) drill along −Z of the current location/plane.
@@ -194,19 +194,19 @@ def model():
 - Keep BuildSketch inline inside BuildPart (see pitfalls).
 `,
 
-  partsmith: `# partsmith helper library
+  infill: `# infill helper library
 
 \`\`\`python
-import partsmith as ps
+import infill
 \`\`\`
 
-- ps.param(name, default, unit="mm", min=..., max=..., choices=[...], doc="...") → the value (a plain number or string). Declares a user-tunable parameter shown as a slider. Values are clamped to min/max. Units: "mm", "deg", or none.
-- ps.clearance(fit) → gap per side (mm) for the active printer and material. fit: "press", "snug", "sliding", "loose". Applies to holes, slots and sleeves alike.
-  Example: a hole for a 3 mm pin that should turn freely → radius = 1.5 + ps.clearance("sliding").
-- ps.Part, part.at, ps.Joint, ps.Assembly → docs topics "model", "orientation" and "joints".
-- ps.profile() → active printer: .name, .build_volume, .nozzle, .layer_height, .material, .clearances, .min_wall, .max_overhang_deg.
-- ps.interference(a, b) → overlap volume in mm³ (0.0 when the shapes don't intersect).
-- ps.distance(a, b) → smallest distance in mm (0.0 when touching or overlapping).
+- infill.param(name, default, unit="mm", min=..., max=..., choices=[...], doc="...") → the value (a plain number or string). Declares a user-tunable parameter shown as a slider. Values are clamped to min/max. Units: "mm", "deg", or none.
+- infill.clearance(fit) → gap per side (mm) for the active printer and material. fit: "press", "snug", "sliding", "loose". Applies to holes, slots and sleeves alike.
+  Example: a hole for a 3 mm pin that should turn freely → radius = 1.5 + infill.clearance("sliding").
+- infill.Part, part.at, infill.Joint, infill.Assembly → docs topics "model", "orientation" and "joints".
+- infill.profile() → active printer: .name, .build_volume, .nozzle, .layer_height, .material, .clearances, .min_wall, .max_overhang_deg.
+- infill.interference(a, b) → overlap volume in mm³ (0.0 when the shapes don't intersect).
+- infill.distance(a, b) → smallest distance in mm (0.0 when touching or overlapping).
 
 Face and edge ids used by render(highlight=...) are indices into the part's faces() / edges() as modeled, in their natural order.
 `,
@@ -250,7 +250,7 @@ Assembly
 4. add() is deprecated; use insert().
 5. fillet/chamfer return new shapes in algebra style: body = fillet(...), not fillet(...) alone.
 6. A boolean that "works" can still be wrong. After every build check: 1 solid per part, plausible volume, joint verdicts. Use query and render(section=...) when unsure.
-8. ps.Part and Joint are namespaced: build123d has its own Part and Joint classes. Always write ps.Part and ps.Joint.
+8. infill.Part and Joint are namespaced: build123d has its own Part and Joint classes. Always write infill.Part and infill.Joint.
 7. Fillet radius too large for the adjacent faces raises "Failed creating a fillet"; use a smaller radius or fillet fewer edges.
 `,
 
@@ -280,11 +280,11 @@ lid_shape().bounding_box().size                                   # a helper fro
 export function docsIndex(): string {
   return [
     "Topics (call docs with one of these):",
-    "- model: model(), ps.Part, part.at, ps.Assembly, counts and spares, the build output",
+    "- model: model(), infill.Part, part.at, infill.Assembly, counts and spares, the build output",
     "- orientation: print_down, which of the part's own axes faces the build plate",
     "- joints: fits, glue, screw, rest and hinge, and how each is checked",
     "- build123d: cheat sheet of the modeling API (algebra and builder style, selectors)",
-    "- partsmith: param, clearance, profile, interference, distance",
+    "- infill: param, clearance, profile, interference, distance",
     "- printing: FDM design rules (walls, overhangs, holes, fits, first layer)",
     "- pitfalls: build123d mistakes that fail silently",
     "- inspection: how to verify a model with build, render and query",

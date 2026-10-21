@@ -12,16 +12,19 @@ import { events } from "./events.ts";
 import { GeometryWorker } from "./geometry.ts";
 import { createMcpServer } from "./mcp.ts";
 import { AgentRenderer } from "./renderer.ts";
-import { EntityRefSchema, MATERIALS, PRINTERS, profileKey } from "@partsmith/schemas";
+import { EntityRefSchema, MATERIALS, PRINTERS, profileKey } from "@infill/schemas";
+import { migrateLegacyData } from "./migrate.ts";
 import { Store } from "./store.ts";
 import { ConflictError, LockedError, UserFacingError, Workspace } from "./workspace.ts";
 
+const migrated = migrateLegacyData();
+if (migrated) console.log(`  ${migrated}`);
 const store = new Store(config.dbPath);
 const geometry = new GeometryWorker();
 const workspace = new Workspace(store, geometry);
 const renderer = new AgentRenderer();
 
-const app = Fastify({ logger: { level: process.env.PARTSMITH_LOG ?? "warn" }, bodyLimit: 20 * 1024 * 1024 });
+const app = Fastify({ logger: { level: process.env.INFILL_LOG ?? "warn" }, bodyLimit: 20 * 1024 * 1024 });
 
 // ---------------------------------------------------------------------------
 // Local-only guard: reject requests whose Host or Origin isn't this machine
@@ -267,10 +270,10 @@ if (fs.existsSync(path.join(config.webDist, "index.html"))) {
 
 await app.listen({ port: config.port, host: config.host });
 console.log(`
-  Partsmith is running at ${config.publicUrl}
+  Infill is running at ${config.publicUrl}
 
   Connect Claude Code:
-    claude mcp add --transport http partsmith ${config.publicUrl}/mcp
+    claude mcp add --transport http infill ${config.publicUrl}/mcp
 
   Data: ${config.dataDir}
 `);

@@ -13,8 +13,8 @@ from typing import Any
 
 from build123d import GeomType, Location, Pos, Rot, Vector
 
-from partsmith_worker.checks import MIN_AREA, NARROW, FaceTess, OverhangFace, check_part, cylinder_of
-from partsmith_worker.design import BuiltPart
+from infill_worker.checks import MIN_AREA, NARROW, FaceTess, OverhangFace, check_part, cylinder_of
+from infill_worker.design import BuiltPart
 
 # The part's own axis that faces the plate → the rotation that puts it there.
 ORIENT = {"-Z": (0, 0, 0), "+Z": (180, 0, 0), "+X": (0, 90, 0), "-X": (0, -90, 0), "+Y": (-90, 0, 0), "-Y": (90, 0, 0)}
@@ -89,7 +89,7 @@ def check_printing(part: BuiltPart, faces: list[FaceTess], profile: Any, count: 
     if solids == 0:
         report.problems.append(f"{name}: has no solid volume (a sketch, wire or surface can't be printed).")
     elif solids > 1:
-        msg = f"{name}: consists of {solids} separate solids; a part must be one printed piece. Fuse them, or make each its own ps.Part."
+        msg = f"{name}: consists of {solids} separate solids; a part must be one printed piece. Fuse them, or make each its own infill.Part."
         (report.warnings if legacy else report.problems).append(msg)
     if not fits:
         report.problems.append(

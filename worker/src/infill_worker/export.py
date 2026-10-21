@@ -10,11 +10,11 @@ from typing import Any
 
 from build123d import Compound, Mesher, export_step, export_stl
 
-from partsmith_worker import bambu
-from partsmith_worker.build import _profile, cached_or_build
-from partsmith_worker.design import BuiltInstance, Design
-from partsmith_worker.plates import layout
-from partsmith_worker.printability import location_from_matrix
+from infill_worker import bambu
+from infill_worker.build import _profile, cached_or_build
+from infill_worker.design import BuiltInstance, Design
+from infill_worker.plates import layout
+from infill_worker.printability import location_from_matrix
 
 
 def export(

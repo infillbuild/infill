@@ -1,7 +1,7 @@
 import { config } from "./config.ts";
 
 /** Sent to MCP clients as server instructions. Keep it short: it is in the agent's context on every turn. */
-export const MCP_INSTRUCTIONS = `Partsmith is a CAD workbench for 3D printing. You design printable parts as build123d Python scripts; the user watches every build live in the browser at ${config.publicUrl}.
+export const MCP_INSTRUCTIONS = `Infill is a CAD workbench for 3D printing. You design printable parts as build123d Python scripts; the user watches every build live in the browser at ${config.publicUrl}.
 
 WORKFLOW
 1. list_projects, then open_project or create_project. The browser follows the project you open.
@@ -16,24 +16,24 @@ THE USER WORKS ON THE MODEL TOO
 - The user can drag parameter sliders (this rewrites the param() default in the code), edit the code, and revert. Tool results then start with since_last, listing those changes. Re-read the files before editing them; keep the user's changes unless asked otherwise.
 
 MODELING CONVENTIONS (docs topics "model", "orientation", "joints")
-- Units are mm. Z is up.  from build123d import *  and  import partsmith as ps
-- Define model() returning ps.Assembly("Name", items, joints=[...]). Items: ps.Part("Body", shape, print_down="-Z", spares=0, color="#4C8BF5") (one instance where modeled) or part.at(Pos(...) * Rot(...)) for copies. Count = instances.
+- Units are mm. Z is up.  from build123d import *  and  import infill
+- Define model() returning infill.Assembly("Name", items, joints=[...]). Items: infill.Part("Body", shape, print_down="-Z", spares=0, color="#4C8BF5") (one instance where modeled) or part.at(Pos(...) * Rot(...)) for copies. Count = instances.
 - Model parts anywhere: in place in the assembly, or once and placed with .at(). Each copy is put on the plate automatically.
 - print_down is the part's own axis that faces the build plate: "-Z" as modeled, "+Z" upside down, "-X"/"+X"/"-Y"/"+Y" on a side. Choose it for overhangs, a flat face on the plate and strength.
-- Declare a ps.Joint for parts that touch: "press" | "snug" | "sliding" | "loose" fits (size holes and slots with ps.clearance(kind); it follows the user's printer and material), "glue", "screw", "rest", or "hinge" with axis= and range=. Fix joints the build reports as wrong.
-- Declare dimensions the user may tune with ps.param("wall", 2.4, unit="mm", min=1.2, max=6, doc="...").
+- Declare an infill.Joint for parts that touch: "press" | "snug" | "sliding" | "loose" fits (size holes and slots with infill.clearance(kind); it follows the user's printer and material), "glue", "screw", "rest", or "hinge" with axis= and range=. Fix joints the build reports as wrong.
+- Declare dimensions the user may tune with infill.param("wall", 2.4, unit="mm", min=1.2, max=6, doc="...").
 
 BUILD123D PITFALLS (these fail silently)
 - Prefer the algebra style (body = Box(...); body -= extrude(profile, amount=..., both=True)) for anything built off the XY plane. In builder mode keep BuildSketch inline inside BuildPart; never return a sketch from a helper function and add()/insert() it, because extrude then uses the part's XY workplane and cuts nothing.
 - Pass dir= to extrude when a profile is mirrored; reversing a polygon's point order flips its normal.
 - add() is deprecated: use insert().
-- Write ps.Part and ps.Joint: build123d has its own Part and Joint.
+- Write infill.Part and infill.Joint: build123d has its own Part and Joint.
 - Sanity-check every build: one solid per part, volume plausible, joint verdicts as intended.
 
 PRINTING DESIGN RULES (FDM, 0.4 mm nozzle)
 - Walls at least 1.2 mm, ideally multiples of 0.4 mm. Avoid overhangs steeper than 45° from vertical; use chamfers, teardrop or pointed shapes instead of flat overhangs. Short bridges (< 10 mm) are fine.
 - Chamfer bottom edges about 0.4 mm against elephant's foot; fillet edges that are not on the plate.
-- Clearances: use ps.clearance(fit) instead of hard-coded gaps. M3 clearance hole 3.4 mm.
+- Clearances: use infill.clearance(fit) instead of hard-coded gaps. M3 clearance hole 3.4 mm.
 - Snap-fit clips: the mouth should be about 85–90 % of the diameter it grips.
 - Leave tool access to screws and other fasteners.
 - Ask only about what you cannot safely assume (critical dimensions, what the part mates with). State everything else as an assumption.`;

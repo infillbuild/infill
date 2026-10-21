@@ -29,10 +29,10 @@ const tabsListVariants = cva(
       variant: {
         default: "bg-muted",
         line: "gap-1 bg-transparent",
-        // Partsmith: a white track with a grey active tab, for controls floating over the viewport.
+        // Infill: a white track with a grey active tab, for controls floating over the viewport.
         inverse: "border bg-card shadow-sm",
       },
-      // Partsmith: a compact size for dense panels and the viewport.
+      // Infill: a compact size for dense panels and the viewport.
       size: {
         default: "",
         sm: "p-0.5 group-data-[orientation=horizontal]/tabs:h-8 [&_[data-slot=tabs-trigger]]:text-xs",

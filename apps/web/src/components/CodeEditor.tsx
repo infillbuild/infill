@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { BuildError, ProjectDetail } from "@partsmith/schemas";
-import type { Theme } from "@partsmith/scene";
+import type { BuildError, ProjectDetail } from "@infill/schemas";
+import type { Theme } from "@infill/scene";
 import { AlertCircle, Check, Loader2, Save } from "lucide-react";
 import { LockBanner } from "@/components/LockBanner";
 import { Button } from "@/components/ui/button";
@@ -56,7 +56,7 @@ export function CodeEditor({ project, theme, buildError, now }: { project: Proje
       insertSpaces: true,
       renderLineHighlight: "line",
       padding: { top: 8 },
-      theme: theme === "dark" ? "partsmith-dark" : "partsmith-light",
+      theme: theme === "dark" ? "infill-dark" : "infill-light",
     });
     ed.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.KeyS, () => void saveRef.current());
     editor.current = ed;
@@ -70,7 +70,7 @@ export function CodeEditor({ project, theme, buildError, now }: { project: Proje
   }, [m]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    m?.editor.setTheme(theme === "dark" ? "partsmith-dark" : "partsmith-light");
+    m?.editor.setTheme(theme === "dark" ? "infill-dark" : "infill-light");
   }, [m, theme]);
 
   // Bring models in line with the server's files: live updates where the user has no unsaved edits, conflicts where they do.

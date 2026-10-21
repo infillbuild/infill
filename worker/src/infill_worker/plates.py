@@ -12,8 +12,8 @@ from typing import Any
 
 from build123d import Location, Pos, Rot
 
-from partsmith_worker.design import BuiltPart, Design
-from partsmith_worker.printability import matrix, print_location
+from infill_worker.design import BuiltPart, Design
+from infill_worker.printability import matrix, print_location
 
 SPACING = 5.0  # mm between copies, and from the plate edge
 

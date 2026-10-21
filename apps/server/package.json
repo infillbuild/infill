@@ -1,5 +1,5 @@
 {
-  "name": "@partsmith/server",
+  "name": "@infill/server",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -14,8 +14,8 @@
     "fastify": "^5.12.5",
     "playwright-core": "^1.64.0",
     "zod": "^4.6.5",
-    "@partsmith/scene": "*",
-    "@partsmith/schemas": "*"
+    "@infill/scene": "*",
+    "@infill/schemas": "*"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",

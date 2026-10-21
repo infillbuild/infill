@@ -11,7 +11,7 @@ import {
   type PrinterProfile,
   type ProjectSummary,
   type VersionSummary,
-} from "@partsmith/schemas";
+} from "@infill/schemas";
 
 export type VersionRecord = VersionSummary & {
   files: Record<string, string>;

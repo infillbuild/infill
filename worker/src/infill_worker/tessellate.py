@@ -14,7 +14,7 @@ from typing import Any
 
 from build123d import GeomType
 
-from partsmith_worker.checks import FaceTess
+from infill_worker.checks import FaceTess
 
 
 def tessellate_part(name: str, color: str | None, shape: Any) -> tuple[dict[str, Any], list[FaceTess]]:

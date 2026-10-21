@@ -1,7 +1,7 @@
 // Overlays on the viewport: section control, measurement readout, selection panel, context menu, toasts.
 import { useEffect, useRef, useState } from "react";
-import type { EntityDescriptor, EntityRef } from "@partsmith/schemas";
-import type { Axis, Section, Vec3 } from "@partsmith/scene";
+import type { EntityDescriptor, EntityRef } from "@infill/schemas";
+import type { Axis, Section, Vec3 } from "@infill/scene";
 import { ArrowLeftRight, Check, Copy, Link2, Loader2, Ruler, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {

@@ -7,13 +7,13 @@ import EditorWorker from "monaco-editor/editor/editor.worker?worker";
 self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
 
 // Backgrounds match the app's card color (index.css) so the editor sits flush in the inspector.
-monaco.editor.defineTheme("partsmith-light", {
+monaco.editor.defineTheme("infill-light", {
   base: "vs",
   inherit: true,
   rules: [],
   colors: { "editor.background": "#ffffff", "editorLineNumber.foreground": "#a6a9b2", "editor.lineHighlightBackground": "#f4f5f7" },
 });
-monaco.editor.defineTheme("partsmith-dark", {
+monaco.editor.defineTheme("infill-dark", {
   base: "vs-dark",
   inherit: true,
   rules: [],

@@ -7,15 +7,15 @@ the clip ring needs no supports. The screw holes run horizontally (along Y).
 import math
 
 from build123d import *
-import partsmith as ps
+import infill
 
-pipe_d = ps.param("pipe_d", 32.0, unit="mm", min=10, max=80, doc="Pipe outer diameter")
-pipe_gap = ps.param("pipe_gap", 0.3, unit="mm", min=0, max=1, doc="Radial gap around the pipe")
-wall = ps.param("wall", 3.2, unit="mm", min=1.6, max=6, doc="Clip ring wall thickness")
-height = ps.param("height", 15.0, unit="mm", min=6, max=40, doc="Bracket height along the pipe (print height)")
-plate_t = ps.param("plate_t", 4.0, unit="mm", min=2.4, max=8, doc="Back plate thickness")
-standoff = ps.param("standoff", 6.0, unit="mm", min=0, max=40, doc="Gap between wall and pipe")
-opening = ps.param("opening", 120.0, unit="deg", min=60, max=150, doc="Opening angle of the clip (mouth ≈ 85–90 % of pipe diameter)")
+pipe_d = infill.param("pipe_d", 32.0, unit="mm", min=10, max=80, doc="Pipe outer diameter")
+pipe_gap = infill.param("pipe_gap", 0.3, unit="mm", min=0, max=1, doc="Radial gap around the pipe")
+wall = infill.param("wall", 3.2, unit="mm", min=1.6, max=6, doc="Clip ring wall thickness")
+height = infill.param("height", 15.0, unit="mm", min=6, max=40, doc="Bracket height along the pipe (print height)")
+plate_t = infill.param("plate_t", 4.0, unit="mm", min=2.4, max=8, doc="Back plate thickness")
+standoff = infill.param("standoff", 6.0, unit="mm", min=0, max=40, doc="Gap between wall and pipe")
+opening = infill.param("opening", 120.0, unit="deg", min=60, max=150, doc="Opening angle of the clip (mouth ≈ 85–90 % of pipe diameter)")
 
 screw_d = 3.4  # M3 clearance hole
 head_d = 6.6  # M3 countersunk head
@@ -58,5 +58,5 @@ def bracket_shape() -> Part:
 
 
 def model():
-    bracket = ps.Part("Bracket", bracket_shape(), print_down="-Z", color="#4C8BF5")
-    return ps.Assembly("Pipe bracket", [bracket])
+    bracket = infill.Part("Bracket", bracket_shape(), print_down="-Z", color="#4C8BF5")
+    return infill.Assembly("Pipe bracket", [bracket])
