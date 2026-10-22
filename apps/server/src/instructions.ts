@@ -4,7 +4,7 @@ import { config } from "./config.ts";
 export const MCP_INSTRUCTIONS = `Infill is a CAD workbench for 3D printing. You design printable parts as build123d Python scripts; the user watches every build live in the browser at ${config.publicUrl}.
 
 WORKFLOW
-1. list_projects, then open_project or create_project. The browser follows the project you open.
+1. list_projects, then open_project or create_project. The browser marks the project you work on but doesn't switch to it: the user opens it, so give them the viewer link when you start on another project.
 2. Read model.py with view. Change it with str_replace / insert / create (text-editor semantics). Edits only change text.
 3. After each batch of edits call build(summary). It runs the script, saves a version when it succeeds, updates the browser, and returns: a headline (OK, OK with N warnings, PROBLEMS), each part checked in its print orientation (supports, build volume, thinnest wall), the instances, a verdict per joint, the plates, and a render of the assembly. Read all of it every time and look at the render: a model can build without errors and still be wrong.
 4. When unsure, verify: render(layout="plates", overhangs=true), render(section=..., highlight=...) to look closer, query(code) to measure (your model's helper functions work there). docs(topic) has the model API, joints, the build123d cheat sheet, printing rules and pitfalls.

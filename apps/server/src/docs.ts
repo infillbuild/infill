@@ -4,7 +4,7 @@ export const DOC_TOPICS = ["model", "orientation", "joints", "build123d", "infil
 export type DocTopic = (typeof DOC_TOPICS)[number];
 
 export const DOCS: Record<DocTopic, string> = {
-  model: `# Model scripts: parts, instances, assembly
+    model: `# Model scripts: parts, instances, assembly
 
 A model script is plain build123d plus a function model() that returns what gets printed and how it fits together.
 
@@ -62,7 +62,7 @@ The build output
 Older scripts with part(shape, name=...) and no model() still build: each part is one instance, printed as modeled.
 `,
 
-  orientation: `# Print orientation: print_down
+    orientation: `# Print orientation: print_down
 
 print_down names the part's own axis that faces the build plate when printing. All printability checks (overhangs, supports, build volume) use it, and the plates show every copy in it.
 
@@ -94,7 +94,7 @@ def model():
 \`\`\`
 `,
 
-  joints: `# Joints
+    joints: `# Joints
 
 infill.Joint(a, b, kind) says how two items of the assembly connect. Each joint is checked in the assembled pose.
 
@@ -131,7 +131,7 @@ def model():
 \`\`\`
 `,
 
-  build123d: `# build123d cheat sheet (build123d 0.13)
+    build123d: `# build123d cheat sheet (build123d 0.13)
 
 Units are mm. Z is up. Start every model with:
 
@@ -194,7 +194,7 @@ def model():
 - Keep BuildSketch inline inside BuildPart (see pitfalls).
 `,
 
-  infill: `# infill helper library
+    infill: `# infill helper library
 
 \`\`\`python
 import infill
@@ -211,7 +211,7 @@ import infill
 Face and edge ids used by render(highlight=...) are indices into the part's faces() / edges() as modeled, in their natural order.
 `,
 
-  printing: `# FDM design rules (0.4 mm nozzle unless the profile says otherwise)
+    printing: `# FDM design rules (0.4 mm nozzle unless the profile says otherwise)
 
 Orientation
 - Choose the orientation first, with print_down (docs topic "orientation"): the biggest flat face on the plate, load paths along layers (layers are weakest in Z).
@@ -242,7 +242,7 @@ Assembly
 - Split parts that don't fit the build volume; add pins/dowels with "snug" clearance for alignment, and declare the joints.
 `,
 
-  pitfalls: `# build123d pitfalls that fail silently
+    pitfalls: `# build123d pitfalls that fail silently
 
 1. Builder context + helper functions. A helper that builds BuildSketch(Plane.XZ), returns sk.sketch, and is add()/insert()-ed into a BuildPart: extrude() then uses the part's XY workplane and the cut has zero volume. Use the algebra style (body -= extrude(Plane.XZ * profile, ...)) or keep BuildSketch inline.
 2. Mirrored polygons flip their normal. Polygon points in the opposite order face −Z and extrude(amount=…) goes down. Pass dir=(0, 0, 1).
@@ -254,7 +254,7 @@ Assembly
 7. Fillet radius too large for the adjacent faces raises "Failed creating a fillet"; use a smaller radius or fillet fewer edges.
 `,
 
-  inspection: `# Checking your work
+    inspection: `# Checking your work
 
 - build(summary) returns the checks (per part in print orientation, instances, joints, plates) and a 4-view render of the assembly, plus plate 1 when it looks different.
 - render(layout="plates", plate=1, overhangs=true) shows a plate as it prints, with unsupported overhangs in red. render(layout="assembled") (the default) shows the assembly. zoom=2 renders twice as close around the middle (plates are packed around their center).
@@ -278,15 +278,15 @@ lid_shape().bounding_box().size                                   # a helper fro
 };
 
 export function docsIndex(): string {
-  return [
-    "Topics (call docs with one of these):",
-    "- model: model(), infill.Part, part.at, infill.Assembly, counts and spares, the build output",
-    "- orientation: print_down, which of the part's own axes faces the build plate",
-    "- joints: fits, glue, screw, rest and hinge, and how each is checked",
-    "- build123d: cheat sheet of the modeling API (algebra and builder style, selectors)",
-    "- infill: param, clearance, profile, interference, distance",
-    "- printing: FDM design rules (walls, overhangs, holes, fits, first layer)",
-    "- pitfalls: build123d mistakes that fail silently",
-    "- inspection: how to verify a model with build, render and query",
-  ].join("\n");
+    return [
+        "Topics (call docs with one of these):",
+        "- model: model(), infill.Part, part.at, infill.Assembly, counts and spares, the build output",
+        "- orientation: print_down, which of the part's own axes faces the build plate",
+        "- joints: fits, glue, screw, rest and hinge, and how each is checked",
+        "- build123d: cheat sheet of the modeling API (algebra and builder style, selectors)",
+        "- infill: param, clearance, profile, interference, distance",
+        "- printing: FDM design rules (walls, overhangs, holes, fits, first layer)",
+        "- pitfalls: build123d mistakes that fail silently",
+        "- inspection: how to verify a model with build, render and query",
+    ].join("\n");
 }

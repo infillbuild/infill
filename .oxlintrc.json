@@ -1,0 +1,64 @@
+{
+    "$schema": "./node_modules/oxlint/configuration_schema.json",
+    "plugins": ["typescript", "unicorn", "oxc", "import"],
+    "categories": {
+        "correctness": "error",
+        "suspicious": "warn"
+    },
+    "options": {
+        "typeAware": true
+    },
+    "ignorePatterns": ["**/dist/**", "**/routeTree.gen.ts", "worker/**"],
+    "rules": {
+        "typescript/no-floating-promises": "error",
+        "typescript/no-misused-promises": [
+            "error",
+            {
+                "checksVoidReturn": false
+            }
+        ],
+        "import/no-cycle": "error",
+        "typescript/no-unsafe-type-assertion": "off",
+        "oxc/no-async-endpoint-handlers": "off",
+        "typescript/consistent-return": "off",
+        "eslint/no-underscore-dangle": "off",
+        "import/no-unassigned-import": "off",
+        "unicorn/consistent-function-scoping": "off",
+        "unicorn/no-useless-spread": "off"
+    },
+    "overrides": [
+        {
+            "files": ["apps/web/**/*.{ts,tsx}"],
+            "plugins": ["typescript", "unicorn", "oxc", "import", "react", "jsx-a11y"],
+            "jsPlugins": ["@tanstack/eslint-plugin-query", "@tanstack/eslint-plugin-router"],
+            "rules": {
+                "react/rules-of-hooks": "error",
+                "react/exhaustive-deps": "error",
+                "react/react-in-jsx-scope": "off",
+                "@tanstack/query/exhaustive-deps": "error",
+                "@tanstack/query/no-rest-destructuring": "warn",
+                "@tanstack/query/stable-query-client": "error",
+                "@tanstack/query/no-unstable-deps": "error",
+                "@tanstack/router/create-route-property-order": "error",
+                "react/refs": "error",
+                "react/purity": "error",
+                "react/immutability": "error",
+                "react/set-state-in-render": "error",
+                "react/set-state-in-effect": "error",
+                "react/static-components": "error",
+                "react/use-memo": "error",
+                "react/globals": "error",
+                "react/preserve-manual-memoization": "error",
+                "react/incompatible-library": "error",
+                "react/error-boundaries": "error",
+                "react/unsupported-syntax": "error"
+            }
+        },
+        {
+            "files": ["apps/web/src/components/ui/**"],
+            "rules": {
+                "react/only-export-components": "off"
+            }
+        }
+    ]
+}

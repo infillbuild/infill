@@ -1,102 +1,151 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+/* shadcn's state variants (data-open, data-active, data-horizontal, …) that the Base UI components use. */
+@import "shadcn/tailwind.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --background: oklch(0.985 0.002 260);
-  --foreground: oklch(0.2 0.01 265);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.2 0.01 265);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.2 0.01 265);
-  --muted: oklch(0.955 0.004 260);
-  --muted-foreground: oklch(0.52 0.012 265);
-  --border: oklch(0.915 0.005 260);
-  --input: oklch(0.915 0.005 260);
-  --ring: oklch(0.62 0.15 258);
-  --primary: oklch(0.2 0.01 265);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.955 0.004 260);
-  --secondary-foreground: oklch(0.25 0.01 265);
-  /* shadcn's accent: the subtle background of hovered and highlighted items. Our blue is --brand. */
-  --accent: oklch(0.955 0.004 260);
-  --accent-foreground: oklch(0.2 0.01 265);
-  --brand: oklch(0.62 0.17 258);
-  --success: oklch(0.6 0.13 158);
-  --warning: oklch(0.68 0.15 70);
-  --destructive: oklch(0.58 0.2 27);
-  --viewport: oklch(0.965 0.004 260);
-  --radius: 0.5rem;
+    --background: oklch(1 0 0);
+    --foreground: oklch(0.148 0.004 228.8);
+    --card: oklch(1 0 0);
+    --card-foreground: oklch(0.148 0.004 228.8);
+    --popover: oklch(1 0 0);
+    --popover-foreground: oklch(0.148 0.004 228.8);
+    --muted: oklch(0.963 0.002 197.1);
+    --muted-foreground: oklch(0.56 0.021 213.5);
+    --border: oklch(0.925 0.005 214.3);
+    --input: oklch(0.925 0.005 214.3);
+    --ring: oklch(0.723 0.014 214.4);
+    --primary: oklch(0.218 0.008 223.9);
+    --primary-foreground: oklch(0.987 0.002 197.1);
+    --secondary: oklch(0.963 0.002 197.1);
+    --secondary-foreground: oklch(0.218 0.008 223.9);
+    /* shadcn's accent: the subtle background of hovered and highlighted items. Our blue is --brand. */
+    --accent: oklch(0.963 0.002 197.1);
+    --accent-foreground: oklch(0.218 0.008 223.9);
+    --destructive: oklch(0.577 0.245 27.325);
+    /* Infill's own tokens on top of shadcn's (vega, mist): the brand blue, status colors and the 3D viewport's backdrop. */
+    --brand: oklch(0.62 0.17 258);
+    --success: oklch(0.6 0.13 158);
+    --warning: oklch(0.68 0.15 70);
+    --viewport: oklch(0.965 0.003 214);
+    --radius: 0.625rem;
+    --chart-1: oklch(0.872 0.007 219.6);
+    --chart-2: oklch(0.56 0.021 213.5);
+    --chart-3: oklch(0.45 0.017 213.2);
+    --chart-4: oklch(0.378 0.015 216);
+    --chart-5: oklch(0.275 0.011 216.9);
+    --sidebar: oklch(0.987 0.002 197.1);
+    --sidebar-foreground: oklch(0.148 0.004 228.8);
+    --sidebar-primary: oklch(0.218 0.008 223.9);
+    --sidebar-primary-foreground: oklch(0.987 0.002 197.1);
+    --sidebar-accent: oklch(0.963 0.002 197.1);
+    --sidebar-accent-foreground: oklch(0.218 0.008 223.9);
+    --sidebar-border: oklch(0.925 0.005 214.3);
+    --sidebar-ring: oklch(0.723 0.014 214.4);
 }
 
 .dark {
-  --background: oklch(0.165 0.006 265);
-  --foreground: oklch(0.95 0.004 260);
-  --card: oklch(0.2 0.007 265);
-  --card-foreground: oklch(0.95 0.004 260);
-  --popover: oklch(0.2 0.007 265);
-  --popover-foreground: oklch(0.95 0.004 260);
-  --muted: oklch(0.235 0.008 265);
-  --muted-foreground: oklch(0.68 0.012 265);
-  --border: oklch(0.28 0.008 265);
-  --input: oklch(0.3 0.008 265);
-  --ring: oklch(0.65 0.15 258);
-  --primary: oklch(0.95 0.004 260);
-  --primary-foreground: oklch(0.2 0.01 265);
-  --secondary: oklch(0.25 0.008 265);
-  --secondary-foreground: oklch(0.92 0.004 260);
-  --accent: oklch(0.255 0.008 265);
-  --accent-foreground: oklch(0.95 0.004 260);
-  --brand: oklch(0.68 0.15 258);
-  --success: oklch(0.7 0.13 158);
-  --warning: oklch(0.78 0.14 75);
-  --destructive: oklch(0.66 0.19 25);
-  --viewport: oklch(0.14 0.006 265);
+    --background: oklch(0.148 0.004 228.8);
+    --foreground: oklch(0.987 0.002 197.1);
+    --card: oklch(0.218 0.008 223.9);
+    --card-foreground: oklch(0.987 0.002 197.1);
+    --popover: oklch(0.218 0.008 223.9);
+    --popover-foreground: oklch(0.987 0.002 197.1);
+    --muted: oklch(0.275 0.011 216.9);
+    --muted-foreground: oklch(0.723 0.014 214.4);
+    --border: oklch(1 0 0 / 10%);
+    --input: oklch(1 0 0 / 15%);
+    --ring: oklch(0.56 0.021 213.5);
+    --primary: oklch(0.925 0.005 214.3);
+    --primary-foreground: oklch(0.218 0.008 223.9);
+    --secondary: oklch(0.275 0.011 216.9);
+    --secondary-foreground: oklch(0.987 0.002 197.1);
+    --accent: oklch(0.275 0.011 216.9);
+    --accent-foreground: oklch(0.987 0.002 197.1);
+    --brand: oklch(0.68 0.15 258);
+    --success: oklch(0.7 0.13 158);
+    --warning: oklch(0.78 0.14 75);
+    --destructive: oklch(0.704 0.191 22.216);
+    --viewport: oklch(0.13 0.004 228.8);
+    --chart-1: oklch(0.872 0.007 219.6);
+    --chart-2: oklch(0.56 0.021 213.5);
+    --chart-3: oklch(0.45 0.017 213.2);
+    --chart-4: oklch(0.378 0.015 216);
+    --chart-5: oklch(0.275 0.011 216.9);
+    --sidebar: oklch(0.218 0.008 223.9);
+    --sidebar-foreground: oklch(0.987 0.002 197.1);
+    --sidebar-primary: oklch(0.488 0.243 264.376);
+    --sidebar-primary-foreground: oklch(0.987 0.002 197.1);
+    --sidebar-accent: oklch(0.275 0.011 216.9);
+    --sidebar-accent-foreground: oklch(0.987 0.002 197.1);
+    --sidebar-border: oklch(1 0 0 / 10%);
+    --sidebar-ring: oklch(0.56 0.021 213.5);
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
-  --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-brand: var(--brand);
-  --color-success: var(--success);
-  --color-warning: var(--warning);
-  --color-destructive: var(--destructive);
-  --color-viewport: var(--viewport);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-  --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+    --color-background: var(--background);
+    --color-foreground: var(--foreground);
+    --color-card: var(--card);
+    --color-card-foreground: var(--card-foreground);
+    --color-popover: var(--popover);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-accent: var(--accent);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-muted: var(--muted);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-border: var(--border);
+    --color-input: var(--input);
+    --color-ring: var(--ring);
+    --color-primary: var(--primary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-secondary: var(--secondary);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-brand: var(--brand);
+    --color-success: var(--success);
+    --color-warning: var(--warning);
+    --color-destructive: var(--destructive);
+    --color-viewport: var(--viewport);
+    --color-chart-1: var(--chart-1);
+    --color-chart-2: var(--chart-2);
+    --color-chart-3: var(--chart-3);
+    --color-chart-4: var(--chart-4);
+    --color-chart-5: var(--chart-5);
+    --color-sidebar: var(--sidebar);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --color-sidebar-border: var(--sidebar-border);
+    --color-sidebar-ring: var(--sidebar-ring);
+    --radius-sm: calc(var(--radius) - 4px);
+    --radius-md: calc(var(--radius) - 2px);
+    --radius-lg: var(--radius);
+    --radius-xl: calc(var(--radius) + 4px);
+    --radius-2xl: calc(var(--radius) * 1.8);
+    --radius-3xl: calc(var(--radius) * 2.2);
+    --radius-4xl: calc(var(--radius) * 2.6);
+    --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
 }
 
 @layer base {
-  * {
-    @apply border-border;
-  }
-  html,
-  body,
-  #root {
-    @apply h-full;
-  }
-  body {
-    @apply bg-background text-foreground antialiased;
-    font-feature-settings: "cv11", "ss01";
-  }
+    * {
+        @apply border-border;
+    }
+    html,
+    body,
+    #root {
+        @apply h-full;
+    }
+    /* Base UI portals its popups into <body>: an isolated app root keeps them above everything in it. */
+    #root {
+        @apply isolate;
+    }
+    body {
+        @apply bg-background text-foreground antialiased;
+        font-feature-settings: "cv11", "ss01";
+    }
 }

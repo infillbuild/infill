@@ -3,6 +3,7 @@
 [infill.build](https://infill.build) · An agent-driven CAD workbench for 3D printing. You describe what you want; an AI agent writes the model as a [build123d](https://github.com/gumyr/build123d) script through MCP tools; you watch every build live in the browser and send the result to your slicer.
 
 **Status:**
+
 - **M0** (agent build123d spike): done
 - **M1** (walking skeleton): done
 - **M2** (agent feedback quality: renders, `query`, overhang and thin-wall checks, docs, printer profiles): done
@@ -29,7 +30,7 @@ Connect Claude Code (or any MCP client):
 claude mcp add --transport http infill http://localhost:7777/mcp
 ```
 
-Then ask it something like *"Design a wall bracket for a 32 mm pipe with two M3 screws."*
+Then ask it something like _"Design a wall bracket for a 32 mm pipe with two M3 screws."_
 
 To load the three M0 test parts as example projects:
 
@@ -46,51 +47,52 @@ Browser ◀──WebSocket─────┘ live events, meshes
 ```
 
 - **The agent only edits through MCP tools:**
-  - `view`, `str_replace`, `insert`, `create`, `undo_edit`: text-editor semantics on project files
-  - `build(summary)`: runs `model.py` in the worker, saves a version if it succeeds, updates the browser, and returns:
-    - errors with line numbers
-    - a headline: `OK`, `OK with N warnings` or `PROBLEMS` (overlaps, parts that don't fit, several solids in a part, blocked hinges)
-    - each part checked in its print orientation: size as printed, fits build volume ✓/✗, overhang area and `supports: none / optional / needed`, thinnest wall; locations in model coordinates
-    - instances (position, rotation, occupied space), a verdict per joint, and what goes on each plate
-    - a 4-view render of the assembly (perspective iso plus orthographic front, top and right, with dimensions), plus plate 1 when it looks different
-  - `render`: the assembly or a plate (`layout="plates"`, `plate=n`), section cuts, overhang overlay, face highlights, part labels, single views
-  - `query(code)`: Python against the build: `parts` (as modeled), `instances` (placed), `printed` (in print orientation), `assembly`, and the model's own helper functions
-  - `docs(topic)`: the model API, print orientation, joints, build123d cheat sheet, printing rules, silent pitfalls. Every example in it is executed by `npm run check-docs`.
-  - `get_printer_profile`: the printer and material picked in the browser, with fit clearances
-  - `resolve_link(url)`: what a link you pasted points at (see below)
-  - `create_project`, `open_project`, `list_projects`, `list_versions`, `revert`, `export` (3MF/STL per plate, STEP of the assembly; the 3MF is a Bambu Studio project with printer, process and filament preselected), `open_in_slicer` (per plate)
-  - Every result starts with `since_last` when you changed something since the agent's previous call: slider changes, code edits, reverts.
-- **You point, the agent acts.** Click faces, edges or vertices in the viewport (shift-click for more) and press ⌘L, or right-click → Copy link. Paste the text into the chat with your instruction, e.g. *"make this 2 mm thicker"*:
+    - `view`, `str_replace`, `insert`, `create`, `undo_edit`: text-editor semantics on project files
+    - `build(summary)`: runs `model.py` in the worker, saves a version if it succeeds, updates the browser, and returns:
+        - errors with line numbers
+        - a headline: `OK`, `OK with N warnings` or `PROBLEMS` (overlaps, parts that don't fit, several solids in a part, blocked hinges)
+        - each part checked in its print orientation: size as printed, fits build volume ✓/✗, overhang area and `supports: none / optional / needed`, thinnest wall; locations in model coordinates
+        - instances (position, rotation, occupied space), a verdict per joint, and what goes on each plate
+        - a 4-view render of the assembly (perspective iso plus orthographic front, top and right, with dimensions), plus plate 1 when it looks different
+    - `render`: the assembly or a plate (`layout="plates"`, `plate=n`), section cuts, overhang overlay, face highlights, part labels, single views
+    - `query(code)`: Python against the build: `parts` (as modeled), `instances` (placed), `printed` (in print orientation), `assembly`, and the model's own helper functions
+    - `docs(topic)`: the model API, print orientation, joints, build123d cheat sheet, printing rules, silent pitfalls. Every example in it is executed by `npm run check-docs`.
+    - `get_printer_profile`: the printer and material picked in the browser, with fit clearances
+    - `resolve_link(url)`: what a link you pasted points at (see below)
+    - `create_project`, `open_project`, `list_projects`, `list_versions`, `revert`, `export` (3MF/STL per plate, STEP of the assembly; the 3MF is a Bambu Studio project with printer, process and filament preselected), `open_in_slicer` (per plate)
+    - Every result starts with `since_last` when you changed something since the agent's previous call: slider changes, code edits, reverts.
+- **You point, the agent acts.** Click faces, edges or vertices in the viewport (shift-click for more) and press ⌘L, or right-click → Copy link. Paste the text into the chat with your instruction, e.g. _"make this 2 mm thicker"_:
 
-  ```
-  Bracket · top face (planar, +Z, 59 × 38.87 mm) http://localhost:7777/l/k3f9x2
-  ```
+    ```
+    Bracket · top face (planar, +Z, 59 × 38.87 mm) http://localhost:7777/l/k3f9x2
+    ```
 
-  The agent calls `resolve_link` and gets the entities described (type, size, normal or axis, a selector for its code), found again in the latest version if the model changed, and a render from your view with them highlighted. The agent never sees what you select otherwise.
+    The agent calls `resolve_link` and gets the entities described (type, size, normal or axis, a selector for its code), found again in the latest version if the model changed, and a render from your view with them highlighted. The agent never sees what you select otherwise.
+
 - **Assembled or plates.** The viewport switches between the assembled object and its print plates (every copy in its print orientation, one tab per plate). Switching is view-only: no build, no version. Download and "Open in Bambu Studio" take the plate on screen.
 - **You can tweak directly.** Sliders preview while you drag and, on release, rewrite the `param()` default in the code and save a version. The Code tab is an editor (⌘S saves and builds). While the agent has unbuilt edits, both are read-only until it builds or you take over. Measure (M) snaps to vertices and hole centers; Section cuts the model along X, Y or Z. Older versions can be restored from History.
 - **Deleting is yours alone.** Hover a project in the sidebar and click the trash icon; a confirmation lists what goes (all versions, code, links). Exported files stay. Agents have no delete tool, and an agent that still has a deleted project open gets a clear error.
 - **Model scripts are plain build123d** plus a `model()` function that says what gets printed and how it fits together ([design](docs/design-parts-assemblies-plates.md)):
 
-  ```python
-  from build123d import *
-  import infill
+    ```python
+    from build123d import *
+    import infill
 
-  wall = infill.param("wall", 2.4, unit="mm", min=1.2, max=6)
-  on_plate = (Align.CENTER, Align.CENTER, Align.MIN)
+    wall = infill.param("wall", 2.4, unit="mm", min=1.2, max=6)
+    on_plate = (Align.CENTER, Align.CENTER, Align.MIN)
 
-  def model():
-      tray = Box(40, 30, 10, align=on_plate) - Pos(0, 0, wall) * Box(40 - 2 * wall, 30 - 2 * wall, 10, align=on_plate)
-      lid = Pos(0, 0, 10) * Box(40, 30, 2, align=on_plate)
-      tray, lid = infill.Part("Tray", tray), infill.Part("Lid", lid, print_down="+Z")   # the lid prints upside down
-      return infill.Assembly("Tray with lid", [tray, lid], joints=[infill.Joint(lid, tray, "rest")])
-  ```
+    def model():
+        tray = Box(40, 30, 10, align=on_plate) - Pos(0, 0, wall) * Box(40 - 2 * wall, 30 - 2 * wall, 10, align=on_plate)
+        lid = Pos(0, 0, 10) * Box(40, 30, 2, align=on_plate)
+        tray, lid = infill.Part("Tray", tray), infill.Part("Lid", lid, print_down="+Z")   # the lid prints upside down
+        return infill.Assembly("Tray with lid", [tray, lid], joints=[infill.Joint(lid, tray, "rest")])
+    ```
 
-  - `print_down` is the part's own axis that faces the plate. Parts can be modeled anywhere; each copy is put on the plate automatically.
-  - `part.at(Pos(...) * Rot(...))` places more copies; count = instances, `spares=` adds print-only extras.
-  - Joints (`press`, `snug`, `sliding`, `loose`, `glue`, `screw`, `rest`, `hinge`) are checked: fits against `infill.clearance(kind)`, contact, and a hinge sweep.
-  - `infill.clearance("sliding")` (also `press`, `snug`, `loose`) returns the per-side gap for the printer and material picked in the browser.
-  - Older scripts with `part(shape, name=...)` and no `model()` still build: each part is one instance, printed as modeled. The examples in `examples/` use the new form.
+    - `print_down` is the part's own axis that faces the plate. Parts can be modeled anywhere; each copy is put on the plate automatically.
+    - `part.at(Pos(...) * Rot(...))` places more copies; count = instances, `spares=` adds print-only extras.
+    - Joints (`press`, `snug`, `sliding`, `loose`, `glue`, `screw`, `rest`, `hinge`) are checked: fits against `infill.clearance(kind)`, contact, and a hinge sweep.
+    - `infill.clearance("sliding")` (also `press`, `snug`, `loose`) returns the per-side gap for the printer and material picked in the browser.
+    - Older scripts with `part(shape, name=...)` and no `model()` still build: each part is one instance, printed as modeled. The examples in `examples/` use the new form.
 
 - **Agent code only runs in the Python worker.** The server holds all state.
 - **The agent sees what you see.** Its renders come from the same three.js scene package as the browser viewport, run in headless Chrome.
@@ -100,7 +102,7 @@ Browser ◀──WebSocket─────┘ live events, meshes
 
 ```
 apps/server       Fastify server: MCP endpoint, REST API, WebSocket events, SQLite store, worker manager
-apps/web          React + Tailwind UI (shadcn/ui on Radix; add components with npx shadcn add <name> in apps/web)
+apps/web          TanStack Start app: React, TanStack Router + Query, Tailwind, shadcn/ui on Radix (add components with npx shadcn add <name> in apps/web)
 packages/scene    shared three.js scene: browser viewport and headless agent renders
 packages/schemas  Zod schemas and shared types
 worker/           Python geometry worker + `infill` helper library
@@ -113,17 +115,19 @@ docs/             concept brief and architecture
 ```bash
 npm run dev          # server on :7777 with reload, web app served from source by Vite with HMR (no build needed)
 npm run typecheck
+npm run lint         # oxlint, with the React Compiler, hooks and TanStack rules for the web app
 npm run smoke        # drives a running server through MCP and the browser API (add --images <dir> to keep renders)
+npm run ui-smoke     # drives the web app in headless Chrome (pass the server URL, e.g. http://localhost:7777)
 npm run check-docs   # runs every code example in the docs tool through the worker
 ```
 
-| Variable | Default | Purpose |
-|---|---|---|
-| `INFILL_PORT` | `7777` | Server port |
-| `INFILL_HOME` | `~/Library/Application Support/Infill` | Data folder (database, exports) |
-| `INFILL_SLICER` | `BambuStudio` | App opened by "Open in slicer" (e.g. `OrcaSlicer`) |
-| `INFILL_BAMBU_PROFILES` | installed Bambu Studio's | `BBL` system profiles folder the 3MF export takes its presets from |
-| `INFILL_BUILD_TIMEOUT_MS` | `120000` | Build timeout before the worker is restarted |
-| `INFILL_CHROME` | installed Google Chrome | Chrome/Chromium binary for agent renders |
-| `INFILL_DEBUG_WORKER` | unset | Print worker stderr |
-| `INFILL_WEB_DIST` | `apps/web/dist` | Built web app to serve (e.g. a test build next to a running server) |
+| Variable                  | Default                                | Purpose                                                             |
+| ------------------------- | -------------------------------------- | ------------------------------------------------------------------- |
+| `INFILL_PORT`             | `7777`                                 | Server port                                                         |
+| `INFILL_HOME`             | `~/Library/Application Support/Infill` | Data folder (database, exports)                                     |
+| `INFILL_SLICER`           | `BambuStudio`                          | App opened by "Open in slicer" (e.g. `OrcaSlicer`)                  |
+| `INFILL_BAMBU_PROFILES`   | installed Bambu Studio's               | `BBL` system profiles folder the 3MF export takes its presets from  |
+| `INFILL_BUILD_TIMEOUT_MS` | `120000`                               | Build timeout before the worker is restarted                        |
+| `INFILL_CHROME`           | installed Google Chrome                | Chrome/Chromium binary for agent renders                            |
+| `INFILL_DEBUG_WORKER`     | unset                                  | Print worker stderr                                                 |
+| `INFILL_WEB_DIST`         | `apps/web/dist`                        | Built web app to serve (e.g. a test build next to a running server) |

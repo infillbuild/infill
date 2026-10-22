@@ -1,0 +1,144 @@
+// Browser smoke test: drives the web app in headless Chrome like a user would (inspector tabs, history,
+// parameters, code editing, links). Sets up its own project through MCP and deletes it at the end.
+//   npx tsx apps/server/scripts/ui-smoke.ts [http://localhost:7777] [--headed]
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { chromium, type Page } from "playwright-core";
+
+const args = process.argv.slice(2);
+const base = args.find((a) => a.startsWith("http")) ?? "http://localhost:7777";
+const headed = args.includes("--headed");
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+const bracket = fs.readFileSync(path.join(root, "apps/server/scripts/fixtures/legacy_bracket.py"), "utf8");
+
+let failures = 0;
+function check(label: string, ok: boolean, detail: unknown = ""): void {
+    if (!ok) failures++;
+    console.log(`── ${label} ${ok ? "✓" : `✗ ${typeof detail === "string" ? detail : JSON.stringify(detail).slice(0, 400)}`}`);
+}
+
+async function step(label: string, fn: () => Promise<unknown>): Promise<void> {
+    try {
+        await fn();
+        check(label, true);
+    } catch (err) {
+        check(label, false, err instanceof Error ? err.message.split("\n")[0] : String(err));
+    }
+}
+
+async function rest(method: string, route: string, body?: unknown): Promise<any> {
+    const res = await fetch(`${base}${route}`, {
+        method,
+        headers: body === undefined ? undefined : { "content-type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return res.json();
+}
+
+// -- setup: a project with two versions, as an agent would make it ------------------------------
+
+const client = new Client({ name: "infill-ui-smoke", version: "0.0.0" });
+await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
+const callText = async (name: string, a: Record<string, unknown>) => {
+    const res = await client.callTool({ name, arguments: a });
+    return (res.content as { type: string; text?: string }[]).flatMap((c) => (c.type === "text" ? [c.text!] : [])).join("\n");
+};
+const created = await callText("create_project", { name: "UI smoke bracket", model: bracket });
+const projectId = created.match(/\(id: ([^)]+)\)/)?.[1] ?? "";
+check("project created", Boolean(projectId), created.slice(0, 200));
+await callText("str_replace", { old_str: 'height = param("height", 15.0', new_str: 'height = param("height", 18.0' });
+await callText("build", { summary: "Taller bracket", render: false });
+
+const browser = await chromium.launch({ channel: "chrome", headless: !headed });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const pageErrors: string[] = [];
+page.on("pageerror", (err) => pageErrors.push(err.message));
+page.on("console", (msg) => msg.type() === "error" && pageErrors.push(msg.text()));
+
+const header = (page: Page) => page.locator("header");
+const latestSeq = async () => (await rest("GET", `/api/projects/${projectId}`)).latestVersion as number;
+
+try {
+    await step("workbench loads the project", async () => {
+        await page.goto(`${base}/p/${projectId}`);
+        await header(page).getByText("UI smoke bracket").waitFor({ timeout: 15_000 });
+        await header(page).getByText("v2", { exact: true }).waitFor();
+    });
+
+    await step("viewport renders a canvas", async () => {
+        const box = await page.locator("canvas").first().boundingBox();
+        if (!box || box.width < 100 || box.height < 100) throw new Error(`canvas ${JSON.stringify(box)}`);
+    });
+
+    await step("model tab lists parts and parameters", async () => {
+        await page.getByText("Bracket", { exact: true }).first().waitFor();
+        await page.locator("#param-height").waitFor();
+    });
+
+    await step("history: view v1, then back to latest", async () => {
+        await page.getByRole("tab", { name: /History/ }).click();
+        await page.getByText("v1", { exact: true }).click();
+        await page.getByText("Viewing v1").waitFor();
+        await page.getByRole("button", { name: "Back to latest" }).click();
+        await page.getByText("Viewing v1").waitFor({ state: "detached" });
+        await page.getByRole("tab", { name: "Model", exact: true }).click();
+    });
+
+    await step("parameter typed in: builds a new version", async () => {
+        const before = await latestSeq();
+        const input = page.locator("#param-height");
+        await input.click();
+        await input.fill("20");
+        await input.press("Enter");
+        await header(page)
+            .getByText(`v${before + 1}`, { exact: true })
+            .waitFor({ timeout: 60_000 });
+    });
+
+    await step("slider keys: preview, then a version", async () => {
+        const before = await latestSeq();
+        await page.getByRole("slider", { name: "height" }).focus();
+        await page.keyboard.press("ArrowRight");
+        await page.getByText(/Preview · height/).waitFor();
+        await header(page)
+            .getByText(`v${before + 1}`, { exact: true })
+            .waitFor({ timeout: 60_000 });
+    });
+
+    await step("code tab: edit and save builds a version", async () => {
+        const before = await latestSeq();
+        await page.getByRole("tab", { name: "Code", exact: true }).click();
+        const editor = page.locator('[data-testid="code-editor"] .monaco-editor');
+        await editor.waitFor({ timeout: 20_000 });
+        await editor.click();
+        await page.keyboard.press(process.platform === "darwin" ? "Meta+End" : "Control+End");
+        await page.keyboard.type("\n# edited by ui smoke\n");
+        await page.getByRole("button", { name: "Save" }).click();
+        await page.getByText(`Saved as v${before + 1}`).waitFor({ timeout: 60_000 });
+        await page.getByRole("tab", { name: "Model", exact: true }).click();
+    });
+
+    await step("a link opens with its selection", async () => {
+        const seq = await latestSeq();
+        const { link } = await rest("POST", `/api/projects/${projectId}/links`, {
+            version: seq,
+            entities: [{ part: "Bracket", kind: "face", id: 0 }],
+            camera: null,
+        });
+        await page.goto(`${base}/l/${link.id}`);
+        await page.locator('[data-testid="selection-panel"]').waitFor({ timeout: 15_000 });
+        await page.getByText(link.label).first().waitFor();
+    });
+
+    check("no page errors", pageErrors.length === 0, pageErrors);
+} finally {
+    await browser.close();
+    await rest("DELETE", `/api/projects/${projectId}`);
+    await client.close();
+}
+
+console.log(failures ? `\n${failures} failure(s)` : "\nall ok");
+process.exit(failures ? 1 : 0);
