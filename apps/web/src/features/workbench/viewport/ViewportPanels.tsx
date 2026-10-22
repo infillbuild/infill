@@ -180,12 +180,10 @@ export function SelectionPanel({
                 </ul>
                 {error && <p className="text-destructive">{error}</p>}
                 <div className="flex items-center gap-2">
-                    <WithTooltip label="Copy a link for the agent">
-                        <Button size="sm" onClick={onCopyLink}>
-                            <Link2 /> Copy link
-                            <Kbd>{MOD_KEY}L</Kbd>
-                        </Button>
-                    </WithTooltip>
+                    <Button size="sm" onClick={onCopyLink}>
+                        <Link2 /> Copy link
+                        <Kbd>{MOD_KEY}L</Kbd>
+                    </Button>
                     <span className="text-muted-foreground">Shift-click adds more</span>
                 </div>
             </CardContent>

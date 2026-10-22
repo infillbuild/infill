@@ -356,18 +356,14 @@ export function Viewport({ mesh, theme, display, overhangs, onToggleOverhangs, f
                         }
                     >
                         <TabsList aria-label="Layout" size="sm" variant="inverse">
-                            <WithTooltip label="The parts where they go in the finished object" side="bottom">
-                                <TabsTrigger value="assembled">
-                                    <Boxes className="size-3.5" />
-                                    Assembled
-                                </TabsTrigger>
-                            </WithTooltip>
-                            <WithTooltip label="Every printed copy in its print orientation, laid out on the build plate" side="bottom">
-                                <TabsTrigger value="plates">
-                                    <LayoutGrid className="size-3.5" />
-                                    Plates{plates.length > 1 ? ` (${plates.length})` : ""}
-                                </TabsTrigger>
-                            </WithTooltip>
+                            <TabsTrigger value="assembled">
+                                <Boxes className="size-3.5" />
+                                Assembled
+                            </TabsTrigger>
+                            <TabsTrigger value="plates">
+                                <LayoutGrid className="size-3.5" />
+                                Plates{plates.length > 1 ? ` (${plates.length})` : ""}
+                            </TabsTrigger>
                         </TabsList>
                     </Tabs>
                     {layout.kind === "plate" && plates.length > 1 && (
@@ -395,7 +391,7 @@ export function Viewport({ mesh, theme, display, overhangs, onToggleOverhangs, f
                     </Button>
                 ))}
                 <Separator orientation="vertical" className="mx-0.5 data-[orientation=vertical]:h-4" />
-                <WithTooltip label="Measure point to point. Snaps to vertices and hole centers." shortcut="M">
+                <WithTooltip label="Measure" shortcut="M">
                     <Toggle
                         size="sm"
                         className="h-6 min-w-0 gap-1 px-2 text-xs text-muted-foreground"
@@ -406,28 +402,19 @@ export function Viewport({ mesh, theme, display, overhangs, onToggleOverhangs, f
                         Measure
                     </Toggle>
                 </WithTooltip>
-                <WithTooltip label="Cut the model with a section plane">
-                    <Toggle
-                        size="sm"
-                        className="h-6 min-w-0 gap-1 px-2 text-xs text-muted-foreground"
-                        pressed={Boolean(section)}
-                        onPressedChange={toggleSection}
-                    >
-                        <Scissors />
-                        Section
-                    </Toggle>
-                </WithTooltip>
-                <WithTooltip label="Show overhangs that need support">
-                    <Toggle
-                        size="sm"
-                        className="h-6 min-w-0 gap-1 px-2 text-xs text-muted-foreground data-pressed:bg-destructive/12 data-pressed:text-destructive"
-                        pressed={overhangs}
-                        onPressedChange={onToggleOverhangs}
-                    >
-                        <TriangleAlert />
-                        Overhangs
-                    </Toggle>
-                </WithTooltip>
+                <Toggle size="sm" className="h-6 min-w-0 gap-1 px-2 text-xs text-muted-foreground" pressed={Boolean(section)} onPressedChange={toggleSection}>
+                    <Scissors />
+                    Section
+                </Toggle>
+                <Toggle
+                    size="sm"
+                    className="h-6 min-w-0 gap-1 px-2 text-xs text-muted-foreground data-pressed:bg-destructive/12 data-pressed:text-destructive"
+                    pressed={overhangs}
+                    onPressedChange={onToggleOverhangs}
+                >
+                    <TriangleAlert />
+                    Overhangs
+                </Toggle>
                 <Separator orientation="vertical" className="mx-0.5 data-[orientation=vertical]:h-4" />
                 <WithTooltip label="Fit to model">
                     <Button

@@ -218,11 +218,9 @@ export function CodeEditor({ project, theme, buildError, now }: { project: Proje
                 <div className="ml-auto flex items-center gap-1.5">
                     <StatusText status={status} />
                     {dirty.length > 0 && !locked && (
-                        <WithTooltip label="Discard unsaved changes">
-                            <Button size="sm" variant="ghost" onClick={discard}>
-                                Discard
-                            </Button>
-                        </WithTooltip>
+                        <Button size="sm" variant="ghost" onClick={discard}>
+                            Discard
+                        </Button>
                     )}
                     <WithTooltip label="Save and build" shortcut={`${MOD_KEY}S`}>
                         <Button size="sm" onClick={() => void save()} disabled={dirty.length === 0 || locked || status?.kind === "saving"}>

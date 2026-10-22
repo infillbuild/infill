@@ -16,7 +16,7 @@ export function LockBanner({ projectId, lock, now, className }: { projectId: str
             <AlertTitle>The agent is mid-change</AlertTitle>
             <AlertDescription className="text-xs">Unbuilt edits since {relativeTime(lock.since, now)}. Read-only until it builds.</AlertDescription>
             <AlertAction className="top-1/2 -translate-y-1/2">
-                <WithTooltip label="Edit anyway. The agent is told in its next tool result.">
+                <WithTooltip label="The agent is notified">
                     <Button size="sm" variant="outline" disabled={takeOver.isPending} onClick={() => takeOver.mutate()}>
                         {takeOver.isPending && <Spinner />}
                         Take over

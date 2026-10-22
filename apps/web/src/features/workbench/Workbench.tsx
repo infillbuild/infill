@@ -118,7 +118,7 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
     );
     // Export and "open in slicer" take the plate on screen (plate 1 from the assembled view).
     const exportPlate = shownLayout.kind === "plate" ? shownLayout.index : 1;
-    const plateLabel = plateCount > 1 ? `Plate ${exportPlate} of ${plateCount}` : undefined;
+    const plateLabel = plateCount > 1 ? `Opens plate ${exportPlate} of ${plateCount}` : undefined;
     const slicerName = app.slicerApp === "BambuStudio" ? "Bambu Studio" : app.slicerApp;
 
     const toggleOverhangs = () => {
@@ -158,7 +158,7 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
                     </div>
                 )}
                 {preview && (
-                    <WithTooltip label={preview.error ?? "Preview: not saved until you release the slider"} side="bottom">
+                    <WithTooltip label={preview.error ? preview.error.split(":")[0] : "Not saved until you release"} side="bottom">
                         <Badge variant={preview.error ? "danger" : "brand"}>
                             {preview.busy ? <Spinner className="size-3" /> : <SlidersHorizontal className="size-3" />}
                             Preview · {preview.name} = {String(preview.value)}
@@ -168,16 +168,14 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
                 )}
                 {shownSeq && (
                     <div className="ml-auto flex shrink-0 items-center gap-2">
-                        <WithTooltip label={plateLabel} side="bottom">
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                nativeButton={false}
-                                render={<a href={downloadUrl(projectId, "3mf", viewingSeq ?? undefined, exportPlate)} />}
-                            >
-                                <Download /> 3MF{plateCount > 1 ? ` · plate ${exportPlate}` : ""}
-                            </Button>
-                        </WithTooltip>
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            nativeButton={false}
+                            render={<a href={downloadUrl(projectId, "3mf", viewingSeq ?? undefined, exportPlate)} />}
+                        >
+                            <Download /> 3MF{plateCount > 1 ? ` · plate ${exportPlate}` : ""}
+                        </Button>
                         <WithTooltip label={plateLabel} side="bottom">
                             <Button size="sm" onClick={sendToSlicer} disabled={openInSlicer.isPending}>
                                 {openInSlicer.isPending ? <Spinner /> : <ExternalLink />}

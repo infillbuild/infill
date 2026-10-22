@@ -30,7 +30,7 @@ function WorkbenchLayout() {
                 <div className="flex h-12 items-center gap-2 px-4">
                     <img src="/logo.svg" alt="" className="size-5" />
                     <span className="text-sm font-semibold tracking-tight">Infill</span>
-                    <WithTooltip label={connected ? "Connected to server" : "Disconnected. Reconnecting…"} side="right">
+                    <WithTooltip label={connected ? "Connected" : "Reconnecting…"} side="right">
                         <span
                             role="status"
                             aria-label={connected ? "Connected to server" : "Disconnected. Reconnecting…"}
