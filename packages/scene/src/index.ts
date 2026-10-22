@@ -195,7 +195,11 @@ export class PartScene {
         fill.position.set(220, 140, 120);
         this.scene.add(fill);
 
-        this.shadowPlane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ opacity: THEMES[this.theme].shadow, transparent: true }));
+        // No depth writes: the plane only darkens, and would otherwise hide transparent overlays (selected faces) below z = 0.
+        this.shadowPlane = new THREE.Mesh(
+            new THREE.PlaneGeometry(1, 1),
+            new THREE.ShadowMaterial({ opacity: THEMES[this.theme].shadow, transparent: true, depthWrite: false }),
+        );
         this.shadowPlane.receiveShadow = true;
         this.shadowPlane.position.z = 0.02;
 
