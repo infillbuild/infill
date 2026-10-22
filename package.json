@@ -14,6 +14,7 @@
     "start": "npm run start --workspace @infill/server",
     "typecheck": "tsc -p packages/schemas && tsc -p packages/scene && tsc -p apps/server && tsc -p apps/web",
     "smoke": "tsx apps/server/scripts/smoke.ts",
+    "ui-smoke": "tsx apps/server/scripts/ui-smoke.ts",
     "examples": "tsx apps/server/scripts/examples.ts",
     "check-docs": "tsx apps/server/scripts/check-docs.ts"
   },
