@@ -30,7 +30,7 @@ export function Sidebar({
   return (
     <nav className="flex h-full w-[232px] shrink-0 flex-col border-r bg-card">
       <div className="flex h-12 items-center gap-2 px-4">
-        <img src="/favicon.svg" alt="" className="size-5" />
+        <img src="/logo.svg" alt="" className="size-5" />
         <span className="text-sm font-semibold tracking-tight">Infill</span>
         <span
           title={connected ? "Connected to server" : "Disconnected. Reconnecting…"}
