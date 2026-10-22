@@ -71,7 +71,7 @@ export class AgentRenderer {
   private ensurePage(): Promise<Page> {
     if (this.page) return this.page;
     this.page = (async () => {
-      if (!config.dev && !fs.existsSync(path.join(config.webDist, "render.html"))) {
+      if (!config.dev && !fs.existsSync(config.webServerEntry)) {
         throw new RenderUnavailable("Renders need the built web app. Run `npm run build` and restart the server.");
       }
       this.browser = await launch();
@@ -81,7 +81,7 @@ export class AgentRenderer {
       });
       const page = await this.browser.newPage({ viewport: { width: 1024, height: 768 } });
       page.on("pageerror", (err) => console.warn("[renderer] page error:", err.message));
-      await page.goto(`http://localhost:${config.port}/render.html`);
+      await page.goto(`http://localhost:${config.port}/render`);
       await page.waitForFunction(() => Boolean((window as unknown as { infill?: { ready: boolean } }).infill?.ready), null, {
         timeout: 15_000,
       });

@@ -10,12 +10,13 @@
   "dependencies": {
     "@fastify/static": "^10.1.6",
     "@fastify/websocket": "^11.3.4",
+    "@infill/scene": "*",
+    "@infill/schemas": "*",
     "@modelcontextprotocol/sdk": "^1.32.1",
     "fastify": "^5.12.5",
     "playwright-core": "^1.64.0",
-    "zod": "^4.6.5",
-    "@infill/scene": "*",
-    "@infill/schemas": "*"
+    "srvx": "^1.0.5",
+    "zod": "^4.6.5"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",

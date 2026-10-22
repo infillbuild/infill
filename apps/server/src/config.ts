@@ -13,6 +13,7 @@ function defaultDataDir(appName: string): string {
 const port = Number(process.env.INFILL_PORT ?? 7777);
 const host = process.env.INFILL_HOST ?? "127.0.0.1";
 const dataDir = process.env.INFILL_HOME ?? defaultDataDir("Infill");
+const webDist = process.env.INFILL_WEB_DIST ?? path.join(repoRoot, "apps", "web", "dist");
 
 export const config = {
   port,
@@ -29,7 +30,11 @@ export const config = {
   dev: process.env.INFILL_DEV === "1",
   webRoot: path.join(repoRoot, "apps", "web"),
   /** The built web app. Override to test a build without touching the one a running server serves. */
-  webDist: process.env.INFILL_WEB_DIST ?? path.join(repoRoot, "apps", "web", "dist"),
+  webDist,
+  /** Static files of the build (scripts, styles, images). */
+  webClientDir: path.join(webDist, "client"),
+  /** The built TanStack Start server, which renders the pages. */
+  webServerEntry: path.join(webDist, "server", "server.js"),
   uv: process.env.INFILL_UV ?? "uv",
   python: process.env.INFILL_PYTHON ?? "3.12",
   slicerApp: process.env.INFILL_SLICER ?? "BambuStudio",

@@ -2,9 +2,11 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
+import { pathToFileURL } from "node:url";
 import fastifyStatic from "@fastify/static";
 import websocket from "@fastify/websocket";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { NodeRequest, sendNodeResponse } from "srvx/node";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { config } from "./config.ts";
@@ -27,21 +29,33 @@ const renderer = new AgentRenderer();
 const app = Fastify({ logger: { level: process.env.INFILL_LOG ?? "warn" }, bodyLimit: 20 * 1024 * 1024 });
 
 // In development Vite serves the web app (and the agent's render page) from source on this port, with HMR.
+// TanStack Start's request handler, installed into Vite's middleware stack, renders the pages.
 const vite = config.dev
   ? await (await import("vite")).createServer({
       root: config.webRoot,
       configFile: path.join(config.webRoot, "vite.config.ts"),
       server: { middlewareMode: true },
-      appType: "spa",
+      appType: "custom",
     })
   : null;
 
-/** Hands a request to Vite; whatever Vite doesn't serve ends as a 404. */
-function serveFromVite(req: FastifyRequest, reply: FastifyReply) {
+// In production the built Start server renders the pages and the client build is served as static files.
+const startServer =
+  !vite && fs.existsSync(config.webServerEntry)
+    ? ((await import(pathToFileURL(config.webServerEntry).href)) as { default: { fetch: (req: Request) => Promise<Response> } }).default
+    : null;
+
+/** Renders a page of the web app: through Vite in development, the Start build otherwise. */
+async function servePage(req: FastifyRequest, reply: FastifyReply) {
   reply.hijack();
-  vite!.middlewares(req.raw, reply.raw, () => {
-    reply.raw.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "Not found" }));
-  });
+  if (vite) {
+    vite.middlewares(req.raw, reply.raw, () => {
+      reply.raw.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "Not found" }));
+    });
+    return;
+  }
+  const res = await startServer!.fetch(new NodeRequest({ req: req.raw, res: reply.raw }));
+  await sendNodeResponse(reply.raw, res);
 }
 
 // ---------------------------------------------------------------------------
@@ -251,10 +265,7 @@ app.get<{ Params: { id: string } }>("/api/links/:id", async (req) => workspace.l
 app.get<{ Params: { id: string } }>("/l/:id", async (req, reply) => {
   const link = workspace.link(req.params.id);
   const wantsHtml = (req.headers.accept ?? "").includes("text/html");
-  if (wantsHtml && vite) return serveFromVite(req, reply);
-  if (wantsHtml && fs.existsSync(path.join(config.webDist, "index.html"))) {
-    return reply.header("cache-control", "no-cache").sendFile("index.html");
-  }
+  if (wantsHtml && (vite || startServer)) return servePage(req, reply);
   return link;
 });
 
@@ -278,14 +289,21 @@ app.get("/ws", { websocket: true }, (socket) => {
 if (vite) {
   app.setNotFoundHandler((req, reply) => {
     if (req.url.startsWith("/api/") || req.url.startsWith("/mcp")) return reply.code(404).send({ error: "Not found" });
-    serveFromVite(req, reply);
+    return servePage(req, reply);
   });
-} else if (fs.existsSync(path.join(config.webDist, "index.html"))) {
-  await app.register(fastifyStatic, { root: config.webDist });
+} else if (startServer) {
+  // Hashed build assets are immutable; the pages themselves come from the Start server.
+  await app.register(fastifyStatic, {
+    root: config.webClientDir,
+    wildcard: false,
+    setHeaders: (reply, file) => {
+      if (file.includes(`${path.sep}assets${path.sep}`)) reply.header("cache-control", "public, max-age=31536000, immutable");
+    },
+  });
   app.setNotFoundHandler((req, reply) => {
     const pathname = req.url.split("?")[0] ?? "";
     const isPageRoute = !pathname.startsWith("/api/") && !pathname.startsWith("/mcp") && !/\.[a-z0-9]+$/i.test(pathname);
-    if (req.method === "GET" && isPageRoute) return reply.header("cache-control", "no-cache").sendFile("index.html");
+    if (req.method === "GET" && isPageRoute) return servePage(req, reply);
     return reply.code(404).send({ error: "Not found" });
   });
 }
