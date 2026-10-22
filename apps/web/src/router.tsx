@@ -6,7 +6,10 @@ import { errorMessage } from "@/api/client";
 import { ErrorState } from "@/components/ErrorState";
 import { routeTree } from "./routeTree.gen";
 
-/** One router and query client per request on the server, one per tab in the browser. */
+/**
+ * One router and query client per request on the server, one per tab in the browser.
+ * Start registers it for type-safe links and params in the generated routeTree.gen.ts.
+ */
 export function getRouter() {
     const queryClient = new QueryClient({
         defaultOptions: {
@@ -32,12 +35,6 @@ export function getRouter() {
     });
     setupRouterSsrQueryIntegration({ router, queryClient });
     return router;
-}
-
-declare module "@tanstack/react-router" {
-    interface Register {
-        router: ReturnType<typeof getRouter>;
-    }
 }
 
 declare module "@tanstack/react-query" {
