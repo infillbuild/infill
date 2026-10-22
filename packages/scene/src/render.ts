@@ -137,7 +137,8 @@ function drawAxes(ctx: CanvasRenderingContext2D, camera: THREE.Camera, cx: numbe
       // Pointing at or away from the viewer.
       ctx.beginPath();
       ctx.arc(cx, cy, 3, 0, Math.PI * 2);
-      v.z > 0 ? ctx.fill() : ctx.stroke();
+      if (v.z > 0) ctx.fill();
+      else ctx.stroke();
       ctx.fillText(label, cx + 6, cy - 8);
       continue;
     }

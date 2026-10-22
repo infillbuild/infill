@@ -327,7 +327,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer): McpServ
     { url: z.string().describe("The link, e.g. http://localhost:7777/l/k3f9x2 (the pasted text around it is fine too).") },
     async ({ url }) => {
       const resolved = await ws.resolveLink(parseLinkId(url));
-      const { link, latest } = resolved;
+      const { link } = resolved;
       const switched = session.projectId !== link.projectId;
       session.projectId = link.projectId;
       if (switched) ws.focus(link.projectId);

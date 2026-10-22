@@ -1,5 +1,4 @@
 import fs from "node:fs";
-import path from "node:path";
 import { chromium, type Browser, type Page } from "playwright-core";
 import type { CameraSpec, Layout } from "@infill/schemas";
 import type { DisplayOptions, RenderView } from "@infill/scene";
