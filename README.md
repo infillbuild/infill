@@ -113,7 +113,7 @@ docs/             concept brief and architecture
 ## Development
 
 ```bash
-npm run dev          # server with reload on :7777 + Vite on :5173 (proxies to the server)
+npm run dev          # server on :7777 with reload, web app served from source by Vite with HMR (no build needed)
 npm run typecheck
 npm run smoke        # drives a running server through MCP and the browser API (add --images <dir> to keep renders)
 npm run check-docs   # runs every code example in the docs tool through the worker

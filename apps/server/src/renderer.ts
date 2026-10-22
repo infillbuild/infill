@@ -71,7 +71,7 @@ export class AgentRenderer {
   private ensurePage(): Promise<Page> {
     if (this.page) return this.page;
     this.page = (async () => {
-      if (!fs.existsSync(path.join(config.webDist, "render.html"))) {
+      if (!config.dev && !fs.existsSync(path.join(config.webDist, "render.html"))) {
         throw new RenderUnavailable("Renders need the built web app. Run `npm run build` and restart the server.");
       }
       this.browser = await launch();

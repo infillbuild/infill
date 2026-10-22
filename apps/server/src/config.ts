@@ -25,6 +25,9 @@ export const config = {
   exportDir: path.join(dataDir, "exports"),
   repoRoot,
   workerDir: path.join(repoRoot, "worker"),
+  /** Development (npm run dev): Vite runs inside the server and serves the web app from source with HMR. */
+  dev: process.env.INFILL_DEV === "1",
+  webRoot: path.join(repoRoot, "apps", "web"),
   /** The built web app. Override to test a build without touching the one a running server serves. */
   webDist: process.env.INFILL_WEB_DIST ?? path.join(repoRoot, "apps", "web", "dist"),
   uv: process.env.INFILL_UV ?? "uv",

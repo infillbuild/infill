@@ -9,7 +9,7 @@
     "apps/*"
   ],
   "scripts": {
-    "dev": "npm run dev --workspace @infill/server & npm run dev --workspace @infill/web & wait",
+    "dev": "npm run dev --workspace @infill/server",
     "build": "npm run build --workspace @infill/web",
     "start": "npm run start --workspace @infill/server",
     "typecheck": "tsc -p packages/schemas && tsc -p packages/scene && tsc -p apps/server && tsc -p apps/web",

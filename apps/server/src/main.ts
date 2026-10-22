@@ -26,6 +26,24 @@ const renderer = new AgentRenderer();
 
 const app = Fastify({ logger: { level: process.env.INFILL_LOG ?? "warn" }, bodyLimit: 20 * 1024 * 1024 });
 
+// In development Vite serves the web app (and the agent's render page) from source on this port, with HMR.
+const vite = config.dev
+  ? await (await import("vite")).createServer({
+      root: config.webRoot,
+      configFile: path.join(config.webRoot, "vite.config.ts"),
+      server: { middlewareMode: true },
+      appType: "spa",
+    })
+  : null;
+
+/** Hands a request to Vite; whatever Vite doesn't serve ends as a 404. */
+function serveFromVite(req: FastifyRequest, reply: FastifyReply) {
+  reply.hijack();
+  vite!.middlewares(req.raw, reply.raw, () => {
+    reply.raw.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "Not found" }));
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Local-only guard: reject requests whose Host or Origin isn't this machine
 // (protects the MCP endpoint and API against DNS rebinding).
@@ -233,6 +251,7 @@ app.get<{ Params: { id: string } }>("/api/links/:id", async (req) => workspace.l
 app.get<{ Params: { id: string } }>("/l/:id", async (req, reply) => {
   const link = workspace.link(req.params.id);
   const wantsHtml = (req.headers.accept ?? "").includes("text/html");
+  if (wantsHtml && vite) return serveFromVite(req, reply);
   if (wantsHtml && fs.existsSync(path.join(config.webDist, "index.html"))) {
     return reply.header("cache-control", "no-cache").sendFile("index.html");
   }
@@ -253,10 +272,15 @@ app.get("/ws", { websocket: true }, (socket) => {
 });
 
 // ---------------------------------------------------------------------------
-// Built web app (production). In development, Vite serves the UI and proxies here.
+// Web app: from Vite in development, otherwise the build.
 // ---------------------------------------------------------------------------
 
-if (fs.existsSync(path.join(config.webDist, "index.html"))) {
+if (vite) {
+  app.setNotFoundHandler((req, reply) => {
+    if (req.url.startsWith("/api/") || req.url.startsWith("/mcp")) return reply.code(404).send({ error: "Not found" });
+    serveFromVite(req, reply);
+  });
+} else if (fs.existsSync(path.join(config.webDist, "index.html"))) {
   await app.register(fastifyStatic, { root: config.webDist });
   app.setNotFoundHandler((req, reply) => {
     const pathname = req.url.split("?")[0] ?? "";
@@ -286,6 +310,7 @@ geometry
 const shutdown = async () => {
   geometry.stop();
   await renderer.close();
+  await vite?.close();
   await app.close();
   process.exit(0);
 };

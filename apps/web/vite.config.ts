@@ -3,8 +3,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { fileURLToPath } from "node:url";
 
-const server = process.env.INFILL_SERVER ?? "http://localhost:7777";
-
+// No dev server of its own: in development the Infill server runs Vite in middleware mode (apps/server/src/main.ts).
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
@@ -17,14 +16,6 @@ export default defineConfig({
         main: fileURLToPath(new URL("./index.html", import.meta.url)),
         render: fileURLToPath(new URL("./render.html", import.meta.url)),
       },
-    },
-  },
-  server: {
-    port: 5173,
-    proxy: {
-      "/api": server,
-      "/mcp": server,
-      "/ws": { target: server.replace(/^http/, "ws"), ws: true },
     },
   },
 });
