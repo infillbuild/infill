@@ -1,0 +1,6 @@
+# Generated or managed by tools
+package-lock.json
+worker/uv.lock
+apps/web/src/routeTree.gen.ts
+**/dist/
+**/.venv/

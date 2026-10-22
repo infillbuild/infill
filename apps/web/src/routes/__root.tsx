@@ -13,39 +13,39 @@ const Devtools = import.meta.env.DEV ? lazy(() => import("@/components/Devtools"
 const wantsDevtools = () => import.meta.env.DEV && readFlag("infill.devtools");
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-  head: () => ({
-    meta: [{ charSet: "utf-8" }, { name: "viewport", content: "width=device-width, initial-scale=1" }, { title: "Infill" }],
-    links: [
-      { rel: "icon", type: "image/svg+xml", href: "/logo.svg" },
-      { rel: "stylesheet", href: css },
-    ],
-  }),
-  shellComponent: RootDocument,
-  component: Root,
+    head: () => ({
+        meta: [{ charSet: "utf-8" }, { name: "viewport", content: "width=device-width, initial-scale=1" }, { title: "Infill" }],
+        links: [
+            { rel: "icon", type: "image/svg+xml", href: "/logo.svg" },
+            { rel: "stylesheet", href: css },
+        ],
+    }),
+    shellComponent: RootDocument,
+    component: Root,
 });
 
 function RootDocument({ children }: { children: ReactNode }) {
-  return (
-    <html lang="en" suppressHydrationWarning>
-      <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
-        <HeadContent />
-      </head>
-      <body>
-        <div id="root">{children}</div>
-        <Scripts />
-      </body>
-    </html>
-  );
+    return (
+        <html lang="en" suppressHydrationWarning>
+            <head>
+                <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+                <HeadContent />
+            </head>
+            <body>
+                <div id="root">{children}</div>
+                <Scripts />
+            </body>
+        </html>
+    );
 }
 
 function Root() {
-  return (
-    <>
-      <Outlet />
-      {/* Below the workbench header, clear of the viewport's toolbars. */}
-      <Toaster position="top-center" offset={60} />
-      <ClientOnly>{wantsDevtools() && <Suspense>{<Devtools />}</Suspense>}</ClientOnly>
-    </>
-  );
+    return (
+        <>
+            <Outlet />
+            {/* Below the workbench header, clear of the viewport's toolbars. */}
+            <Toaster position="top-center" offset={60} />
+            <ClientOnly>{wantsDevtools() && <Suspense>{<Devtools />}</Suspense>}</ClientOnly>
+        </>
+    );
 }

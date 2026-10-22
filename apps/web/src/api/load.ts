@@ -5,11 +5,11 @@ import { isCancelledError } from "@tanstack/react-query";
  * the query, which cancels the fetch and starts a fresh one; that is not an error for the route.
  */
 export async function load<T>(fetch: () => Promise<T>): Promise<T> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await fetch();
-    } catch (err) {
-      if (!isCancelledError(err) || attempt >= 5) throw err;
+    for (let attempt = 1; ; attempt++) {
+        try {
+            return await fetch();
+        } catch (err) {
+            if (!isCancelledError(err) || attempt >= 5) throw err;
+        }
     }
-  }
 }

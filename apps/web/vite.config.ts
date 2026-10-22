@@ -8,14 +8,14 @@ import { fileURLToPath } from "node:url";
 // No dev server of its own: in development the Infill server runs Vite in middleware mode (apps/server/src/main.ts)
 // and Start's request handler renders the pages inside it.
 export default defineConfig({
-  plugins: [
-    tanstackStart({ vite: { installDevServerMiddleware: true } }),
-    react(),
-    // React Compiler: memoizes components and hooks automatically. Components that break its rules are skipped (and flagged by `npm run lint`).
-    babel({ presets: [reactCompilerPreset()] }),
-    tailwindcss(),
-  ],
-  resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
-  // three.js dominates the main bundle and Monaco its own lazy chunk (~4 MB); big chunks are fine here.
-  build: { chunkSizeWarningLimit: 4500 },
+    plugins: [
+        tanstackStart({ vite: { installDevServerMiddleware: true } }),
+        react(),
+        // React Compiler: memoizes components and hooks automatically. Components that break its rules are skipped (and flagged by `npm run lint`).
+        babel({ presets: [reactCompilerPreset()] }),
+        tailwindcss(),
+    ],
+    resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
+    // three.js dominates the main bundle and Monaco its own lazy chunk (~4 MB); big chunks are fine here.
+    build: { chunkSizeWarningLimit: 4500 },
 });

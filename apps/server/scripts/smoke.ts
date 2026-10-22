@@ -29,40 +29,40 @@ let imageCount = 0;
 type Expect = { error?: boolean; images?: number; includes?: string[]; excludes?: string[] };
 
 async function call(name: string, callArgs: Record<string, unknown>, expect: Expect = {}): Promise<string> {
-  const res = await client.callTool({ name, arguments: callArgs });
-  const content = res.content as ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[];
-  const text = content.flatMap((c) => (c.type === "text" ? [c.text] : [])).join("\n");
-  const images = content.filter((c) => c.type === "image") as { data: string }[];
-  for (const img of images) {
-    imageCount++;
-    if (imageDir) fs.writeFileSync(path.join(imageDir, `${String(imageCount).padStart(2, "0")}-${name}.png`), Buffer.from(img.data, "base64"));
-  }
-  const problems: string[] = [];
-  if (Boolean(res.isError) !== Boolean(expect.error)) problems.push(expect.error ? "expected an error" : "unexpected error");
-  if (expect.images !== undefined && images.length !== expect.images) problems.push(`expected ${expect.images} image(s), got ${images.length}`);
-  for (const s of expect.includes ?? []) if (!text.includes(s)) problems.push(`missing "${s}"`);
-  for (const s of expect.excludes ?? []) if (text.includes(s)) problems.push(`unexpected "${s}"`);
-  if (problems.length) failures++;
-  const status = problems.length ? `✗ ${problems.join("; ")}` : "✓";
-  const imageNote = images.length ? ` [${images.length} image${images.length > 1 ? "s" : ""}, ${Math.round(images[0]!.data.length * 0.75 / 1024)} KB]` : "";
-  console.log(`\n── ${name} ${status}${imageNote} ${JSON.stringify(callArgs).slice(0, 80)}\n${text}`);
-  return text;
+    const res = await client.callTool({ name, arguments: callArgs });
+    const content = res.content as ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[];
+    const text = content.flatMap((c) => (c.type === "text" ? [c.text] : [])).join("\n");
+    const images = content.filter((c) => c.type === "image") as { data: string }[];
+    for (const img of images) {
+        imageCount++;
+        if (imageDir) fs.writeFileSync(path.join(imageDir, `${String(imageCount).padStart(2, "0")}-${name}.png`), Buffer.from(img.data, "base64"));
+    }
+    const problems: string[] = [];
+    if (Boolean(res.isError) !== Boolean(expect.error)) problems.push(expect.error ? "expected an error" : "unexpected error");
+    if (expect.images !== undefined && images.length !== expect.images) problems.push(`expected ${expect.images} image(s), got ${images.length}`);
+    for (const s of expect.includes ?? []) if (!text.includes(s)) problems.push(`missing "${s}"`);
+    for (const s of expect.excludes ?? []) if (text.includes(s)) problems.push(`unexpected "${s}"`);
+    if (problems.length) failures++;
+    const status = problems.length ? `✗ ${problems.join("; ")}` : "✓";
+    const imageNote = images.length ? ` [${images.length} image${images.length > 1 ? "s" : ""}, ${Math.round((images[0]!.data.length * 0.75) / 1024)} KB]` : "";
+    console.log(`\n── ${name} ${status}${imageNote} ${JSON.stringify(callArgs).slice(0, 80)}\n${text}`);
+    return text;
 }
 
 /** The browser side: REST calls as the web app makes them. */
 async function rest(method: string, route: string, body?: unknown, headers: Record<string, string> = {}): Promise<{ status: number; json: any }> {
-  const res = await fetch(`${base}${route}`, {
-    method,
-    headers: { ...(body === undefined ? {} : { "content-type": "application/json" }), ...headers },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const json = await res.json().catch(() => null);
-  return { status: res.status, json };
+    const res = await fetch(`${base}${route}`, {
+        method,
+        headers: { ...(body === undefined ? {} : { "content-type": "application/json" }), ...headers },
+        body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const json = await res.json().catch(() => null);
+    return { status: res.status, json };
 }
 
 function check(label: string, ok: boolean, detail: unknown = ""): void {
-  if (!ok) failures++;
-  console.log(`\n── ${label} ${ok ? "✓" : `✗ ${typeof detail === "string" ? detail : JSON.stringify(detail).slice(0, 400)}`}`);
+    if (!ok) failures++;
+    console.log(`\n── ${label} ${ok ? "✓" : `✗ ${typeof detail === "string" ? detail : JSON.stringify(detail).slice(0, 400)}`}`);
 }
 
 // The M0 spike's parts use the older part(shape, name) form: they keep it, so legacy scripts stay covered.
@@ -81,7 +81,11 @@ await call("docs", { topic: "joints" }, { includes: ["hinge", "right-hand rule"]
 check("instructions drop the z = 0 rule", !instructions.includes("sit on z = 0") && instructions.includes("print_down"));
 
 // M1 flow
-const created = await call("create_project", { name: "Smoke test bracket", model: bracket }, { images: 1, includes: ["Build OK → v1", "Notes:", "older part(shape, name) form"] });
+const created = await call(
+    "create_project",
+    { name: "Smoke test bracket", model: bracket },
+    { images: 1, includes: ["Build OK → v1", "Notes:", "older part(shape, name) form"] },
+);
 const projectId = created.match(/\(id: ([^)]+)\)/)?.[1] ?? "";
 await call("view", { view_range: [1, 12] });
 await call("str_replace", { old_str: 'height = param("height", 15.0', new_str: 'height = param("height", 18.0' });
@@ -102,17 +106,17 @@ await call("render", { views: ["front"], section: { axis: "y", offset: 2 } }, { 
 
 // M3: links. The user picks the top face and a screw hole's rim in the viewport and copies a link.
 const idsText = await call("query", {
-  code: 'b = parts["Bracket"]\ntop = b.faces().sort_by(Axis.Z)[-1]\nrim = b.edges().filter_by(GeomType.CIRCLE).sort_by(Axis.X)[-1]\n[[i for i, f in enumerate(b.faces()) if f.wrapped.IsSame(top.wrapped)][0], [i for i, e in enumerate(b.edges()) if e.wrapped.IsSame(rim.wrapped)][0]]',
+    code: 'b = parts["Bracket"]\ntop = b.faces().sort_by(Axis.Z)[-1]\nrim = b.edges().filter_by(GeomType.CIRCLE).sort_by(Axis.X)[-1]\n[[i for i, f in enumerate(b.faces()) if f.wrapped.IsSame(top.wrapped)][0], [i for i, e in enumerate(b.edges()) if e.wrapped.IsSame(rim.wrapped)][0]]',
 });
 const [topFace, rimEdge] = JSON.parse(idsText.match(/\[\d+, \d+\]/)?.[0] ?? "[0, 0]") as [number, number];
 const camera = { position: [90, -120, 90], target: [0, 15, 9], up: [0, 0, 1], fov: 32 };
 const linked = await rest("POST", `/api/projects/${projectId}/links`, {
-  version: 2,
-  entities: [
-    { part: "Bracket", kind: "face", id: topFace },
-    { part: "Bracket", kind: "edge", id: rimEdge },
-  ],
-  camera,
+    version: 2,
+    entities: [
+        { part: "Bracket", kind: "face", id: topFace },
+        { part: "Bracket", kind: "edge", id: rimEdge },
+    ],
+    camera,
 });
 check("copy link (browser API)", linked.status === 200 && /\/l\/[a-z0-9]+$/.test(linked.json?.link?.url ?? ""), linked.json);
 console.log(linked.json?.text);
@@ -121,12 +125,19 @@ const described = await rest("POST", `/api/projects/${projectId}/describe`, { ve
 check("describe selection", described.status === 200 && described.json?.entities?.[0]?.label?.startsWith("vertex at"), described.json);
 const record = await rest("GET", new URL(linkUrl || base).pathname, undefined, { accept: "application/json" });
 check("link URL serves the record to JSON clients", record.status === 200 && record.json?.entities?.length === 2, record.json);
-await call("resolve_link", { url: `Bracket · top face ${linkUrl}` }, { images: 1, includes: ["top face (planar, +Z", "(the latest version)", "sort_by(Axis.Z)[-1]", "circle Ø6.6 mm"] });
+await call(
+    "resolve_link",
+    { url: `Bracket · top face ${linkUrl}` },
+    { images: 1, includes: ["top face (planar, +Z", "(the latest version)", "sort_by(Axis.Z)[-1]", "circle Ø6.6 mm"] },
+);
 await call("resolve_link", { url: "http://localhost:7777/l/zzzzzz" }, { error: true, includes: ["No link"] });
 
 // M3: the user drags the height slider (previews), then releases it: a user version, reported in since_last.
 const preview = await rest("POST", `/api/projects/${projectId}/preview`, { overrides: { height: 24 } });
-check("slider preview", preview.status === 200 && preview.json?.ok && preview.json?.parts?.[0]?.size?.[2] > 23.9, { status: preview.status, error: preview.json?.error });
+check("slider preview", preview.status === 200 && preview.json?.ok && preview.json?.parts?.[0]?.size?.[2] > 23.9, {
+    status: preview.status,
+    error: preview.json?.error,
+});
 const released = await rest("POST", `/api/projects/${projectId}/params`, { name: "height", value: 20 });
 check("slider release saves a user version", released.status === 200 && released.json?.version === 3, released.json);
 await call("view", { view_range: [12, 13] }, { includes: ["since_last", "set param height 18.0 → 20.0 mm", "→ v3", 'param("height", 20.0'] });
@@ -162,11 +173,11 @@ await call("view", { view_range: [13, 13] }, { includes: ["since_last", "reverte
 
 await call("create_project", { name: "Smoke test box", model: box }, { images: 1, includes: ["Box", "Lid"] });
 await call(
-  "query",
-  {
-    code: 'box, lid = parts["Box"], parts["Lid"]\nbb = lid.bounding_box()\nclosed = Pos(40 - bb.max.X, -bb.center().Y, 36.6) * lid\ninterference(box, closed)',
-  },
-  { includes: ["0.0"] },
+    "query",
+    {
+        code: 'box, lid = parts["Box"], parts["Lid"]\nbb = lid.bounding_box()\nclosed = Pos(40 - bb.max.X, -bb.center().Y, 36.6) * lid\ninterference(box, closed)',
+    },
+    { includes: ["0.0"] },
 );
 // Face ids come from query; highlight the box's top rim (visible from above).
 const rimText = await call("query", { code: 'b = parts["Box"]\n[i for i, f in enumerate(b.faces()) if f.center().Z > 39.9]' });
@@ -176,51 +187,66 @@ await call("render", { overhangs: true, views: ["iso"] }, { images: 1 });
 await call("list_projects", {});
 
 // Assemblies: parts, instances, joints and plates.
-const hinged = await call("create_project", { name: "Smoke test hinged box", model: hingeBox }, {
-  images: 2,
-  includes: [
-    "OK with 1 warning",
-    "Lid ×1: print_down +Z",
-    "Pin ×1 + 1 spare",
-    "fits build volume ✓",
-    "supports: none",
-    'Instances (assembled "',
-    "Pin ↔ Box (sliding): radial gap 0.20 mm",
-    "swings freely from 0° to 110° ✓; at the start Lid moves toward +Z (up)",
-    "Lid ↔ Box (rest): resting ✓",
-    "Plate 1 (PLA): ",
-    "Pin ×2",
-    "Plate 1, every copy in its print orientation",
-    "tall but only 3.0 mm wide",
-  ],
-  excludes: ["PROBLEMS", "older part(shape"],
-});
+const hinged = await call(
+    "create_project",
+    { name: "Smoke test hinged box", model: hingeBox },
+    {
+        images: 2,
+        includes: [
+            "OK with 1 warning",
+            "Lid ×1: print_down +Z",
+            "Pin ×1 + 1 spare",
+            "fits build volume ✓",
+            "supports: none",
+            'Instances (assembled "',
+            "Pin ↔ Box (sliding): radial gap 0.20 mm",
+            "swings freely from 0° to 110° ✓; at the start Lid moves toward +Z (up)",
+            "Lid ↔ Box (rest): resting ✓",
+            "Plate 1 (PLA): ",
+            "Pin ×2",
+            "Plate 1, every copy in its print orientation",
+            "tall but only 3.0 mm wide",
+        ],
+        excludes: ["PROBLEMS", "older part(shape"],
+    },
+);
 const hingedId = hinged.match(/\(id: ([^)]+)\)/)?.[1] ?? "";
 await call("render", { layout: "plates", overhangs: true }, { images: 1, includes: ["plate 1 of 1", "in print orientation", "overhangs in red"] });
 await call("render", { layout: "assembled", views: ["iso"], labels: true }, { images: 1, includes: ["assembled"] });
 await call("render", { layout: "plates", zoom: 2, views: ["top"] }, { images: 1, includes: ["zoom 2×"] });
 await call("render", { plate: 2 }, { error: true, includes: ["no plate 2"] });
 await call(
-  "query",
-  { code: 'print(sorted(instances), assembly.name)\nprint(round(printed["Lid"].bounding_box().min.Z, 3))\nmake_pin().bounding_box().size' },
-  { includes: ["['Box', 'Lid', 'Pin']", "0.0", "Vector"] },
+    "query",
+    { code: 'print(sorted(instances), assembly.name)\nprint(round(printed["Lid"].bounding_box().min.Z, 3))\nmake_pin().bounding_box().size' },
+    { includes: ["['Box', 'Lid', 'Pin']", "0.0", "Vector"] },
 );
 await call("export", { format: "3mf", plate: 1 }, { includes: ["plate 1", "Pin (spare)", ".3mf"] });
 await call("export", { format: "step" }, { includes: ["assembled", ".step"] });
 await call("export", { format: "3mf", plate: 3 }, { error: true, includes: ["no plate 3"] });
 const hingedMesh = await fetch(`${base}/api/projects/${hingedId}/versions/1/mesh`).then((r) => r.json() as Promise<any>);
 check(
-  "mesh carries instances and plates",
-  hingedMesh.instances?.length === 3 && hingedMesh.plates?.length === 1 && hingedMesh.plates[0].items.length === 4 && hingedMesh.instances[0].matrix.length === 16,
-  { instances: hingedMesh.instances?.length, plates: hingedMesh.plates?.map((p: any) => p.items.length) },
+    "mesh carries instances and plates",
+    hingedMesh.instances?.length === 3 &&
+        hingedMesh.plates?.length === 1 &&
+        hingedMesh.plates[0].items.length === 4 &&
+        hingedMesh.instances[0].matrix.length === 16,
+    { instances: hingedMesh.instances?.length, plates: hingedMesh.plates?.map((p: any) => p.items.length) },
 );
 const hingedDetail = (await rest("GET", `/api/projects/${hingedId}`)).json;
-check("versions carry joints and plates", hingedDetail.versions?.[0]?.joints?.length === 4 && hingedDetail.versions[0].plates.length === 1, hingedDetail.versions?.[0]?.joints);
+check(
+    "versions carry joints and plates",
+    hingedDetail.versions?.[0]?.joints?.length === 4 && hingedDetail.versions[0].plates.length === 1,
+    hingedDetail.versions?.[0]?.joints,
+);
 // Flip the hinge axis: the lid now swings into the box. A collision inside the range is a problem, with a hint.
 await call("str_replace", { old_str: "Axis((0, AX_Y, AX_Z), (-1, 0, 0))", new_str: "Axis((0, AX_Y, AX_Z), (1, 0, 0))" });
-await call("build", { summary: "Hinge axis flipped (wrong)", render: false }, {
-  includes: ["PROBLEMS: 1 problem", "Lid collides with Box at 5°", "moves toward -Z (down)", "try range=(0, -110)"],
-});
+await call(
+    "build",
+    { summary: "Hinge axis flipped (wrong)", render: false },
+    {
+        includes: ["PROBLEMS: 1 problem", "Lid collides with Box at 5°", "moves toward -Z (down)", "try range=(0, -110)"],
+    },
+);
 await call("undo_edit", {});
 await call("build", { summary: "Hinge axis restored", render: false }, { includes: ["swings freely from 0° to 110°"], excludes: ["PROBLEMS"] });
 // Picking another printer in the browser rebuilds the open project, so its plates follow the build volume.
@@ -229,26 +255,34 @@ const otherPrinter = startProfile.printer.id === "bambu-a1-mini" ? "bambu-p1s" :
 await rest("PUT", "/api/profile", { printerId: otherPrinter, materialId: startProfile.material.id, projectId: hingedId });
 let rebuilt: any = null;
 for (let i = 0; i < 60 && !rebuilt; i++) {
-  await new Promise((r) => setTimeout(r, 500));
-  rebuilt = (await rest("GET", `/api/projects/${hingedId}`)).json.versions.find((v: any) => v.summary.startsWith("Rebuilt for"));
+    await new Promise((r) => setTimeout(r, 500));
+    rebuilt = (await rest("GET", `/api/projects/${hingedId}`)).json.versions.find((v: any) => v.summary.startsWith("Rebuilt for"));
 }
 const rebuiltMesh = rebuilt ? await fetch(`${base}/api/projects/${hingedId}/versions/${rebuilt.seq}/mesh`).then((r) => r.json() as Promise<any>) : null;
 const expectedPlate = otherPrinter === "bambu-a1-mini" ? 180 : 256;
 check("printer change rebuilds the open project for its plate", rebuilt?.author === "user" && rebuiltMesh?.plates?.[0]?.size?.[0] === expectedPlate, {
-  rebuilt: rebuilt?.summary,
-  plate: rebuiltMesh?.plates?.[0]?.size,
+    rebuilt: rebuilt?.summary,
+    plate: rebuiltMesh?.plates?.[0]?.size,
 });
 await call("list_versions", {}, { includes: ["since_last", "changed the printer profile", "rebuilt the project for"] });
 await rest("PUT", "/api/profile", { printerId: startProfile.printer.id, materialId: startProfile.material.id });
 
 // The converted sliding-lid example: a flat fit, judged against clearance("sliding").
-await call("create_project", { name: "Smoke test sliding lid", model: slideBox }, {
-  images: 1,
-  includes: ["Lid ↔ Box (sliding): flat gap 0.20 mm (sliding expects 0.20 ✓)", "OK ·"],
-});
+await call(
+    "create_project",
+    { name: "Smoke test sliding lid", model: slideBox },
+    {
+        images: 1,
+        includes: ["Lid ↔ Box (sliding): flat gap 0.20 mm (sliding expects 0.20 ✓)", "OK ·"],
+    },
+);
 
 // Deleting is browser-only: the agent has no tool for it, and can't keep using a deleted project.
-check("no delete tool for the agent", !tools.some((t) => /delete|remove/i.test(t.name)), tools.map((t) => t.name));
+check(
+    "no delete tool for the agent",
+    !tools.some((t) => /delete|remove/i.test(t.name)),
+    tools.map((t) => t.name),
+);
 const doomedText = await call("create_project", { name: "Smoke test delete me", model: bracket }, { images: 1 });
 const doomedId = doomedText.match(/id: ([^)]+)\)/)?.[1] ?? "";
 const deleted = await rest("DELETE", `/api/projects/${doomedId}`);

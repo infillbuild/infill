@@ -9,16 +9,16 @@ self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
 
 // Backgrounds match the app's card color (index.css) so the editor sits flush in the inspector.
 monaco.editor.defineTheme("infill-light", {
-  base: "vs",
-  inherit: true,
-  rules: [],
-  colors: { "editor.background": "#ffffff", "editorLineNumber.foreground": "#a6a9b2", "editor.lineHighlightBackground": "#f4f5f7" },
+    base: "vs",
+    inherit: true,
+    rules: [],
+    colors: { "editor.background": "#ffffff", "editorLineNumber.foreground": "#a6a9b2", "editor.lineHighlightBackground": "#f4f5f7" },
 });
 monaco.editor.defineTheme("infill-dark", {
-  base: "vs-dark",
-  inherit: true,
-  rules: [],
-  colors: { "editor.background": "#1c1d22", "editorLineNumber.foreground": "#5c606b", "editor.lineHighlightBackground": "#24262c" },
+    base: "vs-dark",
+    inherit: true,
+    rules: [],
+    colors: { "editor.background": "#1c1d22", "editorLineNumber.foreground": "#5c606b", "editor.lineHighlightBackground": "#24262c" },
 });
 
 export { monaco };

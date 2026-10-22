@@ -22,632 +22,636 @@ const viewArg = z.enum(["iso", "front", "top", "right", "bottom"]);
  */
 type Session = { projectId: string | null; cursor: number };
 
-const projectArg = z
-  .string()
-  .optional()
-  .describe("Project id or name. Defaults to the project opened in this session with open_project or create_project.");
+const projectArg = z.string().optional().describe("Project id or name. Defaults to the project opened in this session with open_project or create_project.");
 
 export function createMcpServer(ws: Workspace, renderer: AgentRenderer): McpServer {
-  const server = new McpServer({ name: "infill", version: "0.1.0" }, { instructions: MCP_INSTRUCTIONS });
-  const session: Session = { projectId: null, cursor: ws.latestChangeId() };
+    const server = new McpServer({ name: "infill", version: "0.1.0" }, { instructions: MCP_INSTRUCTIONS });
+    const session: Session = { projectId: null, cursor: ws.latestChangeId() };
 
-  const current = (ref?: string): ProjectSummary => {
-    if (ref) return ws.resolveProject(ref);
-    if (!session.projectId) throw new UserFacingError("No project selected. Call open_project or create_project first.");
-    return ws.resolveProject(session.projectId);
-  };
+    const current = (ref?: string): ProjectSummary => {
+        if (ref) return ws.resolveProject(ref);
+        if (!session.projectId) throw new UserFacingError("No project selected. Call open_project or create_project first.");
+        return ws.resolveProject(session.projectId);
+    };
 
-  /** Tools return text, or text plus images. */
-  const tool = <Shape extends z.ZodRawShape>(
-    name: string,
-    description: string,
-    shape: Shape,
-    run: (args: z.infer<z.ZodObject<Shape>>) => Promise<string | Content[]> | string | Content[],
-  ) => {
-    server.registerTool(name, { description, inputSchema: shape }, (async (args: z.infer<z.ZodObject<Shape>>): Promise<CallToolResult> => {
-      let result: CallToolResult;
-      try {
-        const out = await run(args);
-        result = { content: typeof out === "string" ? [{ type: "text", text: out }] : out };
-      } catch (err) {
-        const message = err instanceof UserFacingError ? err.message : `Internal error: ${err instanceof Error ? err.message : String(err)}`;
-        if (!(err instanceof UserFacingError)) console.error(`[mcp] ${name} failed`, err);
-        result = { content: [{ type: "text", text: message }], isError: true };
-      }
-      // Every result carries what the human changed since the agent's previous call.
-      const since = ws.changesSince(session.cursor, session.projectId);
-      session.cursor = Math.max(session.cursor, ws.latestChangeId());
-      if (since.length) result.content.unshift({ type: "text", text: formatSinceLast(since) });
-      return result;
-    }) as never);
-  };
+    /** Tools return text, or text plus images. */
+    const tool = <Shape extends z.ZodRawShape>(
+        name: string,
+        description: string,
+        shape: Shape,
+        run: (args: z.infer<z.ZodObject<Shape>>) => Promise<string | Content[]> | string | Content[],
+    ) => {
+        server.registerTool(name, { description, inputSchema: shape }, (async (args: z.infer<z.ZodObject<Shape>>): Promise<CallToolResult> => {
+            let result: CallToolResult;
+            try {
+                const out = await run(args);
+                result = { content: typeof out === "string" ? [{ type: "text", text: out }] : out };
+            } catch (err) {
+                const message = err instanceof UserFacingError ? err.message : `Internal error: ${err instanceof Error ? err.message : String(err)}`;
+                if (!(err instanceof UserFacingError)) console.error(`[mcp] ${name} failed`, err);
+                result = { content: [{ type: "text", text: message }], isError: true };
+            }
+            // Every result carries what the human changed since the agent's previous call.
+            const since = ws.changesSince(session.cursor, session.projectId);
+            session.cursor = Math.max(session.cursor, ws.latestChangeId());
+            if (since.length) result.content.unshift({ type: "text", text: formatSinceLast(since) });
+            return result;
+        }) as never);
+    };
 
-  // -- projects -------------------------------------------------------------
+    // -- projects -------------------------------------------------------------
 
-  tool("list_projects", "List all Infill projects with their latest version.", {}, () => {
-    const projects = ws.listProjects();
-    if (projects.length === 0) return "No projects yet. Create one with create_project.";
-    return projects
-      .map((p) => `- ${p.name} (id: ${p.id}) · ${p.latestVersion ? `v${p.latestVersion}` : "no build yet"} · updated ${p.updatedAt}`)
-      .join("\n");
-  });
-
-  tool(
-    "create_project",
-    "Create a project and open it in this session (the browser switches to it). Pass `model` to start from your own model.py; otherwise a small starter model is used. Builds immediately.",
-    {
-      name: z.string().describe("Human-readable project name, e.g. 'Pipe bracket 32 mm'."),
-      model: z.string().optional().describe("Full contents of model.py."),
-    },
-    async ({ name, model }) => {
-      const project = ws.createProject(name, model);
-      session.projectId = project.id;
-      ws.focus(project.id);
-      events.activity(project.id, "create_project", name);
-      const outcome = await ws.build(project.id, model ? "Initial model" : "Starter model", "agent");
-      const text = `Created project "${project.name}" (id: ${project.id}). Viewer: ${viewerUrl(project.id)}\n\n${formatBuild(outcome)}`;
-      return withRender(text, project.id, outcome);
-    },
-  );
-
-  tool(
-    "open_project",
-    "Open an existing project in this session. The browser switches to it.",
-    { project: z.string().describe("Project id or name.") },
-    ({ project }) => {
-      const p = ws.resolveProject(project);
-      session.projectId = p.id;
-      ws.focus(p.id);
-      events.activity(p.id, "open_project", p.name);
-      const files = Object.keys(ws.files(p.id));
-      const latest = p.latestVersion ? ws.version(p.id) : null;
-      const lines = [`Opened "${p.name}" (id: ${p.id}). Viewer: ${viewerUrl(p.id)}`, `Files: ${files.join(", ")}`];
-      if (latest) {
-        lines.push(`Latest version: v${latest.seq} "${latest.summary}"`);
-        lines.push(formatParts(latest.parts));
-      } else lines.push("No successful build yet.");
-      return lines.join("\n");
-    },
-  );
-
-  // -- editing (Anthropic text editor semantics) -------------------------------
-
-  tool(
-    "view",
-    "Show a project file with line numbers (default model.py). Use view_range [start, end] for part of a file; end -1 means to the end. Pass path '/' to list files.",
-    {
-      path: z.string().default("model.py"),
-      view_range: z.tuple([z.number().int(), z.number().int()]).optional(),
-      project: projectArg,
-    },
-    ({ path, view_range, project }) => {
-      const p = current(project);
-      if (path === "/" || path === "." || path === "") return Object.keys(ws.files(p.id)).join("\n") || "(no files)";
-      const content = ws.readFile(p.id, path);
-      if (!view_range) return numbered(content);
-      const [start, end] = view_range;
-      return numbered(content, start, end === -1 ? undefined : end);
-    },
-  );
-
-  tool(
-    "str_replace",
-    "Replace one exact occurrence of old_str with new_str in a project file. old_str must match exactly (including whitespace) and be unique. Does not build.",
-    {
-      path: z.string().default("model.py"),
-      old_str: z.string(),
-      new_str: z.string(),
-      project: projectArg,
-    },
-    ({ path, old_str, new_str, project }) => {
-      const p = current(project);
-      const { content, line } = ws.strReplace(p.id, path, old_str, new_str, "agent");
-      events.activity(p.id, "str_replace", `${path}:${line}`);
-      const end = line + new_str.split("\n").length - 1;
-      return `Edited ${path}. Snippet:\n${numbered(content, Math.max(1, line - 3), end + 3)}`;
-    },
-  );
-
-  tool(
-    "insert",
-    "Insert text after line insert_line of a project file (0 inserts at the top). Does not build.",
-    {
-      path: z.string().default("model.py"),
-      insert_line: z.number().int(),
-      new_str: z.string(),
-      project: projectArg,
-    },
-    ({ path, insert_line, new_str, project }) => {
-      const p = current(project);
-      const { content, line } = ws.insert(p.id, path, insert_line, new_str, "agent");
-      events.activity(p.id, "insert", `${path}:${line}`);
-      const end = line + new_str.split("\n").length - 1;
-      return `Inserted into ${path}. Snippet:\n${numbered(content, Math.max(1, line - 3), end + 3)}`;
-    },
-  );
-
-  tool(
-    "create",
-    "Create or overwrite a project file with file_text. Use for model.py rewrites or helper modules (e.g. parts.py, imported from model.py). Does not build.",
-    {
-      path: z.string().default("model.py"),
-      file_text: z.string(),
-      project: projectArg,
-    },
-    ({ path, file_text, project }) => {
-      const p = current(project);
-      ws.writeFile(p.id, path, file_text, "agent");
-      events.activity(p.id, "create", path);
-      return `Wrote ${path} (${file_text.split("\n").length} lines).`;
-    },
-  );
-
-  tool(
-    "undo_edit",
-    "Revert the last edit to a project file.",
-    { path: z.string().default("model.py"), project: projectArg },
-    ({ path, project }) => {
-      const p = current(project);
-      ws.undoEdit(p.id, path, "agent");
-      events.activity(p.id, "undo_edit", path);
-      return `Reverted the last edit to ${path}.`;
-    },
-  );
-
-  // -- build and versions ---------------------------------------------------
-
-  tool(
-    "build",
-    "Run model.py, save a version if it succeeds, and update the browser. Returns errors with line numbers; a headline (OK, OK with N warnings, PROBLEMS); each part checked in its print orientation (size, fits build volume, supports, thinnest wall, locations in model coordinates); instances with position, rotation and bounds; a verdict per joint; the plates; parameters; and a 4-view render of the assembly (iso + orthographic front/top/right), plus plate 1 when it looks different. Call after each batch of edits.",
-    {
-      summary: z.string().describe("One line describing what changed, like a commit message, e.g. 'Add M3 countersunk holes'. Shown in the version timeline."),
-      render: z.boolean().default(true).describe("Include the 4-view render. Set false for quick iterations when only numbers matter."),
-      project: projectArg,
-    },
-    async ({ summary, render, project }) => {
-      const p = current(project);
-      events.activity(p.id, "build", summary);
-      const outcome = await ws.build(p.id, summary, "agent");
-      return render ? withRender(formatBuild(outcome), p.id, outcome) : formatBuild(outcome);
-    },
-  );
-
-  tool(
-    "render",
-    "Render a version (default: latest) as an image. Orthographic front/top/right views and a perspective iso view, labeled with dimensions and axes. layout: the assembly (default) or a print plate, with every copy in its print orientation. Options: section cut, overhang overlay (red), face highlights (yellow, other parts dimmed), part labels.",
-    {
-      layout: z
-        .enum(["assembled", "plates"])
-        .optional()
-        .describe('"assembled" (default): instances where they go. "plates": a print plate as it will be printed; use with overhangs to check supports.'),
-      plate: z.number().int().min(1).optional().describe("Which plate (1-based) for layout \"plates\". Default 1."),
-      zoom: z
-        .number()
-        .min(0.25)
-        .max(20)
-        .optional()
-        .describe("1 (default) fits the model, or the whole plate; 2 is twice as close, around the middle. Plates are packed around their center, so zooming in on a big plate shows small parts larger."),
-      views: z
-        .array(viewArg)
-        .optional()
-        .describe('Default: ["iso", "front", "top", "right"], or ["iso", "front", "bottom", "right"] with overhangs (they face down). One view renders larger.'),
-      section: z
-        .object({ axis: z.enum(["x", "y", "z"]), offset: z.number() })
-        .optional()
-        .describe("Cut the model with a plane at axis = offset (mm). The cut faces the matching view: x → right, y → front, z → top."),
-      overhangs: z.boolean().optional().describe("Paint overhangs steeper than the printer's limit red."),
-      highlight: z
-        .array(z.object({ part: z.string(), faces: z.array(z.number().int()).optional() }))
-        .optional()
-        .describe("Highlight parts, or faces by id (index into part.faces(), e.g. from query). Other parts are dimmed."),
-      labels: z.boolean().optional().describe("Show part names."),
-      link: z
-        .string()
-        .optional()
-        .describe("An Infill link (…/l/<id>) the user pasted: renders the latest version from the view the link was made in, with its entities highlighted."),
-      version: z.number().int().optional(),
-      project: projectArg,
-    },
-    async ({ layout, plate, zoom, views, section, overhangs, highlight, labels, link, version, project }) => {
-      if (link) {
-        const resolved = await ws.resolveLink(parseLinkId(link));
-        events.activity(resolved.link.projectId, "render", `link ${resolved.link.id}`);
-        return [await renderLink(resolved), { type: "text", text: `v${resolved.latest.seq} from the link's view, ${resolved.link.label} highlighted` }];
-      }
-      const p = current(project);
-      const v = ws.version(p.id, version);
-      const plates = Math.max(1, v.plates.length);
-      const onPlate = layout === "plates" || plate !== undefined;
-      const index = plate ?? 1;
-      if (onPlate && index > plates) throw new UserFacingError(`There is no plate ${index}; v${v.seq} has ${plates} plate${plates === 1 ? "" : "s"}.`);
-      events.activity(p.id, "render", [onPlate ? `plate ${index}` : "", ...(views ?? ["all views"])].filter(Boolean).join(", "));
-      const display: DisplayOptions = { section: section ?? null, overhangs, highlight, labels, overhangDeg: ws.profile().maxOverhangDeg };
-      const chosen = (views ?? (overhangs ? ["iso", "front", "bottom", "right"] : undefined)) as ViewName[] | undefined;
-      const single = chosen?.length === 1;
-      const png = await renderer.render({
-        projectId: p.id,
-        seq: v.seq,
-        views: chosen,
-        display,
-        tile: single ? [900, 675] : undefined,
-        layout: onPlate ? { kind: "plate", index } : { kind: "assembled" },
-        zoom,
-      });
-      const caption = [
-        `v${v.seq} "${v.summary}"`,
-        onPlate ? `plate ${index} of ${plates}${v.plates[index - 1] ? ` (${v.plates[index - 1]!.material})` : ""}, in print orientation` : "assembled",
-        section ? `section ${section.axis} = ${section.offset} mm` : "",
-        overhangs ? "overhangs in red" : "",
-        zoom && zoom !== 1 ? `zoom ${zoom}×` : "",
-      ]
-        .filter(Boolean)
-        .join(" · ");
-      return [image(png), { type: "text", text: caption }];
-    },
-  );
-
-  tool(
-    "query",
-    "Run Python against a version (default: latest build) and return printed output plus the value of the last expression. Available: parts (name → shape as modeled), instances (name → shape placed in the assembly), printed (name → shape in print orientation), assembly (what model() returned), the model's own functions and constants, all of build123d, interference(a, b), distance(a, b), clearance(fit), profile(). Use it to measure, check fits, try helpers and find face ids. Nothing is saved.",
-    {
-      code: z.string().describe('e.g. \'b = parts["Body"]\\nb.faces().sort_by(Axis.Z)[-1].area\''),
-      version: z.number().int().optional(),
-      project: projectArg,
-    },
-    async ({ code, version, project }) => {
-      const p = current(project);
-      events.activity(p.id, "query", code.split("\n")[0]!.slice(0, 60));
-      return ws.query(p.id, code, version);
-    },
-  );
-
-  tool("list_versions", "List saved versions of the project, newest first.", { project: projectArg }, ({ project }) => {
-    const p = current(project);
-    const versions = ws.versions(p.id);
-    if (versions.length === 0) return "No versions yet. Call build.";
-    return versions.map((v) => `v${v.seq} · ${v.author} · ${v.createdAt} · ${v.summary}`).join("\n");
-  });
-
-  tool(
-    "revert",
-    "Restore the files of an earlier version and build them as a new version.",
-    { version: z.number().int().describe("Version number, e.g. 3 for v3."), project: projectArg },
-    async ({ version, project }) => {
-      const p = current(project);
-      events.activity(p.id, "revert", `v${version}`);
-      return formatBuild(await ws.revert(p.id, version, "agent"));
-    },
-  );
-
-  // -- links ------------------------------------------------------------------------
-
-  tool(
-    "resolve_link",
-    "Resolve an Infill link the user pasted (http://localhost:…/l/<id>, often after a short description like 'Body · top face'). Returns the project, the version the link was made on, a description of each linked face/edge/vertex (type, normal or axis, size, area, center, bounding box, a query selector), where those entities are in the latest version (re-matched geometrically if the model changed since), and a render with them highlighted. Opens the link's project in this session. Call it before acting on a link.",
-    { url: z.string().describe("The link, e.g. http://localhost:7777/l/k3f9x2 (the pasted text around it is fine too).") },
-    async ({ url }) => {
-      const resolved = await ws.resolveLink(parseLinkId(url));
-      const { link } = resolved;
-      const switched = session.projectId !== link.projectId;
-      session.projectId = link.projectId;
-      if (switched) ws.focus(link.projectId);
-      events.activity(link.projectId, "resolve_link", link.label);
-      const text = formatLink(resolved, switched);
-      try {
-        return [{ type: "text", text }, await renderLink(resolved)];
-      } catch (err) {
-        return `${text}\n(Render unavailable: ${err instanceof Error ? err.message : String(err)})`;
-      }
-    },
-  );
-
-  /** The latest version, from the link's camera when it has one, with the (re-matched) entities highlighted. */
-  async function renderLink({ link, latest, matches }: ResolvedLink): Promise<Content> {
-    const current = matches ? matches.flatMap((m) => (m.current ? [m.current] : [])) : link.entities;
-    // Entities that couldn't be found are shown on the version the link was made on instead.
-    const lost = matches?.some((m) => !m.current) ?? false;
-    const seq = lost && current.length === 0 ? link.seq : latest.seq;
-    const shown = seq === link.seq ? link.entities : current;
-    const facingDown = shown.some((e) => (e.normal?.[2] ?? 0) < -0.5);
-    const views: RenderView[] = [link.camera ? "user" : "iso", "front", facingDown ? "bottom" : "top", "right"];
-    const png = await renderer.render({
-      projectId: link.projectId,
-      seq,
-      views,
-      camera: link.camera ?? undefined,
-      display: { highlight: highlights(shown), labels: new Set(latest.parts.map((p) => p.name)).size > 1 },
+    tool("list_projects", "List all Infill projects with their latest version.", {}, () => {
+        const projects = ws.listProjects();
+        if (projects.length === 0) return "No projects yet. Create one with create_project.";
+        return projects
+            .map((p) => `- ${p.name} (id: ${p.id}) · ${p.latestVersion ? `v${p.latestVersion}` : "no build yet"} · updated ${p.updatedAt}`)
+            .join("\n");
     });
-    return image(png);
-  }
 
-  // -- reference ----------------------------------------------------------------
+    tool(
+        "create_project",
+        "Create a project and open it in this session (the browser switches to it). Pass `model` to start from your own model.py; otherwise a small starter model is used. Builds immediately.",
+        {
+            name: z.string().describe("Human-readable project name, e.g. 'Pipe bracket 32 mm'."),
+            model: z.string().optional().describe("Full contents of model.py."),
+        },
+        async ({ name, model }) => {
+            const project = ws.createProject(name, model);
+            session.projectId = project.id;
+            ws.focus(project.id);
+            events.activity(project.id, "create_project", name);
+            const outcome = await ws.build(project.id, model ? "Initial model" : "Starter model", "agent");
+            const text = `Created project "${project.name}" (id: ${project.id}). Viewer: ${viewerUrl(project.id)}\n\n${formatBuild(outcome)}`;
+            return withRender(text, project.id, outcome);
+        },
+    );
 
-  tool(
-    "docs",
-    "Reference material: build123d cheat sheet, the infill helpers, FDM printing design rules, silent pitfalls, and how to inspect models. Call without a topic for the index.",
-    { topic: z.enum(DOC_TOPICS).optional() },
-    ({ topic }) => (topic ? DOCS[topic] : docsIndex()),
-  );
+    tool(
+        "open_project",
+        "Open an existing project in this session. The browser switches to it.",
+        { project: z.string().describe("Project id or name.") },
+        ({ project }) => {
+            const p = ws.resolveProject(project);
+            session.projectId = p.id;
+            ws.focus(p.id);
+            events.activity(p.id, "open_project", p.name);
+            const files = Object.keys(ws.files(p.id));
+            const latest = p.latestVersion ? ws.version(p.id) : null;
+            const lines = [`Opened "${p.name}" (id: ${p.id}). Viewer: ${viewerUrl(p.id)}`, `Files: ${files.join(", ")}`];
+            if (latest) {
+                lines.push(`Latest version: v${latest.seq} "${latest.summary}"`);
+                lines.push(formatParts(latest.parts));
+            } else lines.push("No successful build yet.");
+            return lines.join("\n");
+        },
+    );
 
-  tool("get_printer_profile", "The active printer, nozzle, material and fit clearances. The user picks these in the browser.", {}, () =>
-    describeProfile(ws.profile()),
-  );
+    // -- editing (Anthropic text editor semantics) -------------------------------
 
-  // -- output ---------------------------------------------------------------
+    tool(
+        "view",
+        "Show a project file with line numbers (default model.py). Use view_range [start, end] for part of a file; end -1 means to the end. Pass path '/' to list files.",
+        {
+            path: z.string().default("model.py"),
+            view_range: z.tuple([z.number().int(), z.number().int()]).optional(),
+            project: projectArg,
+        },
+        ({ path, view_range, project }) => {
+            const p = current(project);
+            if (path === "/" || path === "." || path === "") return Object.keys(ws.files(p.id)).join("\n") || "(no files)";
+            const content = ws.readFile(p.id, path);
+            if (!view_range) return numbered(content);
+            const [start, end] = view_range;
+            return numbered(content, start, end === -1 ? undefined : end);
+        },
+    );
 
-  tool(
-    "export",
-    "Export a version (default: latest) to a file. 3MF and STL hold one plate, laid out in print orientation (default plate 1); STEP holds the assembly as placed (or one plate with plate=n). For a Bambu printer the 3MF is a Bambu Studio project with the printer, process and filament preselected. Returns the file path.",
-    {
-      format: z.enum(["3mf", "stl", "step"]).default("3mf"),
-      plate: z.number().int().min(1).optional().describe("Which plate (1-based). See the build output's Plates section."),
-      version: z.number().int().optional(),
-      parts: z.array(z.string()).optional().describe("Only these parts, one copy each. Default: everything on the plate."),
-      project: projectArg,
-    },
-    async ({ format, plate, version, parts, project }) => {
-      const p = current(project);
-      events.activity(p.id, "export", plate ? `${format}, plate ${plate}` : format);
-      const out = await ws.export(p.id, format, version, parts, plate);
-      return `Exported v${out.version} ${exportScope(out)} (${out.parts.join(", ")}) to ${out.path} (${Math.round(out.bytes / 1024)} KB).${presetNote(out)}`;
-    },
-  );
+    tool(
+        "str_replace",
+        "Replace one exact occurrence of old_str with new_str in a project file. old_str must match exactly (including whitespace) and be unique. Does not build.",
+        {
+            path: z.string().default("model.py"),
+            old_str: z.string(),
+            new_str: z.string(),
+            project: projectArg,
+        },
+        ({ path, old_str, new_str, project }) => {
+            const p = current(project);
+            const { content, line } = ws.strReplace(p.id, path, old_str, new_str, "agent");
+            events.activity(p.id, "str_replace", `${path}:${line}`);
+            const end = line + new_str.split("\n").length - 1;
+            return `Edited ${path}. Snippet:\n${numbered(content, Math.max(1, line - 3), end + 3)}`;
+        },
+    );
 
-  tool(
-    "open_in_slicer",
-    `Export one plate of a version (default: latest version, plate 1) as 3MF and open it in ${config.slicerApp}.`,
-    {
-      plate: z.number().int().min(1).optional(),
-      version: z.number().int().optional(),
-      parts: z.array(z.string()).optional(),
-      project: projectArg,
-    },
-    async ({ plate, version, parts, project }) => {
-      const p = current(project);
-      events.activity(p.id, "open_in_slicer", plate ? `${config.slicerApp}, plate ${plate}` : config.slicerApp);
-      const out = await ws.openInSlicer(p.id, version, parts, plate);
-      return `Opened v${out.version} ${exportScope(out)} in ${config.slicerApp} (${out.path}).${presetNote(out)}`;
-    },
-  );
+    tool(
+        "insert",
+        "Insert text after line insert_line of a project file (0 inserts at the top). Does not build.",
+        {
+            path: z.string().default("model.py"),
+            insert_line: z.number().int(),
+            new_str: z.string(),
+            project: projectArg,
+        },
+        ({ path, insert_line, new_str, project }) => {
+            const p = current(project);
+            const { content, line } = ws.insert(p.id, path, insert_line, new_str, "agent");
+            events.activity(p.id, "insert", `${path}:${line}`);
+            const end = line + new_str.split("\n").length - 1;
+            return `Inserted into ${path}. Snippet:\n${numbered(content, Math.max(1, line - 3), end + 3)}`;
+        },
+    );
 
-  /**
-   * Append the standard 4-view render of the assembly to a successful build's text, plus plate 1 (iso and top)
-   * when the plates look meaningfully different: a part prints in another orientation or an instance is rotated.
-   * Rendering problems never fail a build.
-   */
-  async function withRender(text: string, projectId: string, outcome: BuildOutcome): Promise<Content[]> {
-    if (!outcome.result.ok || !outcome.version) return [{ type: "text", text }];
-    const r = outcome.result;
-    try {
-      const seq = outcome.version.seq;
-      const labels = r.instances.length > 1 || r.parts.length > 1;
-      const png = await renderer.render({ projectId, seq, display: { labels } });
-      const out: Content[] = [{ type: "text", text }, image(png)];
-      const differs = r.parts.some((p) => p.printDown && p.printDown !== "-Z") || r.instances.some((i) => i.rotation.some((a) => a !== 0));
-      if (differs && r.plates.length) {
-        const plate = await renderer.render({ projectId, seq, views: ["iso", "top"], display: { labels }, layout: { kind: "plate", index: 1 } });
-        const more = r.plates.length > 1 ? ` (of ${r.plates.length}; render(layout="plates", plate=n) for the others)` : "";
-        out.push({ type: "text", text: `Plate 1${more}, every copy in its print orientation:` }, image(plate));
-      }
-      return out;
-    } catch (err) {
-      return [{ type: "text", text: `${text}\n(Render unavailable: ${err instanceof Error ? err.message : String(err)})` }];
+    tool(
+        "create",
+        "Create or overwrite a project file with file_text. Use for model.py rewrites or helper modules (e.g. parts.py, imported from model.py). Does not build.",
+        {
+            path: z.string().default("model.py"),
+            file_text: z.string(),
+            project: projectArg,
+        },
+        ({ path, file_text, project }) => {
+            const p = current(project);
+            ws.writeFile(p.id, path, file_text, "agent");
+            events.activity(p.id, "create", path);
+            return `Wrote ${path} (${file_text.split("\n").length} lines).`;
+        },
+    );
+
+    tool("undo_edit", "Revert the last edit to a project file.", { path: z.string().default("model.py"), project: projectArg }, ({ path, project }) => {
+        const p = current(project);
+        ws.undoEdit(p.id, path, "agent");
+        events.activity(p.id, "undo_edit", path);
+        return `Reverted the last edit to ${path}.`;
+    });
+
+    // -- build and versions ---------------------------------------------------
+
+    tool(
+        "build",
+        "Run model.py, save a version if it succeeds, and update the browser. Returns errors with line numbers; a headline (OK, OK with N warnings, PROBLEMS); each part checked in its print orientation (size, fits build volume, supports, thinnest wall, locations in model coordinates); instances with position, rotation and bounds; a verdict per joint; the plates; parameters; and a 4-view render of the assembly (iso + orthographic front/top/right), plus plate 1 when it looks different. Call after each batch of edits.",
+        {
+            summary: z
+                .string()
+                .describe("One line describing what changed, like a commit message, e.g. 'Add M3 countersunk holes'. Shown in the version timeline."),
+            render: z.boolean().default(true).describe("Include the 4-view render. Set false for quick iterations when only numbers matter."),
+            project: projectArg,
+        },
+        async ({ summary, render, project }) => {
+            const p = current(project);
+            events.activity(p.id, "build", summary);
+            const outcome = await ws.build(p.id, summary, "agent");
+            return render ? withRender(formatBuild(outcome), p.id, outcome) : formatBuild(outcome);
+        },
+    );
+
+    tool(
+        "render",
+        "Render a version (default: latest) as an image. Orthographic front/top/right views and a perspective iso view, labeled with dimensions and axes. layout: the assembly (default) or a print plate, with every copy in its print orientation. Options: section cut, overhang overlay (red), face highlights (yellow, other parts dimmed), part labels.",
+        {
+            layout: z
+                .enum(["assembled", "plates"])
+                .optional()
+                .describe(
+                    '"assembled" (default): instances where they go. "plates": a print plate as it will be printed; use with overhangs to check supports.',
+                ),
+            plate: z.number().int().min(1).optional().describe('Which plate (1-based) for layout "plates". Default 1.'),
+            zoom: z
+                .number()
+                .min(0.25)
+                .max(20)
+                .optional()
+                .describe(
+                    "1 (default) fits the model, or the whole plate; 2 is twice as close, around the middle. Plates are packed around their center, so zooming in on a big plate shows small parts larger.",
+                ),
+            views: z
+                .array(viewArg)
+                .optional()
+                .describe(
+                    'Default: ["iso", "front", "top", "right"], or ["iso", "front", "bottom", "right"] with overhangs (they face down). One view renders larger.',
+                ),
+            section: z
+                .object({ axis: z.enum(["x", "y", "z"]), offset: z.number() })
+                .optional()
+                .describe("Cut the model with a plane at axis = offset (mm). The cut faces the matching view: x → right, y → front, z → top."),
+            overhangs: z.boolean().optional().describe("Paint overhangs steeper than the printer's limit red."),
+            highlight: z
+                .array(z.object({ part: z.string(), faces: z.array(z.number().int()).optional() }))
+                .optional()
+                .describe("Highlight parts, or faces by id (index into part.faces(), e.g. from query). Other parts are dimmed."),
+            labels: z.boolean().optional().describe("Show part names."),
+            link: z
+                .string()
+                .optional()
+                .describe(
+                    "An Infill link (…/l/<id>) the user pasted: renders the latest version from the view the link was made in, with its entities highlighted.",
+                ),
+            version: z.number().int().optional(),
+            project: projectArg,
+        },
+        async ({ layout, plate, zoom, views, section, overhangs, highlight, labels, link, version, project }) => {
+            if (link) {
+                const resolved = await ws.resolveLink(parseLinkId(link));
+                events.activity(resolved.link.projectId, "render", `link ${resolved.link.id}`);
+                return [await renderLink(resolved), { type: "text", text: `v${resolved.latest.seq} from the link's view, ${resolved.link.label} highlighted` }];
+            }
+            const p = current(project);
+            const v = ws.version(p.id, version);
+            const plates = Math.max(1, v.plates.length);
+            const onPlate = layout === "plates" || plate !== undefined;
+            const index = plate ?? 1;
+            if (onPlate && index > plates) throw new UserFacingError(`There is no plate ${index}; v${v.seq} has ${plates} plate${plates === 1 ? "" : "s"}.`);
+            events.activity(p.id, "render", [onPlate ? `plate ${index}` : "", ...(views ?? ["all views"])].filter(Boolean).join(", "));
+            const display: DisplayOptions = { section: section ?? null, overhangs, highlight, labels, overhangDeg: ws.profile().maxOverhangDeg };
+            const chosen = (views ?? (overhangs ? ["iso", "front", "bottom", "right"] : undefined)) as ViewName[] | undefined;
+            const single = chosen?.length === 1;
+            const png = await renderer.render({
+                projectId: p.id,
+                seq: v.seq,
+                views: chosen,
+                display,
+                tile: single ? [900, 675] : undefined,
+                layout: onPlate ? { kind: "plate", index } : { kind: "assembled" },
+                zoom,
+            });
+            const caption = [
+                `v${v.seq} "${v.summary}"`,
+                onPlate ? `plate ${index} of ${plates}${v.plates[index - 1] ? ` (${v.plates[index - 1]!.material})` : ""}, in print orientation` : "assembled",
+                section ? `section ${section.axis} = ${section.offset} mm` : "",
+                overhangs ? "overhangs in red" : "",
+                zoom && zoom !== 1 ? `zoom ${zoom}×` : "",
+            ]
+                .filter(Boolean)
+                .join(" · ");
+            return [image(png), { type: "text", text: caption }];
+        },
+    );
+
+    tool(
+        "query",
+        "Run Python against a version (default: latest build) and return printed output plus the value of the last expression. Available: parts (name → shape as modeled), instances (name → shape placed in the assembly), printed (name → shape in print orientation), assembly (what model() returned), the model's own functions and constants, all of build123d, interference(a, b), distance(a, b), clearance(fit), profile(). Use it to measure, check fits, try helpers and find face ids. Nothing is saved.",
+        {
+            code: z.string().describe("e.g. 'b = parts[\"Body\"]\\nb.faces().sort_by(Axis.Z)[-1].area'"),
+            version: z.number().int().optional(),
+            project: projectArg,
+        },
+        async ({ code, version, project }) => {
+            const p = current(project);
+            events.activity(p.id, "query", code.split("\n")[0]!.slice(0, 60));
+            return ws.query(p.id, code, version);
+        },
+    );
+
+    tool("list_versions", "List saved versions of the project, newest first.", { project: projectArg }, ({ project }) => {
+        const p = current(project);
+        const versions = ws.versions(p.id);
+        if (versions.length === 0) return "No versions yet. Call build.";
+        return versions.map((v) => `v${v.seq} · ${v.author} · ${v.createdAt} · ${v.summary}`).join("\n");
+    });
+
+    tool(
+        "revert",
+        "Restore the files of an earlier version and build them as a new version.",
+        { version: z.number().int().describe("Version number, e.g. 3 for v3."), project: projectArg },
+        async ({ version, project }) => {
+            const p = current(project);
+            events.activity(p.id, "revert", `v${version}`);
+            return formatBuild(await ws.revert(p.id, version, "agent"));
+        },
+    );
+
+    // -- links ------------------------------------------------------------------------
+
+    tool(
+        "resolve_link",
+        "Resolve an Infill link the user pasted (http://localhost:…/l/<id>, often after a short description like 'Body · top face'). Returns the project, the version the link was made on, a description of each linked face/edge/vertex (type, normal or axis, size, area, center, bounding box, a query selector), where those entities are in the latest version (re-matched geometrically if the model changed since), and a render with them highlighted. Opens the link's project in this session. Call it before acting on a link.",
+        { url: z.string().describe("The link, e.g. http://localhost:7777/l/k3f9x2 (the pasted text around it is fine too).") },
+        async ({ url }) => {
+            const resolved = await ws.resolveLink(parseLinkId(url));
+            const { link } = resolved;
+            const switched = session.projectId !== link.projectId;
+            session.projectId = link.projectId;
+            if (switched) ws.focus(link.projectId);
+            events.activity(link.projectId, "resolve_link", link.label);
+            const text = formatLink(resolved, switched);
+            try {
+                return [{ type: "text", text }, await renderLink(resolved)];
+            } catch (err) {
+                return `${text}\n(Render unavailable: ${err instanceof Error ? err.message : String(err)})`;
+            }
+        },
+    );
+
+    /** The latest version, from the link's camera when it has one, with the (re-matched) entities highlighted. */
+    async function renderLink({ link, latest, matches }: ResolvedLink): Promise<Content> {
+        const current = matches ? matches.flatMap((m) => (m.current ? [m.current] : [])) : link.entities;
+        // Entities that couldn't be found are shown on the version the link was made on instead.
+        const lost = matches?.some((m) => !m.current) ?? false;
+        const seq = lost && current.length === 0 ? link.seq : latest.seq;
+        const shown = seq === link.seq ? link.entities : current;
+        const facingDown = shown.some((e) => (e.normal?.[2] ?? 0) < -0.5);
+        const views: RenderView[] = [link.camera ? "user" : "iso", "front", facingDown ? "bottom" : "top", "right"];
+        const png = await renderer.render({
+            projectId: link.projectId,
+            seq,
+            views,
+            camera: link.camera ?? undefined,
+            display: { highlight: highlights(shown), labels: new Set(latest.parts.map((p) => p.name)).size > 1 },
+        });
+        return image(png);
     }
-  }
 
-  return server;
+    // -- reference ----------------------------------------------------------------
+
+    tool(
+        "docs",
+        "Reference material: build123d cheat sheet, the infill helpers, FDM printing design rules, silent pitfalls, and how to inspect models. Call without a topic for the index.",
+        { topic: z.enum(DOC_TOPICS).optional() },
+        ({ topic }) => (topic ? DOCS[topic] : docsIndex()),
+    );
+
+    tool("get_printer_profile", "The active printer, nozzle, material and fit clearances. The user picks these in the browser.", {}, () =>
+        describeProfile(ws.profile()),
+    );
+
+    // -- output ---------------------------------------------------------------
+
+    tool(
+        "export",
+        "Export a version (default: latest) to a file. 3MF and STL hold one plate, laid out in print orientation (default plate 1); STEP holds the assembly as placed (or one plate with plate=n). For a Bambu printer the 3MF is a Bambu Studio project with the printer, process and filament preselected. Returns the file path.",
+        {
+            format: z.enum(["3mf", "stl", "step"]).default("3mf"),
+            plate: z.number().int().min(1).optional().describe("Which plate (1-based). See the build output's Plates section."),
+            version: z.number().int().optional(),
+            parts: z.array(z.string()).optional().describe("Only these parts, one copy each. Default: everything on the plate."),
+            project: projectArg,
+        },
+        async ({ format, plate, version, parts, project }) => {
+            const p = current(project);
+            events.activity(p.id, "export", plate ? `${format}, plate ${plate}` : format);
+            const out = await ws.export(p.id, format, version, parts, plate);
+            return `Exported v${out.version} ${exportScope(out)} (${out.parts.join(", ")}) to ${out.path} (${Math.round(out.bytes / 1024)} KB).${presetNote(out)}`;
+        },
+    );
+
+    tool(
+        "open_in_slicer",
+        `Export one plate of a version (default: latest version, plate 1) as 3MF and open it in ${config.slicerApp}.`,
+        {
+            plate: z.number().int().min(1).optional(),
+            version: z.number().int().optional(),
+            parts: z.array(z.string()).optional(),
+            project: projectArg,
+        },
+        async ({ plate, version, parts, project }) => {
+            const p = current(project);
+            events.activity(p.id, "open_in_slicer", plate ? `${config.slicerApp}, plate ${plate}` : config.slicerApp);
+            const out = await ws.openInSlicer(p.id, version, parts, plate);
+            return `Opened v${out.version} ${exportScope(out)} in ${config.slicerApp} (${out.path}).${presetNote(out)}`;
+        },
+    );
+
+    /**
+     * Append the standard 4-view render of the assembly to a successful build's text, plus plate 1 (iso and top)
+     * when the plates look meaningfully different: a part prints in another orientation or an instance is rotated.
+     * Rendering problems never fail a build.
+     */
+    async function withRender(text: string, projectId: string, outcome: BuildOutcome): Promise<Content[]> {
+        if (!outcome.result.ok || !outcome.version) return [{ type: "text", text }];
+        const r = outcome.result;
+        try {
+            const seq = outcome.version.seq;
+            const labels = r.instances.length > 1 || r.parts.length > 1;
+            const png = await renderer.render({ projectId, seq, display: { labels } });
+            const out: Content[] = [{ type: "text", text }, image(png)];
+            const differs = r.parts.some((p) => p.printDown && p.printDown !== "-Z") || r.instances.some((i) => i.rotation.some((a) => a !== 0));
+            if (differs && r.plates.length) {
+                const plate = await renderer.render({ projectId, seq, views: ["iso", "top"], display: { labels }, layout: { kind: "plate", index: 1 } });
+                const more = r.plates.length > 1 ? ` (of ${r.plates.length}; render(layout="plates", plate=n) for the others)` : "";
+                out.push({ type: "text", text: `Plate 1${more}, every copy in its print orientation:` }, image(plate));
+            }
+            return out;
+        } catch (err) {
+            return [{ type: "text", text: `${text}\n(Render unavailable: ${err instanceof Error ? err.message : String(err)})` }];
+        }
+    }
+
+    return server;
 }
 
 function highlights(entities: EntityDescriptor[]): NonNullable<DisplayOptions["highlight"]> {
-  const byCopy = new Map<string, { part: string; instance?: string; faces: number[]; edges: number[]; vertices: number[] }>();
-  for (const e of entities) {
-    const key = `${e.part}\u0000${e.instance ?? ""}`;
-    const h = byCopy.get(key) ?? { part: e.part, instance: e.instance, faces: [], edges: [], vertices: [] };
-    (e.kind === "face" ? h.faces : e.kind === "edge" ? h.edges : h.vertices).push(e.id);
-    byCopy.set(key, h);
-  }
-  return [...byCopy.values()];
+    const byCopy = new Map<string, { part: string; instance?: string; faces: number[]; edges: number[]; vertices: number[] }>();
+    for (const e of entities) {
+        const key = `${e.part}\u0000${e.instance ?? ""}`;
+        const h = byCopy.get(key) ?? { part: e.part, instance: e.instance, faces: [], edges: [], vertices: [] };
+        (e.kind === "face" ? h.faces : e.kind === "edge" ? h.edges : h.vertices).push(e.id);
+        byCopy.set(key, h);
+    }
+    return [...byCopy.values()];
 }
 
 /** Accepts a full link, pasted text containing one, or a bare id. */
 export function parseLinkId(input: string): string {
-  const m = input.match(/\/l\/([a-z0-9]{4,32})\b/i) ?? input.trim().match(/^([a-z0-9]{4,32})$/i);
-  if (!m) throw new UserFacingError(`"${input.slice(0, 80)}" is not an Infill link. Links look like ${config.publicUrl}/l/k3f9x2.`);
-  return m[1]!.toLowerCase();
+    const m = input.match(/\/l\/([a-z0-9]{4,32})\b/i) ?? input.trim().match(/^([a-z0-9]{4,32})$/i);
+    if (!m) throw new UserFacingError(`"${input.slice(0, 80)}" is not an Infill link. Links look like ${config.publicUrl}/l/k3f9x2.`);
+    return m[1]!.toLowerCase();
 }
 
 function formatSinceLast(changes: ChangeRecord[]): string {
-  const lines = changes.map((c) => {
-    const [first, ...rest] = c.text.split("\n");
-    return [`- user ${first}`, ...rest.map((l) => `    ${l}`)].join("\n");
-  });
-  const edits = changes.some((c) => c.kind !== "profile");
-  return `since_last: the user changed things since your previous call${edits ? " (the project files changed; view them again before editing)" : ""}:\n${lines.join("\n")}`;
+    const lines = changes.map((c) => {
+        const [first, ...rest] = c.text.split("\n");
+        return [`- user ${first}`, ...rest.map((l) => `    ${l}`)].join("\n");
+    });
+    const edits = changes.some((c) => c.kind !== "profile");
+    return `since_last: the user changed things since your previous call${edits ? " (the project files changed; view them again before editing)" : ""}:\n${lines.join("\n")}`;
 }
 
 function formatLink({ link, latest, matches }: ResolvedLink, switched: boolean): string {
-  const lines = [
-    `Link ${link.id}: ${link.label}`,
-    `Project "${link.projectName}" (id: ${link.projectId}). Made on v${link.seq}${latest.seq === link.seq ? " (the latest version)" : `; the latest version is v${latest.seq}`}.${switched ? " This session now works on this project." : ""}`,
-    "",
-  ];
-  link.entities.forEach((e, i) => {
-    const who = e.instance && e.instance !== e.part ? `${e.instance} (part ${e.part})` : e.part;
-    lines.push(`${i + 1}. ${who} ${e.kind} ${e.id}${latest.seq === link.seq ? "" : ` (in v${link.seq})`}: ${e.label}`);
-    lines.push(`   ${entityFacts(e)}`);
-    const m: EntityMatch | null = matches?.[i] ?? null;
-    if (!matches) lines.push(`   selector: ${e.selector}`);
-    else if (!m || m.status === "missing" || !m.current) lines.push(`   in v${latest.seq}: NOT FOUND (${m?.note ?? "no match"}). The model changed; ask the user what they mean, or look at v${link.seq}.`);
-    else {
-      const c = m.current;
-      const what = m.status === "same" ? m.note : `changed: ${m.note}`;
-      lines.push(`   in v${latest.seq}: ${c.kind} ${c.id}, ${what}${m.ambiguous ? " (AMBIGUOUS: check the render)" : ""}`);
-      if (m.status !== "same") lines.push(`   now: ${c.label}; ${entityFacts(c)}`);
-      lines.push(`   selector (v${latest.seq}): ${c.selector}`);
+    const lines = [
+        `Link ${link.id}: ${link.label}`,
+        `Project "${link.projectName}" (id: ${link.projectId}). Made on v${link.seq}${latest.seq === link.seq ? " (the latest version)" : `; the latest version is v${latest.seq}`}.${switched ? " This session now works on this project." : ""}`,
+        "",
+    ];
+    link.entities.forEach((e, i) => {
+        const who = e.instance && e.instance !== e.part ? `${e.instance} (part ${e.part})` : e.part;
+        lines.push(`${i + 1}. ${who} ${e.kind} ${e.id}${latest.seq === link.seq ? "" : ` (in v${link.seq})`}: ${e.label}`);
+        lines.push(`   ${entityFacts(e)}`);
+        const m: EntityMatch | null = matches?.[i] ?? null;
+        if (!matches) lines.push(`   selector: ${e.selector}`);
+        else if (!m || m.status === "missing" || !m.current)
+            lines.push(`   in v${latest.seq}: NOT FOUND (${m?.note ?? "no match"}). The model changed; ask the user what they mean, or look at v${link.seq}.`);
+        else {
+            const c = m.current;
+            const what = m.status === "same" ? m.note : `changed: ${m.note}`;
+            lines.push(`   in v${latest.seq}: ${c.kind} ${c.id}, ${what}${m.ambiguous ? " (AMBIGUOUS: check the render)" : ""}`);
+            if (m.status !== "same") lines.push(`   now: ${c.label}; ${entityFacts(c)}`);
+            lines.push(`   selector (v${latest.seq}): ${c.selector}`);
+        }
+    });
+    const lost = matches?.some((m) => !m.current) ?? false;
+    const shownSeq = lost && !matches?.some((m) => m.current) ? link.seq : latest.seq;
+    lines.push(
+        "",
+        `Image: v${shownSeq} with the linked entities in yellow${link.camera ? "; the first view is what the user was looking at when they made the link" : ""}.`,
+        "Selectors run in query (parts[...] is available there); in model.py, select the same entity from your own variables.",
+    );
+    if (link.entities.some((e) => e.instance && e.instance !== e.part)) {
+        lines.push("Coordinates are the part's own, as modeled, before its placement in the assembly (instances[...] in query has the placed shape).");
     }
-  });
-  const lost = matches?.some((m) => !m.current) ?? false;
-  const shownSeq = lost && !matches?.some((m) => m.current) ? link.seq : latest.seq;
-  lines.push(
-    "",
-    `Image: v${shownSeq} with the linked entities in yellow${link.camera ? "; the first view is what the user was looking at when they made the link" : ""}.`,
-    "Selectors run in query (parts[...] is available there); in model.py, select the same entity from your own variables.",
-  );
-  if (link.entities.some((e) => e.instance && e.instance !== e.part)) {
-    lines.push("Coordinates are the part's own, as modeled, before its placement in the assembly (instances[...] in query has the placed shape).");
-  }
-  return lines.join("\n");
+    return lines.join("\n");
 }
 
 function entityFacts(e: EntityDescriptor): string {
-  const v = (a: [number, number, number]) => `(${a.map(f).join(", ")})`;
-  const facts = [`type ${e.type}`];
-  if (e.normal) facts.push(`normal ${v(e.normal)}`);
-  if (e.axis) facts.push(`${e.type === "line" ? "direction" : "axis"} ${v(e.axis)}`);
-  if (e.radius !== undefined) facts.push(`radius ${f(e.radius)} mm`);
-  if (e.area !== undefined) facts.push(`area ${f(e.area)} mm²`);
-  if (e.length !== undefined) facts.push(`length ${f(e.length)} mm`);
-  facts.push(`${e.kind === "vertex" ? "position" : "center"} ${v(e.center)}`);
-  if (e.kind !== "vertex") facts.push(`bbox ${e.size.map(f).join(" × ")} mm from ${v(e.bboxMin)}`);
-  if (e.adjacent) facts.push(`adjacent ${e.adjacent}`);
-  return facts.join(" · ");
+    const v = (a: [number, number, number]) => `(${a.map(f).join(", ")})`;
+    const facts = [`type ${e.type}`];
+    if (e.normal) facts.push(`normal ${v(e.normal)}`);
+    if (e.axis) facts.push(`${e.type === "line" ? "direction" : "axis"} ${v(e.axis)}`);
+    if (e.radius !== undefined) facts.push(`radius ${f(e.radius)} mm`);
+    if (e.area !== undefined) facts.push(`area ${f(e.area)} mm²`);
+    if (e.length !== undefined) facts.push(`length ${f(e.length)} mm`);
+    facts.push(`${e.kind === "vertex" ? "position" : "center"} ${v(e.center)}`);
+    if (e.kind !== "vertex") facts.push(`bbox ${e.size.map(f).join(" × ")} mm from ${v(e.bboxMin)}`);
+    if (e.adjacent) facts.push(`adjacent ${e.adjacent}`);
+    return facts.join(" · ");
 }
 
 function image(png: Buffer): Content {
-  return { type: "image", data: png.toString("base64"), mimeType: "image/png" };
+    return { type: "image", data: png.toString("base64"), mimeType: "image/png" };
 }
 
 // ---------------------------------------------------------------------------
 
 export function viewerUrl(projectId: string): string {
-  return `${config.publicUrl}/p/${projectId}`;
+    return `${config.publicUrl}/p/${projectId}`;
 }
 
 export function formatBuild(outcome: BuildOutcome): string {
-  const { result, version, unchanged } = outcome;
-  const lines: string[] = [];
-  if (!result.ok) {
-    const e = result.error;
-    lines.push("Build FAILED. No version saved.");
-    if (e) {
-      lines.push(`${e.type}: ${e.message}`);
-      if (e.line) lines.push(`at ${e.file ?? "model.py"} line ${e.line}: ${e.code ?? ""}`);
-      if (e.traceback && e.type !== "SyntaxError" && e.type !== "InfillError") lines.push("", "Traceback:", e.traceback.trim());
+    const { result, version, unchanged } = outcome;
+    const lines: string[] = [];
+    if (!result.ok) {
+        const e = result.error;
+        lines.push("Build FAILED. No version saved.");
+        if (e) {
+            lines.push(`${e.type}: ${e.message}`);
+            if (e.line) lines.push(`at ${e.file ?? "model.py"} line ${e.line}: ${e.code ?? ""}`);
+            if (e.traceback && e.type !== "SyntaxError" && e.type !== "InfillError") lines.push("", "Traceback:", e.traceback.trim());
+        }
+    } else if (unchanged && version) {
+        lines.push(`Build OK. No changes since v${version.seq} "${version.summary}".`);
+    } else if (version) {
+        lines.push(`Build OK → v${version.seq} "${version.summary}" (${Math.round(result.durationMs)} ms)`);
     }
-  } else if (unchanged && version) {
-    lines.push(`Build OK. No changes since v${version.seq} "${version.summary}".`);
-  } else if (version) {
-    lines.push(`Build OK → v${version.seq} "${version.summary}" (${Math.round(result.durationMs)} ms)`);
-  }
-  if (result.ok) {
-    lines.push(headline(result));
-    if (version?.profile) lines.push(`Printer: ${version.profile.printer.name} · ${version.profile.material.name} · ${version.profile.nozzle} mm nozzle`);
-    lines.push(formatParts(result.parts));
-    lines.push(...formatAssembly(result));
-    if (result.params.length) {
-      lines.push("Params: " + result.params.map((p) => `${p.name}=${p.value}${p.unit ? ` ${p.unit}` : ""}`).join(", "));
+    if (result.ok) {
+        lines.push(headline(result));
+        if (version?.profile) lines.push(`Printer: ${version.profile.printer.name} · ${version.profile.material.name} · ${version.profile.nozzle} mm nozzle`);
+        lines.push(formatParts(result.parts));
+        lines.push(...formatAssembly(result));
+        if (result.params.length) {
+            lines.push("Params: " + result.params.map((p) => `${p.name}=${p.value}${p.unit ? ` ${p.unit}` : ""}`).join(", "));
+        }
+        if (result.problems.length) lines.push(`Problems:\n${result.problems.map((w) => `- ${w}`).join("\n")}`);
+        lines.push(result.warnings.length ? `Warnings:\n${result.warnings.map((w) => `- ${w}`).join("\n")}` : "Warnings: none");
+        if (result.notes.length) lines.push(`Notes:\n${result.notes.map((w) => `- ${w}`).join("\n")}`);
     }
-    if (result.problems.length) lines.push(`Problems:\n${result.problems.map((w) => `- ${w}`).join("\n")}`);
-    lines.push(result.warnings.length ? `Warnings:\n${result.warnings.map((w) => `- ${w}`).join("\n")}` : "Warnings: none");
-    if (result.notes.length) lines.push(`Notes:\n${result.notes.map((w) => `- ${w}`).join("\n")}`);
-  }
-  if (result.stdout.trim()) lines.push(`stdout:\n${truncate(result.stdout.trim(), 2000)}`);
-  return lines.join("\n");
+    if (result.stdout.trim()) lines.push(`stdout:\n${truncate(result.stdout.trim(), 2000)}`);
+    return lines.join("\n");
 }
 
 /** "OK", "OK with 2 warnings" or "PROBLEMS: 1 problem, 2 warnings", then what the build contains. */
 function headline(r: BuildOutcome["result"]): string {
-  const n = (k: number, word: string) => `${k} ${word}${k === 1 ? "" : "s"}`;
-  const status = r.problems.length
-    ? `PROBLEMS: ${n(r.problems.length, "problem")}${r.warnings.length ? `, ${n(r.warnings.length, "warning")}` : ""}`
-    : r.warnings.length
-      ? `OK with ${n(r.warnings.length, "warning")}`
-      : "OK";
-  const contents = [n(r.parts.length, "part")];
-  if (r.instances.length) contents.push(n(r.instances.length, "instance"));
-  if (r.joints.length) contents.push(n(r.joints.length, "joint"));
-  if (r.plates.length) contents.push(n(r.plates.length, "plate"));
-  return `${status} · ${contents.join(", ")}`;
+    const n = (k: number, word: string) => `${k} ${word}${k === 1 ? "" : "s"}`;
+    const status = r.problems.length
+        ? `PROBLEMS: ${n(r.problems.length, "problem")}${r.warnings.length ? `, ${n(r.warnings.length, "warning")}` : ""}`
+        : r.warnings.length
+          ? `OK with ${n(r.warnings.length, "warning")}`
+          : "OK";
+    const contents = [n(r.parts.length, "part")];
+    if (r.instances.length) contents.push(n(r.instances.length, "instance"));
+    if (r.joints.length) contents.push(n(r.joints.length, "joint"));
+    if (r.plates.length) contents.push(n(r.plates.length, "plate"));
+    return `${status} · ${contents.join(", ")}`;
 }
 
 function formatParts(parts: BuildOutcome["result"]["parts"]): string {
-  if (parts.length === 0) return "Parts: none";
-  const oriented = parts.some((p) => p.printDown);
-  const materials = new Set(parts.map((p) => p.material));
-  return (
-    (oriented ? "Parts (checked in print orientation; locations are model coordinates):\n" : "Parts:\n") +
-    parts.map((p) => (p.printDown ? orientedPart(p, materials.size > 1) : legacyPart(p))).join("\n")
-  );
+    if (parts.length === 0) return "Parts: none";
+    const oriented = parts.some((p) => p.printDown);
+    const materials = new Set(parts.map((p) => p.material));
+    return (
+        (oriented ? "Parts (checked in print orientation; locations are model coordinates):\n" : "Parts:\n") +
+        parts.map((p) => (p.printDown ? orientedPart(p, materials.size > 1) : legacyPart(p))).join("\n")
+    );
 }
 
 function orientedPart(p: BuildOutcome["result"]["parts"][number], showMaterial: boolean): string {
-  const count = `×${p.count ?? 1}${p.spares ? ` + ${p.spares} spare${p.spares === 1 ? "" : "s"}` : ""}`;
-  const [x, y, z] = p.printSize ?? p.size;
-  const facts = [
-    `print_down ${p.printDown} → ${f(x)} × ${f(y)} × ${f(z)} mm as printed, fits build volume ${p.fitsBuildVolume === false ? "✗" : "✓"}`,
-    `${(p.volume / 1000).toFixed(2)} cm³, ${p.solids} solid${p.solids === 1 ? "" : "s"}${p.valid ? "" : ", INVALID"}`,
-  ];
-  if (p.supports) {
-    let supports = `overhang ${Math.round(p.overhangArea ?? 0)} mm², supports: ${p.supports}`;
-    if (p.supports === "needed") supports += ` under ${Math.round(p.supportArea ?? 0)} mm² (see warnings)`;
-    if (p.supports === "optional") supports += ` (mild, steepest ${p.steepest}°: ${p.supportsAt})`;
-    if (p.narrowOverhangs) supports += `; ${p.narrowOverhangs} narrow overhang${p.narrowOverhangs === 1 ? "" : "s"} that bridge (≤ ${p.narrowWidth} mm wide)`;
-    facts.push(supports);
-  }
-  if (p.thinnestWall != null) facts.push(`thinnest wall ${p.thinnestWall.toFixed(2)} mm (min ${(p.minWall ?? 0.8).toFixed(2)})`);
-  if (showMaterial && p.material) facts.push(p.material);
-  return `- ${p.name} ${count}: ${facts.join("; ")}`;
+    const count = `×${p.count ?? 1}${p.spares ? ` + ${p.spares} spare${p.spares === 1 ? "" : "s"}` : ""}`;
+    const [x, y, z] = p.printSize ?? p.size;
+    const facts = [
+        `print_down ${p.printDown} → ${f(x)} × ${f(y)} × ${f(z)} mm as printed, fits build volume ${p.fitsBuildVolume === false ? "✗" : "✓"}`,
+        `${(p.volume / 1000).toFixed(2)} cm³, ${p.solids} solid${p.solids === 1 ? "" : "s"}${p.valid ? "" : ", INVALID"}`,
+    ];
+    if (p.supports) {
+        let supports = `overhang ${Math.round(p.overhangArea ?? 0)} mm², supports: ${p.supports}`;
+        if (p.supports === "needed") supports += ` under ${Math.round(p.supportArea ?? 0)} mm² (see warnings)`;
+        if (p.supports === "optional") supports += ` (mild, steepest ${p.steepest}°: ${p.supportsAt})`;
+        if (p.narrowOverhangs)
+            supports += `; ${p.narrowOverhangs} narrow overhang${p.narrowOverhangs === 1 ? "" : "s"} that bridge (≤ ${p.narrowWidth} mm wide)`;
+        facts.push(supports);
+    }
+    if (p.thinnestWall != null) facts.push(`thinnest wall ${p.thinnestWall.toFixed(2)} mm (min ${(p.minWall ?? 0.8).toFixed(2)})`);
+    if (showMaterial && p.material) facts.push(p.material);
+    return `- ${p.name} ${count}: ${facts.join("; ")}`;
 }
 
 function legacyPart(p: BuildOutcome["result"]["parts"][number]): string {
-  const [x, y, z] = p.size;
-  const [mx, my, mz] = p.bboxMin;
-  const checks = [
-    p.thinnestWall != null ? `thinnest wall ${p.thinnestWall.toFixed(2)} mm` : "",
-    p.overhangArea ? `overhang ${Math.round(p.overhangArea)} mm²` : "",
-  ].filter(Boolean);
-  return `- ${p.name}: ${f(x)} × ${f(y)} × ${f(z)} mm (min corner ${f(mx)}, ${f(my)}, ${f(mz)}), volume ${(p.volume / 1000).toFixed(2)} cm³, ${p.solids} solid${p.solids === 1 ? "" : "s"}, ${p.faces} faces${p.valid ? "" : ", INVALID"}${checks.length ? `, ${checks.join(", ")}` : ""}`;
+    const [x, y, z] = p.size;
+    const [mx, my, mz] = p.bboxMin;
+    const checks = [
+        p.thinnestWall != null ? `thinnest wall ${p.thinnestWall.toFixed(2)} mm` : "",
+        p.overhangArea ? `overhang ${Math.round(p.overhangArea)} mm²` : "",
+    ].filter(Boolean);
+    return `- ${p.name}: ${f(x)} × ${f(y)} × ${f(z)} mm (min corner ${f(mx)}, ${f(my)}, ${f(mz)}), volume ${(p.volume / 1000).toFixed(2)} cm³, ${p.solids} solid${p.solids === 1 ? "" : "s"}, ${p.faces} faces${p.valid ? "" : ", INVALID"}${checks.length ? `, ${checks.join(", ")}` : ""}`;
 }
 
 function formatAssembly(r: BuildOutcome["result"]): string[] {
-  const lines: string[] = [];
-  if (r.instances.length) {
-    lines.push(r.assembly?.legacy ? "Instances (as modeled):" : `Instances (assembled${r.assembly ? ` "${r.assembly.name}"` : ""}):`);
-    for (const i of r.instances) {
-      const at = `at (${i.position.map(f).join(", ")})`;
-      const rot = i.rotation.some((a) => a !== 0) ? `, rotated (${i.rotation.map(f).join(", ")})°` : "";
-      const occ = ["x", "y", "z"].map((axis, k) => `${axis} ${f(i.boundsMin[k]!)}..${f(i.boundsMax[k]!)}`).join(", ");
-      lines.push(`- ${i.name}${i.name === i.part ? "" : ` (${i.part})`} ${at}${rot}; occupies ${occ}`);
+    const lines: string[] = [];
+    if (r.instances.length) {
+        lines.push(r.assembly?.legacy ? "Instances (as modeled):" : `Instances (assembled${r.assembly ? ` "${r.assembly.name}"` : ""}):`);
+        for (const i of r.instances) {
+            const at = `at (${i.position.map(f).join(", ")})`;
+            const rot = i.rotation.some((a) => a !== 0) ? `, rotated (${i.rotation.map(f).join(", ")})°` : "";
+            const occ = ["x", "y", "z"].map((axis, k) => `${axis} ${f(i.boundsMin[k]!)}..${f(i.boundsMax[k]!)}`).join(", ");
+            lines.push(`- ${i.name}${i.name === i.part ? "" : ` (${i.part})`} ${at}${rot}; occupies ${occ}`);
+        }
     }
-  }
-  if (r.joints.length) {
-    lines.push("Joints:");
-    for (const j of r.joints) lines.push(`- ${j.a} ↔ ${j.b} (${j.kind}): ${j.state}`);
-  }
-  if (r.plates.length) {
-    lines.push(`Plates: ${r.plates.length}`);
-    for (const p of r.plates) {
-      lines.push(`- Plate ${p.index} (${p.material}): ${p.items.map((it) => (it.count > 1 ? `${it.part} ×${it.count}` : it.part)).join(", ")}`);
+    if (r.joints.length) {
+        lines.push("Joints:");
+        for (const j of r.joints) lines.push(`- ${j.a} ↔ ${j.b} (${j.kind}): ${j.state}`);
     }
-  }
-  return lines;
+    if (r.plates.length) {
+        lines.push(`Plates: ${r.plates.length}`);
+        for (const p of r.plates) {
+            lines.push(`- Plate ${p.index} (${p.material}): ${p.items.map((it) => (it.count > 1 ? `${it.part} ×${it.count}` : it.part)).join(", ")}`);
+        }
+    }
+    return lines;
 }
 
 function exportScope(out: ExportResult): string {
-  if (out.plate === null) return "assembled";
-  return out.plates > 1 ? `plate ${out.plate} of ${out.plates}` : "plate 1";
+    if (out.plate === null) return "assembled";
+    return out.plates > 1 ? `plate ${out.plate} of ${out.plates}` : "plate 1";
 }
 
 function presetNote(out: ExportResult): string {
-  const s = out.slicer_presets;
-  if (s) return ` Bambu Studio project: ${s.printer}, ${s.process}, ${s.filament}.`;
-  return out.path.endsWith(".3mf") ? " Plain 3MF (geometry only): no Bambu Studio presets were found for this printer and material." : "";
+    const s = out.slicer_presets;
+    if (s) return ` Bambu Studio project: ${s.printer}, ${s.process}, ${s.filament}.`;
+    return out.path.endsWith(".3mf") ? " Plain 3MF (geometry only): no Bambu Studio presets were found for this printer and material." : "";
 }
 
 function f(n: number): string {
-  return Number.isInteger(n) ? String(n) : n.toFixed(2);
+    return Number.isInteger(n) ? String(n) : n.toFixed(2);
 }
 
 function truncate(s: string, max: number): string {
-  return s.length > max ? `${s.slice(0, max)}\n… (${s.length - max} more characters)` : s;
+    return s.length > max ? `${s.slice(0, max)}\n… (${s.length - max} more characters)` : s;
 }

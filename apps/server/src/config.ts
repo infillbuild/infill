@@ -6,8 +6,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "../../..");
 
 function defaultDataDir(appName: string): string {
-  if (process.platform === "darwin") return path.join(os.homedir(), "Library", "Application Support", appName);
-  return path.join(process.env.XDG_DATA_HOME ?? path.join(os.homedir(), ".local", "share"), appName.toLowerCase());
+    if (process.platform === "darwin") return path.join(os.homedir(), "Library", "Application Support", appName);
+    return path.join(process.env.XDG_DATA_HOME ?? path.join(os.homedir(), ".local", "share"), appName.toLowerCase());
 }
 
 const port = Number(process.env.INFILL_PORT ?? 7777);
@@ -16,29 +16,29 @@ const dataDir = process.env.INFILL_HOME ?? defaultDataDir("Infill");
 const webDist = process.env.INFILL_WEB_DIST ?? path.join(repoRoot, "apps", "web", "dist");
 
 export const config = {
-  port,
-  host,
-  publicUrl: process.env.INFILL_PUBLIC_URL ?? `http://localhost:${port}`,
-  dataDir,
-  dbPath: path.join(dataDir, "infill.db"),
-  /** Where data lived before the rename from Partsmith; moved to dataDir once (see migrate.ts). Null with INFILL_HOME set. */
-  legacyDataDir: process.env.INFILL_HOME ? null : defaultDataDir("Partsmith"),
-  exportDir: path.join(dataDir, "exports"),
-  repoRoot,
-  workerDir: path.join(repoRoot, "worker"),
-  /** Development (npm run dev): Vite runs inside the server and serves the web app from source with HMR. */
-  dev: process.env.INFILL_DEV === "1",
-  webRoot: path.join(repoRoot, "apps", "web"),
-  /** The built web app. Override to test a build without touching the one a running server serves. */
-  webDist,
-  /** Static files of the build (scripts, styles, images). */
-  webClientDir: path.join(webDist, "client"),
-  /** The built TanStack Start server, which renders the pages. */
-  webServerEntry: path.join(webDist, "server", "server.js"),
-  uv: process.env.INFILL_UV ?? "uv",
-  python: process.env.INFILL_PYTHON ?? "3.12",
-  slicerApp: process.env.INFILL_SLICER ?? "BambuStudio",
-  /** Optional Chrome/Chromium binary for agent renders (default: installed Google Chrome). */
-  chromePath: process.env.INFILL_CHROME ?? null,
-  buildTimeoutMs: Number(process.env.INFILL_BUILD_TIMEOUT_MS ?? 120_000),
+    port,
+    host,
+    publicUrl: process.env.INFILL_PUBLIC_URL ?? `http://localhost:${port}`,
+    dataDir,
+    dbPath: path.join(dataDir, "infill.db"),
+    /** Where data lived before the rename from Partsmith; moved to dataDir once (see migrate.ts). Null with INFILL_HOME set. */
+    legacyDataDir: process.env.INFILL_HOME ? null : defaultDataDir("Partsmith"),
+    exportDir: path.join(dataDir, "exports"),
+    repoRoot,
+    workerDir: path.join(repoRoot, "worker"),
+    /** Development (npm run dev): Vite runs inside the server and serves the web app from source with HMR. */
+    dev: process.env.INFILL_DEV === "1",
+    webRoot: path.join(repoRoot, "apps", "web"),
+    /** The built web app. Override to test a build without touching the one a running server serves. */
+    webDist,
+    /** Static files of the build (scripts, styles, images). */
+    webClientDir: path.join(webDist, "client"),
+    /** The built TanStack Start server, which renders the pages. */
+    webServerEntry: path.join(webDist, "server", "server.js"),
+    uv: process.env.INFILL_UV ?? "uv",
+    python: process.env.INFILL_PYTHON ?? "3.12",
+    slicerApp: process.env.INFILL_SLICER ?? "BambuStudio",
+    /** Optional Chrome/Chromium binary for agent renders (default: installed Google Chrome). */
+    chromePath: process.env.INFILL_CHROME ?? null,
+    buildTimeoutMs: Number(process.env.INFILL_BUILD_TIMEOUT_MS ?? 120_000),
 };

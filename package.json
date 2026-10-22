@@ -1,34 +1,38 @@
 {
-  "name": "infill",
-  "private": true,
-  "version": "0.1.0",
-  "description": "Agent-driven CAD workbench for 3D printing",
-  "type": "module",
-  "workspaces": [
-    "packages/*",
-    "apps/*"
-  ],
-  "scripts": {
-    "dev": "npm run dev --workspace @infill/server",
-    "build": "npm run build --workspace @infill/web",
-    "start": "npm run start --workspace @infill/server",
-    "typecheck": "tsc -p packages/schemas && tsc -p packages/scene && tsc -p apps/server && tsc -p apps/web",
-    "lint": "oxlint",
-    "smoke": "tsx apps/server/scripts/smoke.ts",
-    "ui-smoke": "tsx apps/server/scripts/ui-smoke.ts",
-    "examples": "tsx apps/server/scripts/examples.ts",
-    "check-docs": "tsx apps/server/scripts/check-docs.ts"
-  },
-  "engines": {
-    "node": ">=22"
-  },
-  "devDependencies": {
-    "@tanstack/eslint-plugin-query": "^5.104.2",
-    "@tanstack/eslint-plugin-router": "^1.162.0",
-    "@types/node": "^26.6.5",
-    "oxlint": "^1.88.0",
-    "oxlint-tsgolint": "^7.0.2004",
-    "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
-  }
+    "name": "infill",
+    "private": true,
+    "version": "0.1.0",
+    "description": "Agent-driven CAD workbench for 3D printing",
+    "type": "module",
+    "workspaces": [
+        "packages/*",
+        "apps/*"
+    ],
+    "scripts": {
+        "dev": "npm run dev --workspace @infill/server",
+        "build": "npm run build --workspace @infill/web",
+        "start": "npm run start --workspace @infill/server",
+        "typecheck": "tsc -p packages/schemas && tsc -p packages/scene && tsc -p apps/server && tsc -p apps/web",
+        "lint": "oxlint",
+        "format": "prettier --write .",
+        "format:check": "prettier --check .",
+        "smoke": "tsx apps/server/scripts/smoke.ts",
+        "ui-smoke": "tsx apps/server/scripts/ui-smoke.ts",
+        "examples": "tsx apps/server/scripts/examples.ts",
+        "check-docs": "tsx apps/server/scripts/check-docs.ts"
+    },
+    "engines": {
+        "node": ">=22"
+    },
+    "devDependencies": {
+        "@tanstack/eslint-plugin-query": "^5.104.2",
+        "@tanstack/eslint-plugin-router": "^1.162.0",
+        "@types/node": "^26.6.5",
+        "oxlint": "^1.88.0",
+        "oxlint-tsgolint": "^7.0.2004",
+        "prettier": "3.9.10",
+        "prettier-plugin-tailwindcss": "0.8.1",
+        "tsx": "^4.23.15",
+        "typescript": "^7.0.2"
+    }
 }
