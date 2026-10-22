@@ -43,7 +43,8 @@ function RootDocument({ children }: { children: ReactNode }) {
 function Root() {
     return (
         <>
-            <TooltipProvider>
+            {/* Tooltips wait for a deliberate hover (Base UI's default; shadcn's provider opens them instantly). Once one is open, the next opens right away. */}
+            <TooltipProvider delay={600}>
                 <Outlet />
             </TooltipProvider>
             {/* Below the workbench header, clear of the viewport's toolbars. */}
