@@ -30,13 +30,14 @@ const app = Fastify({ logger: { level: process.env.INFILL_LOG ?? "warn" }, bodyL
 
 // In development Vite serves the web app (and the agent's render page) from source on this port, with HMR.
 // TanStack Start's request handler, installed into Vite's middleware stack, renders the pages.
+// HMR's WebSocket gets a port of its own, derived from ours, so two dev servers don't share Vite's default one.
 const vite = config.dev
     ? await (
           await import("vite")
       ).createServer({
           root: config.webRoot,
           configFile: path.join(config.webRoot, "vite.config.ts"),
-          server: { middlewareMode: true },
+          server: { middlewareMode: true, hmr: { port: config.port + 10000 } },
           appType: "custom",
       })
     : null;
