@@ -13,6 +13,7 @@ export function ConfirmDialog({
     busy = false,
     confirmDisabled = false,
     error,
+    form,
     onConfirm,
     onCancel,
 }: {
@@ -25,7 +26,9 @@ export function ConfirmDialog({
     /** Grey out the confirm button, e.g. until something was changed. */
     confirmDisabled?: boolean;
     error?: string | null;
-    onConfirm: () => void;
+    /** The id of a form in the dialog: the confirm button submits it instead of calling onConfirm. */
+    form?: string;
+    onConfirm?: () => void;
     onCancel: () => void;
 }) {
     return (
@@ -39,7 +42,13 @@ export function ConfirmDialog({
                 <AlertDialogFooter>
                     <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
                     {/* A plain button, not AlertDialogAction: that one closes the dialog before the action finishes. */}
-                    <Button variant={destructive ? "destructive" : "default"} onClick={onConfirm} disabled={busy || confirmDisabled}>
+                    <Button
+                        variant={destructive ? "destructive" : "default"}
+                        type={form ? "submit" : "button"}
+                        form={form}
+                        onClick={form ? undefined : onConfirm}
+                        disabled={busy || confirmDisabled}
+                    >
                         {busy && <Loader2 className="animate-spin" />}
                         {confirmLabel}
                     </Button>

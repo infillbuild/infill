@@ -8,6 +8,7 @@ import { appStateQuery } from "@/api/app";
 import { profileQuery, useSetProfile } from "@/api/profile";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useLive } from "@/stores/live";
 
@@ -62,67 +63,76 @@ export function PrinterPicker() {
                 confirmDisabled={!changed}
                 busy={setProfile.isPending}
                 error={setProfile.error?.message ?? null}
-                onConfirm={() => void submit()}
+                form="printer-form"
                 onCancel={() => setOpen(false)}
             >
-                <form onSubmit={(e) => void submit(e)} className="space-y-3">
-                    <div className="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-2 text-foreground">
-                        <label htmlFor="printer-select">Printer</label>
+                <form id="printer-form" onSubmit={(e) => void submit(e)}>
+                    <FieldGroup className="gap-4">
                         <Controller
                             control={form.control}
                             name="printerId"
-                            render={({ field }) => (
-                                <Select value={field.value} onValueChange={field.onChange}>
-                                    <SelectTrigger id="printer-select" className="w-full" onBlur={field.onBlur}>
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {data.printers.map((p) => (
-                                            <SelectItem key={p.id} value={p.id}>
-                                                {p.name}
-                                                <span className="text-muted-foreground">{p.buildVolume.slice(0, 2).join(" × ")} mm</span>
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
+                            render={({ field, fieldState }) => (
+                                <Field data-invalid={fieldState.invalid}>
+                                    <FieldLabel htmlFor="printer-select" className="text-foreground">
+                                        Printer
+                                    </FieldLabel>
+                                    <Select name={field.name} value={field.value} onValueChange={field.onChange}>
+                                        <SelectTrigger id="printer-select" className="w-full" aria-invalid={fieldState.invalid} onBlur={field.onBlur}>
+                                            <SelectValue placeholder="Pick a printer" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {data.printers.map((p) => (
+                                                <SelectItem key={p.id} value={p.id}>
+                                                    {p.name}
+                                                    <span className="text-muted-foreground">{p.buildVolume.slice(0, 2).join(" × ")} mm</span>
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                    {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
+                                </Field>
                             )}
                         />
-                        <label htmlFor="material-select">Material</label>
                         <Controller
                             control={form.control}
                             name="materialId"
-                            render={({ field }) => (
-                                <Select value={field.value} onValueChange={field.onChange}>
-                                    <SelectTrigger id="material-select" className="w-full" onBlur={field.onBlur}>
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {data.materials.map((m) => (
-                                            <SelectItem key={m.id} value={m.id}>
-                                                {m.name}
-                                                <span className="text-muted-foreground">sliding fit {m.clearances.sliding} mm</span>
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
+                            render={({ field, fieldState }) => (
+                                <Field data-invalid={fieldState.invalid}>
+                                    <FieldLabel htmlFor="material-select" className="text-foreground">
+                                        Material
+                                    </FieldLabel>
+                                    <Select name={field.name} value={field.value} onValueChange={field.onChange}>
+                                        <SelectTrigger id="material-select" className="w-full" aria-invalid={fieldState.invalid} onBlur={field.onBlur}>
+                                            <SelectValue placeholder="Pick a material" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {data.materials.map((m) => (
+                                                <SelectItem key={m.id} value={m.id}>
+                                                    {m.name}
+                                                    <span className="text-muted-foreground">sliding fit {m.clearances.sliding} mm</span>
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                    {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
+                                </Field>
                             )}
                         />
-                    </div>
-                    {changed ? (
-                        <p>
-                            {openProject ? (
-                                <>“{openProject.name}” is rebuilt now as a new version, and other projects on their next build: </>
+                        <FieldDescription>
+                            {changed ? (
+                                <>
+                                    {openProject ? (
+                                        <>“{openProject.name}” is rebuilt now as a new version, and other projects on their next build: </>
+                                    ) : (
+                                        "Projects use it from their next build: "
+                                    )}
+                                    clearances, printability checks and the plate layout follow the printer and material. The agent is told about the change.
+                                </>
                             ) : (
-                                "Projects use it from their next build: "
+                                "Clearances, printability checks and the plate layout follow the printer and material. Pick another one to switch; the open project is then rebuilt."
                             )}
-                            clearances, printability checks and the plate layout follow the printer and material. The agent is told about the change.
-                        </p>
-                    ) : (
-                        <p>
-                            Clearances, printability checks and the plate layout follow the printer and material. Pick another one to switch; the open project
-                            is then rebuilt.
-                        </p>
-                    )}
+                        </FieldDescription>
+                    </FieldGroup>
                 </form>
             </ConfirmDialog>
         </div>
