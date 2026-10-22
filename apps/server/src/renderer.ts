@@ -22,7 +22,7 @@ export class RenderUnavailable extends Error {}
 
 /**
  * Renders model images for the agent with the same scene code as the browser viewport,
- * by driving a warm headless Chrome page (apps/web/render.html).
+ * by driving a warm headless Chrome page (the web app's /render route, apps/web/src/routes/render.tsx).
  */
 export class AgentRenderer {
   private browser: Browser | null = null;

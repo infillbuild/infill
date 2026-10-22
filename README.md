@@ -100,7 +100,7 @@ Browser ◀──WebSocket─────┘ live events, meshes
 
 ```
 apps/server       Fastify server: MCP endpoint, REST API, WebSocket events, SQLite store, worker manager
-apps/web          React + Tailwind UI (shadcn/ui on Radix; add components with npx shadcn add <name> in apps/web)
+apps/web          TanStack Start app: React, TanStack Router + Query, Tailwind, shadcn/ui on Radix (add components with npx shadcn add <name> in apps/web)
 packages/scene    shared three.js scene: browser viewport and headless agent renders
 packages/schemas  Zod schemas and shared types
 worker/           Python geometry worker + `infill` helper library
@@ -113,7 +113,9 @@ docs/             concept brief and architecture
 ```bash
 npm run dev          # server on :7777 with reload, web app served from source by Vite with HMR (no build needed)
 npm run typecheck
+npm run lint         # oxlint, with the React Compiler, hooks and TanStack rules for the web app
 npm run smoke        # drives a running server through MCP and the browser API (add --images <dir> to keep renders)
+npm run ui-smoke     # drives the web app in headless Chrome (pass the server URL, e.g. http://localhost:7777)
 npm run check-docs   # runs every code example in the docs tool through the worker
 ```
 

@@ -37,7 +37,10 @@ That boundary is the same one the hosted version needs for sandboxing, so local 
 
 ## 2. Components
 
-### Browser app (React + TypeScript, Vite)
+### Browser app (React + TypeScript, TanStack Start)
+- **Stack:** TanStack Start (TanStack Router with file-based, typed routes, on Vite), TanStack Query for server data, Zustand for live and per-project UI state, React Hook Form with Zod for forms, the React Compiler. Code is split into `api/` (the only place that calls the server), `features/` (projects, profile, workbench) and `routes/` composing them.
+- **Rendering:** the workbench routes (`/projects`, `/p/$projectId`, `/l/$linkId`) are client-only (`ssr: false`): three.js, Monaco and the WebSocket need the browser. Fastify serves the pages through Start's request handler (in development inside Vite's middleware stack, otherwise from the build), so public pages can be server-rendered later on the same origin.
+- **URL state:** the version viewed (`?v=`) and the inspector tab (`?tab=`) are in the URL. `/` opens the project last viewed in this browser.
 - **Viewport:** a React wrapper around the shared scene package (below) that adds orbit controls, picking and the copy-link action.
 - **Panels:**
   - Parameters (sliders and fields)
@@ -46,7 +49,7 @@ That boundary is the same one the hosted version needs for sandboxing, so local 
   - Printability report
   - Version timeline
   - Activity feed (live agent tool calls)
-- **Live updates:** state comes over a WebSocket. When the agent builds, the viewport updates on its own.
+- **Live updates:** events come over a WebSocket and invalidate the matching queries (data is otherwise never refetched); after a reconnect everything is refetched. When the agent builds, the viewport updates on its own. When the agent opens a project, the browser marks it and offers to open it, but never switches on its own: what's on screen is the user's.
 - **Styling:** Tailwind CSS with shadcn/ui components, or a component layer modeled on shadcn where it doesn't fit (e.g. viewport overlays). Modern minimal, keyboard-first, dark and light themes.
 - **Shared types:** shares TypeScript types and Zod schemas with the server (tool schemas, build results, events).
 
@@ -69,7 +72,7 @@ One package draws the model, for both the browser viewport and the agent's rende
 - **HTTP framework:** Fastify, for everything:
   - REST API for the browser
   - WebSocket events via `@fastify/websocket`
-  - serving the built frontend via `@fastify/static`
+  - serving the web app: pages through TanStack Start's request handler, the client build via `@fastify/static`
 - **MCP endpoint:** official MCP TypeScript SDK with the Streamable HTTP transport, mounted as a Fastify route (the transport takes Node's raw request/response, so the route hands over `request.raw` / `reply.raw`).
 - **Schemas:** Zod, which the MCP SDK already uses for tool inputs. Reuse it for Fastify validation (`fastify-type-provider-zod`) so tools, API and frontend share one set of schemas.
 - **Workspace service:** projects, files, parameters, requirements, references, links and versions. All writes go through it, and each write emits an event to the browser.
@@ -116,7 +119,7 @@ A long-lived Python process per active project. build123d is already imported, s
 ### Repository layout (monorepo)
 ```
 apps/server       Fastify server: MCP, API, WebSocket, store, worker pool, agent renderer
-apps/web          React app (Vite, Tailwind, shadcn/ui)
+apps/web          TanStack Start app (React, TanStack Router + Query, Tailwind, shadcn/ui)
 packages/scene    shared three.js scene, used by apps/web and the agent renderer
 packages/schemas  Zod schemas: tool inputs, build results, events
 worker/           Python geometry worker + infill helper library
@@ -180,7 +183,7 @@ Each requirement is text plus an optional check expression evaluated against the
 
 | Group | Tools | Notes |
 |---|---|---|
-| Project | `list_projects`, `create_project(name)`, `open_project(id)` | The browser follows the project the agent opens. |
+| Project | `list_projects`, `create_project(name)`, `open_project(id)` | The browser marks the project the agent opens; the user switches to it. |
 | Edit (text editor semantics) | `view(path, range?)`, `str_replace(path, old, new)`, `insert(path, line, text)`, `create(path, content)`, `undo_edit(path)` | Mirrors Anthropic's text editor tool. Edits only change text; nothing runs until `build`. |
 | Build and inspect | `build(summary)`, `render(views?, highlight?, section?, labels?, link?)`, `query(code)` | Renders come from the shared scene package, so they look like your viewport. `render(link=…)` shows the view a link was made from. |
 | Context | `resolve_link(url)`, `list_references()`, `view_reference(name)` | `resolve_link` turns a link you pasted into its project, version, entity descriptions and a highlighted render. There is no implicit "current selection" (see §6). |
@@ -355,7 +358,7 @@ How M2 was built, and where it differs from the plan above:
 
 - **Renders.**
   - The server drives your installed Google Chrome through `playwright-core`, so no browser download is needed. It falls back to Playwright's Chromium, then software rendering (SwiftShader).
-  - The render page (`apps/web/render.html`) is built from the same scene package as the viewport. Renders happen synchronously into a canvas with `preserveDrawingBuffer`, so there is no wait-for-frame timing issue.
+  - The render page (the web app's `/render` route) is built from the same scene package as the viewport. Renders happen synchronously into a canvas with `preserveDrawingBuffer`, so there is no wait-for-frame timing issue.
   - Front, top and right views are orthographic and annotated with dimensions and axis triads. Shadows are off in them, because a projected shadow reads as geometry.
   - A `bottom` view exists for overhangs: they face down, so top and side views never show them. `render(overhangs=true)` uses it automatically.
 - **Overhang check** (worker, `checks.py`).
@@ -390,7 +393,7 @@ How M3 was built, and where it differs from the plan above:
 - **since_last.** Human changes are stored as text in a `changes` table: param changes (with file and line), code edits (line ranges plus a short diff), reverts, take-overs and printer profile changes (global). Each MCP session keeps a cursor; every tool result, including errors, starts with the changes for the session's project since its previous call. Failed human builds are reported as such ("the build FAILED (NameError …), so no version was saved and the files contain the broken edit").
 - **Measure and section.** Measure (M) snaps to vertices and the centers of circular edges (hole spacing), else to the surface or the section plane; it shows the distance in the scene and ΔX/ΔY/ΔZ in a panel. The section control picks the axis, moves the plane within the model's bounds and can flip which side is kept.
 - **Timeline.** Older versions can be restored from the History tab or the "Viewing vN" bar; a restore is a user version and shows up in `since_last`.
-- **Testing.** `INFILL_WEB_DIST` points the server at another build of the web app, so a test server can run a new UI while another server keeps serving the old one. `npm run smoke` drives links, previews, slider releases, code saves (including a stale one), the lock and a revert through the browser API, and checks what the agent sees.
+- **Testing.** `INFILL_WEB_DIST` points the server at another build of the web app, so a test server can run a new UI while another server keeps serving the old one. `npm run smoke` drives links, previews, slider releases, code saves (including a stale one), the lock and a revert through the browser API, and checks what the agent sees. `npm run ui-smoke` drives the web app itself in headless Chrome.
 
 ### Parts, assemblies and plates: implementation notes
 How [the design](design-parts-assemblies-plates.md) was built, and where it differs:
