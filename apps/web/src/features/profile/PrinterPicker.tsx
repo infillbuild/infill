@@ -76,7 +76,12 @@ export function PrinterPicker() {
                                     <FieldLabel htmlFor="printer-select" className="text-foreground">
                                         Printer
                                     </FieldLabel>
-                                    <Select name={field.name} value={field.value} onValueChange={field.onChange}>
+                                    <Select
+                                        name={field.name}
+                                        items={data.printers.map((p) => ({ value: p.id, label: p.name }))}
+                                        value={field.value}
+                                        onValueChange={(v) => field.onChange(v)}
+                                    >
                                         <SelectTrigger id="printer-select" className="w-full" aria-invalid={fieldState.invalid} onBlur={field.onBlur}>
                                             <SelectValue placeholder="Pick a printer" />
                                         </SelectTrigger>
@@ -101,7 +106,12 @@ export function PrinterPicker() {
                                     <FieldLabel htmlFor="material-select" className="text-foreground">
                                         Material
                                     </FieldLabel>
-                                    <Select name={field.name} value={field.value} onValueChange={field.onChange}>
+                                    <Select
+                                        name={field.name}
+                                        items={data.materials.map((m) => ({ value: m.id, label: m.name }))}
+                                        value={field.value}
+                                        onValueChange={(v) => field.onChange(v)}
+                                    >
                                         <SelectTrigger id="material-select" className="w-full" aria-invalid={fieldState.invalid} onBlur={field.onBlur}>
                                             <SelectValue placeholder="Pick a material" />
                                         </SelectTrigger>

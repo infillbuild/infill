@@ -35,7 +35,6 @@ function ParamRow({ param, disabled, onPreview, onCommit }: { param: Param; disa
     const [busy, setBusy] = useState(false);
     const [text, setText] = useState<string | null>(null);
     const keyTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-    const dragging = useRef(false);
     const value = draft ?? param.value;
     const numeric = typeof param.value === "number";
     const slider = numeric && param.min !== null && param.max !== null && param.max > param.min;
@@ -160,29 +159,29 @@ function ParamRow({ param, disabled, onPreview, onCommit }: { param: Param; disa
                     min={param.min!}
                     max={param.max!}
                     step={step}
-                    value={[value as number]}
-                    onPointerDown={() => (dragging.current = true)}
-                    onValueChange={([v]) => {
-                        const r = roundTo(v!, step);
+                    value={value as number}
+                    onValueChange={(v) => {
+                        const r = roundTo(single(v), step);
                         setDraft(r);
                         onPreview(param.name, r);
                     }}
-                    onValueCommit={([v]) => {
-                        const r = roundTo(v!, step);
+                    onValueCommitted={(v, { reason }) => {
+                        const r = roundTo(single(v), step);
                         clearTimeout(keyTimer.current);
-                        if (dragging.current) {
-                            dragging.current = false;
-                            void commit(r);
-                        } else {
-                            // Arrow keys: commit once the user pauses, not on every press.
-                            keyTimer.current = setTimeout(() => void commit(r), 600);
-                        }
+                        // Arrow keys: commit once the user pauses, not on every press. Drags and clicks commit right away.
+                        if (reason === "keyboard") keyTimer.current = setTimeout(() => void commit(r), 600);
+                        else void commit(r);
                     }}
                     className="mt-2.5 mb-1"
                 />
             )}
         </div>
     );
+}
+
+/** A one-thumb slider's value (Base UI reports a number or an array). */
+function single(v: number | readonly number[]): number {
+    return typeof v === "number" ? v : v[0]!;
 }
 
 /** A step that suits both the range and the precision the defaults are written with. */

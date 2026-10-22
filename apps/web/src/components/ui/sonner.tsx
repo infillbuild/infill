@@ -1,20 +1,29 @@
 import type { CSSProperties } from "react";
+import { CircleCheckIcon, InfoIcon, Loader2Icon, OctagonXIcon, TriangleAlertIcon } from "lucide-react";
 import { Toaster as Sonner, type ToasterProps } from "sonner";
 
-// shadcn's sonner wrapper: toasts in the app's card colors, following the OS theme.
+// shadcn's sonner wrapper. Infill: follows the OS theme like the rest of the app (no next-themes).
 function Toaster(props: ToasterProps) {
     return (
         <Sonner
             theme="system"
             className="toaster group"
+            icons={{
+                success: <CircleCheckIcon className="size-4" />,
+                info: <InfoIcon className="size-4" />,
+                warning: <TriangleAlertIcon className="size-4" />,
+                error: <OctagonXIcon className="size-4" />,
+                loading: <Loader2Icon className="size-4 animate-spin" />,
+            }}
             style={
                 {
                     "--normal-bg": "var(--popover)",
                     "--normal-text": "var(--popover-foreground)",
                     "--normal-border": "var(--border)",
+                    "--border-radius": "var(--radius)",
                 } as CSSProperties
             }
-            toastOptions={{ classNames: { toast: "text-xs", actionButton: "!bg-primary !text-primary-foreground" } }}
+            toastOptions={{ classNames: { toast: "cn-toast text-xs", actionButton: "!bg-primary !text-primary-foreground" } }}
             {...props}
         />
     );

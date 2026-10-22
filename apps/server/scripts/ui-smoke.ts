@@ -100,7 +100,7 @@ try {
 
     await step("slider keys: preview, then a version", async () => {
         const before = await latestSeq();
-        await page.locator('[aria-label="height"] [role="slider"]').focus();
+        await page.getByRole("slider", { name: "height" }).focus();
         await page.keyboard.press("ArrowRight");
         await page.getByText(/Preview · height/).waitFor();
         await header(page)

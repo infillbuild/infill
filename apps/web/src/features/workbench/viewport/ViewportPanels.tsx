@@ -43,14 +43,7 @@ export function SectionPanel({
     };
     return (
         <div className={cn(panel, "flex items-center gap-2 p-1.5 text-xs", className)}>
-            <ToggleGroup
-                type="single"
-                variant="outline"
-                size="sm"
-                aria-label="Section axis"
-                value={section.axis}
-                onValueChange={(v) => v && setAxis(v as Axis)}
-            >
+            <ToggleGroup variant="outline" size="sm" aria-label="Section axis" value={[section.axis]} onValueChange={([v]) => v && setAxis(v as Axis)}>
                 {(["x", "y", "z"] as const).map((a) => (
                     <ToggleGroupItem
                         key={a}
@@ -67,11 +60,11 @@ export function SectionPanel({
                 min={lo}
                 max={hi}
                 step={step}
-                value={[section.offset]}
-                onValueChange={([v]) => onChange({ ...section, offset: v! })}
-                className="w-40"
+                value={section.offset}
+                onValueChange={(v) => onChange({ ...section, offset: typeof v === "number" ? v : v[0]! })}
+                className="w-40 data-horizontal:w-40"
             />
-            <span className="w-20 text-right font-mono tabular-nums">
+            <span className="w-20 text-right font-mono whitespace-nowrap tabular-nums">
                 {section.axis.toUpperCase()} = {mm(section.offset)}
             </span>
             <Toggle
@@ -201,21 +194,22 @@ export function ContextMenu({
     onMeasure: () => void;
     onClose: () => void;
 }) {
-    // A dropdown anchored at the click: Radix handles focus, keyboard and closing on outside clicks or Esc.
+    // A dropdown anchored at the click: Base UI handles focus, keyboard and closing on outside clicks or Esc.
     return (
         <DropdownMenu open onOpenChange={(open) => !open && onClose()}>
-            <DropdownMenuTrigger asChild>
-                <span aria-hidden className="pointer-events-none absolute size-0" style={{ left: x, top: y }} />
-            </DropdownMenuTrigger>
+            <DropdownMenuTrigger
+                nativeButton={false}
+                render={<span aria-hidden className="pointer-events-none absolute size-0" style={{ left: x, top: y }} />}
+            />
             <DropdownMenuContent align="start" sideOffset={2} className="min-w-48">
-                <DropdownMenuItem disabled={!canCopy} onSelect={onCopyLink}>
+                <DropdownMenuItem disabled={!canCopy} onClick={onCopyLink}>
                     Copy link <DropdownMenuShortcut>{MOD_KEY}L</DropdownMenuShortcut>
                 </DropdownMenuItem>
-                <DropdownMenuItem disabled={!hasSelection} onSelect={onClearSelection}>
+                <DropdownMenuItem disabled={!hasSelection} onClick={onClearSelection}>
                     Clear selection <DropdownMenuShortcut>Esc</DropdownMenuShortcut>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={onMeasure}>
+                <DropdownMenuItem onClick={onMeasure}>
                     Measure <DropdownMenuShortcut>M</DropdownMenuShortcut>
                 </DropdownMenuItem>
             </DropdownMenuContent>

@@ -414,7 +414,7 @@ export function Viewport({ mesh, theme, display, overhangs, onToggleOverhangs, f
                 </Toggle>
                 <Toggle
                     size="sm"
-                    className="h-6 min-w-0 gap-1 px-2 text-xs text-muted-foreground data-[state=on]:bg-destructive/12 data-[state=on]:text-destructive"
+                    className="h-6 min-w-0 gap-1 px-2 text-xs text-muted-foreground data-pressed:bg-destructive/12 data-pressed:text-destructive"
                     pressed={overhangs}
                     onPressedChange={onToggleOverhangs}
                     title="Show overhangs that need support"

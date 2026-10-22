@@ -33,7 +33,7 @@ export function ConfirmDialog({
 }) {
     return (
         <AlertDialog open={open} onOpenChange={(next) => !next && !busy && onCancel()}>
-            <AlertDialogContent aria-describedby={undefined}>
+            <AlertDialogContent>
                 <AlertDialogHeader>
                     <AlertDialogTitle>{title}</AlertDialogTitle>
                 </AlertDialogHeader>
