@@ -1,7 +1,0 @@
-# plan.toml
-[part."Plate"]
-down = "-Z"
-
-[part."Peg"]
-down = "-Z"
-spares = 1

@@ -1,7 +1,0 @@
-# Bridge halves print upright: pointed arches and teardrop dowel holes need no support.
-[part."Bridge half"]
-down = "-Z"
-
-# Dowels print standing on an end face (no curved overhang).
-[part."Dowel"]
-down = "-Z"

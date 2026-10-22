@@ -65,11 +65,12 @@ function check(label: string, ok: boolean, detail: unknown = ""): void {
   console.log(`\n── ${label} ${ok ? "✓" : `✗ ${typeof detail === "string" ? detail : JSON.stringify(detail).slice(0, 400)}`}`);
 }
 
-// The M0 parts use the older part(shape, name) form: they keep it, so legacy scripts stay covered.
-const bracket = fs.readFileSync(path.join(root, "spike/m0/parts/bracket.py"), "utf8");
-const box = fs.readFileSync(path.join(root, "spike/m0/parts/slide_box.py"), "utf8");
-// model() syntax: a round-2 agent's hinged box (joints, spares, print orientation) and the converted example.
-const hingeBox = fs.readFileSync(path.join(root, "spike/syntax/runs/v2-hinge-box/model.py"), "utf8");
+// The M0 spike's parts use the older part(shape, name) form: they keep it, so legacy scripts stay covered.
+const fixtures = path.join(root, "apps/server/scripts/fixtures");
+const bracket = fs.readFileSync(path.join(fixtures, "legacy_bracket.py"), "utf8");
+const box = fs.readFileSync(path.join(fixtures, "legacy_slide_box.py"), "utf8");
+// model() syntax: an agent-written hinged box from the syntax experiment (joints, spares, print orientation) and the converted example.
+const hingeBox = fs.readFileSync(path.join(fixtures, "hinge_box.py"), "utf8");
 const slideBox = fs.readFileSync(path.join(root, "examples/slide_box.py"), "utf8");
 
 // Reference tools

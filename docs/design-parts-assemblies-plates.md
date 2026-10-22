@@ -3,7 +3,7 @@
 **Status:** proposed, October 2026.
 **Evidence:**
 - the review of the first real user session (a Golden Gate Bridge)
-- the two-round syntax experiment in [spike/syntax/README.md](../spike/syntax/README.md): 15 agent runs and a blind review
+- a two-round syntax experiment: 15 agent runs and a blind review (since removed from the repository; it is in the git history)
 
 ## 1. Why
 

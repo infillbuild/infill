@@ -344,7 +344,7 @@ Selecting something adds it to the message input as a chip automatically, becaus
 
 | # | Goal | Contents | Output | Status |
 |---|---|---|---|---|
-| M0 | Spike: can agents write good build123d? (2–3 evenings) | Claude Code + plain build123d + a small render script, on the three test parts | Go/no-go, plus a list of what the tools and docs must cover | Done: go ([findings](../spike/m0/FINDINGS.md)) |
+| M0 | Spike: can agents write good build123d? (2–3 evenings) | Claude Code + plain build123d + a small render script, on the three test parts | Go/no-go, plus a list of what the tools and docs must cover | Done: go |
 | M1 | Walking skeleton | TS server, store, edit tools, `build` via one Python worker, live viewport, 3MF export | First part printed through the app | Done (printing not yet tried) |
 | M2 | Agent feedback quality | Renders, `query`, error explanations, printability, `docs`, `infill` helpers, printer profile | The agent fixes its own mistakes | Done, see notes below |
 | M3 | Human side | Picking + copy links, parameters, code editor + lock, timeline, activity feed, measure and section | You can steer by pointing and tweaking | Done, see notes below |
@@ -408,7 +408,7 @@ How [the design](design-parts-assemblies-plates.md) was built, and where it diff
 - **Export.** 3MF and STL hold one plate (default plate 1); STEP holds the assembly as placed, or one plate. The browser exports the plate on screen. For a Bambu printer the 3MF is a Bambu Studio project: `worker/src/infill_worker/bambu.py` takes the printer, process and filament presets from the installed Bambu Studio's system profiles (or `INFILL_BAMBU_PROFILES`) and writes them flattened into `Metadata/project_settings.config`, so the project opens on those presets, unmodified. Without the profiles, or for a material Bambu has no preset for, it writes a plain 3MF.
 - **`query`** gets the model's own module globals (helper functions, constants, `infill`), plus `instances`, `printed` and `assembly`.
 - **Build render.** The assembly by default; plate 1 (iso and top) is added when a part prints in another orientation or an instance is rotated.
-- **Regression fixtures.** The six round-2 runs in `spike/syntax/runs/v2*` build through the real worker with the same joint verdicts the spike evaluator gave. The `v2alias` runs used words for `print_down`, which the shipped API rejects (with the matching axis in the error), so the comparison substitutes the axes. `npm run regress` reruns it.
+- **Fixtures.** `npm run smoke` builds a hinged box an agent wrote in the syntax experiment, plus two M0 parts that keep the older `part(shape, name)` form so legacy scripts stay covered (`apps/server/scripts/fixtures/`).
 - **Locale.** Native exporters reset the process locale to C, which made Python write project files as ASCII under some environments; the worker writes them as UTF-8 explicitly.
 
 ## 10. Risks to test early

@@ -7,7 +7,6 @@ __pycache__/
 *.3mf
 *.stl
 *.step
-spike/m0/out/
 
 # Local Claude Code session config (machine-specific paths)
 .claude/

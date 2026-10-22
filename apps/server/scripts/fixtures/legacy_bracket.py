@@ -5,7 +5,7 @@ so the clip ring needs no support. The screw holes run horizontally (along Y).
 """
 
 from build123d import *
-from partsmith import param, part
+from infill import param, part
 
 pipe_d = param("pipe_d", 32.0, unit="mm", min=10, max=80, doc="Pipe outer diameter")
 clearance = param("clearance", 0.3, unit="mm", min=0, max=1, doc="Radial clearance around the pipe")

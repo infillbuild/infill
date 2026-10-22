@@ -5,7 +5,7 @@ side walls and the back wall. Both parts print flat, open side up.
 """
 
 from build123d import *
-from partsmith import param, part
+from infill import param, part
 
 length = param("length", 80.0, unit="mm", min=30, max=200, doc="Outer length (X, slide direction)")
 width = param("width", 60.0, unit="mm", min=30, max=200, doc="Outer width (Y)")

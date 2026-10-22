@@ -1,8 +1,0 @@
-# Seat prints upside down: sockets open upward (no bridged socket ceilings),
-# the 1 mm 45-degree chamfer sits at the plate edge.
-[part."Seat"]
-down = "+Z"
-
-# Legs print standing up.
-[part."Leg"]
-down = "-Z"

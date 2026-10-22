@@ -1,7 +1,7 @@
 import math
 
 from build123d import *
-import partsmith as ps
+import infill as ps
 
 on_plate = (Align.CENTER, Align.CENTER, Align.MIN)
 

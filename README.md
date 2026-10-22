@@ -3,13 +3,13 @@
 [infill.build](https://infill.build) · An agent-driven CAD workbench for 3D printing. You describe what you want; an AI agent writes the model as a [build123d](https://github.com/gumyr/build123d) script through MCP tools; you watch every build live in the browser and send the result to your slicer.
 
 **Status:**
-- **M0** (agent build123d spike): done, see [spike/m0/FINDINGS.md](spike/m0/FINDINGS.md)
+- **M0** (agent build123d spike): done
 - **M1** (walking skeleton): done
 - **M2** (agent feedback quality: renders, `query`, overhang and thin-wall checks, docs, printer profiles): done
 - **M3** (human side: copy links, parameter sliders, code editing, measure and section in the viewport): done
 - **Next:** M4 (imports, requirements, visual polish)
 
-See [docs/concept-brief.md](docs/concept-brief.md) and [docs/architecture.md](docs/architecture.md). The next model API (parts, instances, joints, plates) is specified in [docs/design-parts-assemblies-plates.md](docs/design-parts-assemblies-plates.md), based on the experiment in [spike/syntax](spike/syntax/README.md).
+See [docs/concept-brief.md](docs/concept-brief.md) and [docs/architecture.md](docs/architecture.md). The next model API (parts, instances, joints, plates) is specified in [docs/design-parts-assemblies-plates.md](docs/design-parts-assemblies-plates.md).
 
 ## Quick start
 
@@ -105,8 +105,6 @@ packages/scene    shared three.js scene: browser viewport and headless agent ren
 packages/schemas  Zod schemas and shared types
 worker/           Python geometry worker + `infill` helper library
 examples/         example projects (npm run examples loads them)
-spike/m0          M0 spike: test parts (older part() syntax, kept as legacy fixtures), render harness, findings
-spike/syntax      syntax experiment for parts, assemblies and plates; its round-2 runs are regression fixtures
 docs/             concept brief and architecture
 ```
 
@@ -117,7 +115,6 @@ npm run dev          # server on :7777 with reload, web app served from source b
 npm run typecheck
 npm run smoke        # drives a running server through MCP and the browser API (add --images <dir> to keep renders)
 npm run check-docs   # runs every code example in the docs tool through the worker
-npm run regress      # builds the syntax experiment's round-2 runs and compares joint verdicts with the spike
 ```
 
 | Variable | Default | Purpose |
