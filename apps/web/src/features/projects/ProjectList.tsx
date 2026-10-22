@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import type { ProjectSummary } from "@infill/schemas";
 import { Bot, Trash2 } from "lucide-react";
 import { appStateQuery } from "@/api/app";
+import { WithTooltip } from "@/components/WithTooltip";
 import { Button } from "@/components/ui/button";
 import { DeleteProjectDialog } from "@/features/projects/DeleteProjectDialog";
 import { cn, relativeTime } from "@/lib/utils";
@@ -38,16 +39,17 @@ export function ProjectList({ now }: { now: number }) {
                                 {p.latestVersion ? `v${p.latestVersion}` : "no build"} · {relativeTime(p.updatedAt, now)}
                             </div>
                         </Link>
-                        <Button
-                            variant="ghost"
-                            size="icon-xs"
-                            onClick={() => setPendingDelete(p)}
-                            title={`Delete ${p.name}`}
-                            aria-label={`Delete ${p.name}`}
-                            className="absolute top-1/2 right-1.5 -translate-y-1/2 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:bg-destructive/12 hover:text-destructive focus-visible:opacity-100"
-                        >
-                            <Trash2 />
-                        </Button>
+                        <WithTooltip label="Delete project" side="right">
+                            <Button
+                                variant="ghost"
+                                size="icon-xs"
+                                onClick={() => setPendingDelete(p)}
+                                aria-label={`Delete ${p.name}`}
+                                className="absolute top-1/2 right-1.5 -translate-y-1/2 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:bg-destructive/12 hover:text-destructive focus-visible:opacity-100"
+                            >
+                                <Trash2 />
+                            </Button>
+                        </WithTooltip>
                     </li>
                 ))}
                 {app.projects.length === 0 && <li className="px-2 py-1 text-sm text-muted-foreground">None yet</li>}

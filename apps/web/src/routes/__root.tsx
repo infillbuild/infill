@@ -2,6 +2,7 @@ import { lazy, Suspense, type ReactNode } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import { ClientOnly, createRootRouteWithContext, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
 import { Toaster } from "@/components/ui/sonner";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { readFlag } from "@/lib/storage";
 import css from "@/index.css?url";
 
@@ -42,7 +43,9 @@ function RootDocument({ children }: { children: ReactNode }) {
 function Root() {
     return (
         <>
-            <Outlet />
+            <TooltipProvider>
+                <Outlet />
+            </TooltipProvider>
             {/* Below the workbench header, clear of the viewport's toolbars. */}
             <Toaster position="top-center" offset={60} />
             <ClientOnly>{wantsDevtools() && <Suspense>{<Devtools />}</Suspense>}</ClientOnly>

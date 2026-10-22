@@ -84,7 +84,7 @@ try {
         await page.getByText("Viewing v1").waitFor();
         await page.getByRole("button", { name: "Back to latest" }).click();
         await page.getByText("Viewing v1").waitFor({ state: "detached" });
-        await page.getByRole("tab", { name: "Model" }).click();
+        await page.getByRole("tab", { name: "Model", exact: true }).click();
     });
 
     await step("parameter typed in: builds a new version", async () => {
@@ -110,7 +110,7 @@ try {
 
     await step("code tab: edit and save builds a version", async () => {
         const before = await latestSeq();
-        await page.getByRole("tab", { name: "Code" }).click();
+        await page.getByRole("tab", { name: "Code", exact: true }).click();
         const editor = page.locator('[data-testid="code-editor"] .monaco-editor');
         await editor.waitFor({ timeout: 20_000 });
         await editor.click();
@@ -118,7 +118,7 @@ try {
         await page.keyboard.type("\n# edited by ui smoke\n");
         await page.getByRole("button", { name: "Save" }).click();
         await page.getByText(`Saved as v${before + 1}`).waitFor({ timeout: 60_000 });
-        await page.getByRole("tab", { name: "Model" }).click();
+        await page.getByRole("tab", { name: "Model", exact: true }).click();
     });
 
     await step("a link opens with its selection", async () => {

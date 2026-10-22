@@ -1,11 +1,15 @@
-// Overlays on the viewport: section control, measurement readout, selection panel, context menu, toasts.
+// Overlays on the viewport: section control, measurement readout, selection panel, context menu, copied link.
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { EntityRef } from "@infill/schemas";
 import type { Axis, Section, Vec3 } from "@infill/scene";
-import { ArrowLeftRight, Check, Copy, Link2, Loader2, Ruler, X } from "lucide-react";
+import { ArrowLeftRight, Check, Copy, Link2, Ruler, X } from "lucide-react";
 import { describeQuery } from "@/api/links";
+import { WithTooltip } from "@/components/WithTooltip";
 import { Button } from "@/components/ui/button";
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
+import { Kbd } from "@/components/ui/kbd";
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -17,10 +21,12 @@ import {
 import { Slider } from "@/components/ui/slider";
 import { Toggle } from "@/components/ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { Spinner } from "@/components/ui/spinner";
 import { MOD_KEY } from "@/lib/platform";
 import { cn, mm } from "@/lib/utils";
 
-const panel = "rounded-lg border bg-card/90 shadow-sm backdrop-blur";
+// shadcn Cards on a translucent surface, so the model shows through behind them.
+const panel = "bg-card/90 text-xs backdrop-blur";
 
 export function SectionPanel({
     section,
@@ -42,7 +48,7 @@ export function SectionPanel({
         onChange({ ...section, axis, offset: Math.round(((bbox.min[j] + bbox.max[j]) / 2) * 10) / 10 });
     };
     return (
-        <div className={cn(panel, "flex items-center gap-2 p-1.5 text-xs", className)}>
+        <Card size="sm" className={cn(panel, "flex-row items-center gap-2 p-1.5", className)}>
             <ToggleGroup variant="outline" size="sm" aria-label="Section axis" value={[section.axis]} onValueChange={([v]) => v && setAxis(v as Axis)}>
                 {(["x", "y", "z"] as const).map((a) => (
                     <ToggleGroupItem
@@ -67,16 +73,18 @@ export function SectionPanel({
             <span className="w-20 text-right font-mono whitespace-nowrap tabular-nums">
                 {section.axis.toUpperCase()} = {mm(section.offset)}
             </span>
-            <Toggle
-                size="sm"
-                className="h-6 min-w-6 px-1.5 text-muted-foreground"
-                pressed={Boolean(section.flip)}
-                onPressedChange={(flip) => onChange({ ...section, flip })}
-                title="Keep the other side"
-            >
-                <ArrowLeftRight />
-            </Toggle>
-        </div>
+            <WithTooltip label="Keep the other side">
+                <Toggle
+                    size="sm"
+                    className="h-6 min-w-6 px-1.5 text-muted-foreground"
+                    pressed={Boolean(section.flip)}
+                    onPressedChange={(flip) => onChange({ ...section, flip })}
+                    aria-label="Keep the other side"
+                >
+                    <ArrowLeftRight />
+                </Toggle>
+            </WithTooltip>
+        </Card>
     );
 }
 
@@ -84,34 +92,38 @@ export function MeasureReadout({ points, onClear, onClose }: { points: Vec3[]; o
     const [a, b] = points;
     const d = a && b ? ([b[0] - a[0], b[1] - a[1], b[2] - a[2]] as Vec3) : null;
     return (
-        <div className={cn(panel, "w-64 p-3 text-xs")}>
-            <div className="flex items-center gap-1.5 font-medium">
-                <Ruler className="size-3.5 text-brand" /> Measure
-                <Button variant="ghost" size="icon-xs" onClick={onClose} title="Done (Esc)" className="ml-auto text-muted-foreground">
-                    <X />
-                </Button>
-            </div>
-            {d ? (
-                <>
-                    <div className="mt-2 font-mono text-lg font-semibold tabular-nums">{fmt(Math.hypot(...d))} mm</div>
-                    <div className="mt-1 grid grid-cols-3 gap-1 font-mono text-muted-foreground tabular-nums">
-                        <span>ΔX {fmt(d[0])}</span>
-                        <span>ΔY {fmt(d[1])}</span>
-                        <span>ΔZ {fmt(d[2])}</span>
-                    </div>
-                    <div className="mt-2 flex items-center justify-between text-muted-foreground">
-                        <span>Click to start a new one</span>
-                        <Button size="sm" variant="ghost" className="h-6 px-2" onClick={onClear}>
-                            Clear
-                        </Button>
-                    </div>
-                </>
-            ) : (
-                <p className="mt-1.5 leading-snug text-muted-foreground">
-                    {a ? "Click the second point." : "Click two points."} Snaps to vertices, edges and hole centers.
-                </p>
-            )}
-        </div>
+        <Card size="sm" className={cn(panel, "w-64 gap-2")}>
+            <CardHeader>
+                <CardTitle className="flex items-center gap-1.5 text-xs">
+                    <Ruler className="size-3.5 text-brand" /> Measure
+                </CardTitle>
+                <CardAction>
+                    <CloseButton label="Done" shortcut="Esc" onClick={onClose} />
+                </CardAction>
+            </CardHeader>
+            <CardContent className="gap-0">
+                {d ? (
+                    <>
+                        <div className="font-mono text-lg font-semibold tabular-nums">{fmt(Math.hypot(...d))} mm</div>
+                        <div className="mt-1 grid grid-cols-3 gap-1 font-mono text-muted-foreground tabular-nums">
+                            <span>ΔX {fmt(d[0])}</span>
+                            <span>ΔY {fmt(d[1])}</span>
+                            <span>ΔZ {fmt(d[2])}</span>
+                        </div>
+                        <div className="mt-2 flex items-center justify-between text-muted-foreground">
+                            <span>Click to start a new one</span>
+                            <Button size="xs" variant="ghost" onClick={onClear}>
+                                Clear
+                            </Button>
+                        </div>
+                    </>
+                ) : (
+                    <p className="leading-snug text-muted-foreground">
+                        {a ? "Click the second point." : "Click two points."} Snaps to vertices, edges and hole centers.
+                    </p>
+                )}
+            </CardContent>
+        </Card>
     );
 }
 
@@ -143,35 +155,41 @@ export function SelectionPanel({
     const error = current && described.error ? described.error.message : null;
     const shown = selection.slice(0, 4);
     return (
-        <div className={cn(panel, "w-80 p-3 text-xs")} data-testid="selection-panel">
-            <div className="flex items-center gap-1.5 font-medium">
-                {selection.length === 1 ? "Selected" : `${selection.length} selected`}
-                {!entities && !error && <Loader2 className="size-3 animate-spin text-muted-foreground" />}
-                <Button variant="ghost" size="icon-xs" onClick={onClear} title="Clear selection (Esc)" className="ml-auto text-muted-foreground">
-                    <X />
-                </Button>
-            </div>
-            <ul className="mt-1.5 space-y-1">
-                {shown.map((ref, i) => {
-                    const d = entities?.[i];
-                    return (
-                        <li key={`${ref.part}:${ref.instance ?? ""}:${ref.kind}:${ref.id}`} className="leading-snug">
-                            <span className="text-muted-foreground">{ref.instance ?? ref.part} · </span>
-                            <span className="text-foreground/90">{d ? d.label : `${ref.kind} ${ref.id}`}</span>
-                        </li>
-                    );
-                })}
-                {selection.length > shown.length && <li className="text-muted-foreground">and {selection.length - shown.length} more</li>}
-            </ul>
-            {error && <p className="mt-1.5 text-destructive">{error}</p>}
-            <div className="mt-2.5 flex items-center gap-2">
-                <Button size="sm" onClick={onCopyLink} title={`Copy a link for the agent (${MOD_KEY}L)`}>
-                    <Link2 /> Copy link
-                    <kbd className="ml-0.5 font-sans text-[10px] opacity-60">{MOD_KEY}L</kbd>
-                </Button>
-                <span className="text-muted-foreground">Shift-click adds more</span>
-            </div>
-        </div>
+        <Card size="sm" className={cn(panel, "w-80 gap-2")} data-testid="selection-panel">
+            <CardHeader>
+                <CardTitle className="flex items-center gap-1.5 text-xs">
+                    {selection.length === 1 ? "Selected" : `${selection.length} selected`}
+                    {!entities && !error && <Spinner className="size-3 text-muted-foreground" />}
+                </CardTitle>
+                <CardAction>
+                    <CloseButton label="Clear selection" shortcut="Esc" onClick={onClear} />
+                </CardAction>
+            </CardHeader>
+            <CardContent className="gap-2.5">
+                <ul className="space-y-1">
+                    {shown.map((ref, i) => {
+                        const d = entities?.[i];
+                        return (
+                            <li key={`${ref.part}:${ref.instance ?? ""}:${ref.kind}:${ref.id}`} className="leading-snug">
+                                <span className="text-muted-foreground">{ref.instance ?? ref.part} · </span>
+                                <span className="text-foreground/90">{d ? d.label : `${ref.kind} ${ref.id}`}</span>
+                            </li>
+                        );
+                    })}
+                    {selection.length > shown.length && <li className="text-muted-foreground">and {selection.length - shown.length} more</li>}
+                </ul>
+                {error && <p className="text-destructive">{error}</p>}
+                <div className="flex items-center gap-2">
+                    <WithTooltip label="Copy a link for the agent">
+                        <Button size="sm" onClick={onCopyLink}>
+                            <Link2 /> Copy link
+                            <Kbd>{MOD_KEY}L</Kbd>
+                        </Button>
+                    </WithTooltip>
+                    <span className="text-muted-foreground">Shift-click adds more</span>
+                </div>
+            </CardContent>
+        </Card>
     );
 }
 
@@ -194,14 +212,15 @@ export function ContextMenu({
     onMeasure: () => void;
     onClose: () => void;
 }) {
-    // A dropdown anchored at the click: Base UI handles focus, keyboard and closing on outside clicks or Esc.
+    // A dropdown anchored at the click, styled like shadcn's ContextMenu (which opens on its own and can't wait for the pick).
+    // Base UI handles focus, keyboard and closing on outside clicks or Esc.
     return (
         <DropdownMenu open onOpenChange={(open) => !open && onClose()}>
             <DropdownMenuTrigger
                 nativeButton={false}
                 render={<span aria-hidden className="pointer-events-none absolute size-0" style={{ left: x, top: y }} />}
             />
-            <DropdownMenuContent align="start" sideOffset={2} className="min-w-48">
+            <DropdownMenuContent align="start" sideOffset={0} className="w-auto min-w-36">
                 <DropdownMenuItem disabled={!canCopy} onClick={onCopyLink}>
                     Copy link <DropdownMenuShortcut>{MOD_KEY}L</DropdownMenuShortcut>
                 </DropdownMenuItem>
@@ -233,66 +252,67 @@ export function LinkCopied({ text, label, ok, onClose }: { text: string; label: 
     }, [ok]);
     if (ok) {
         return (
-            <div role="status" className={cn(panel, "flex max-w-80 items-center gap-2 px-3 py-2 text-xs")}>
+            <Card size="sm" role="status" className={cn(panel, "max-w-80 flex-row items-center gap-2 px-3 py-2")}>
                 <Check className="size-3.5 shrink-0 text-success" />
                 <span className="min-w-0 truncate">
                     Link copied · <span className="text-muted-foreground">{label}</span>
                 </span>
-            </div>
+            </Card>
         );
     }
     return (
-        <div role="status" className={cn(panel, "w-80 p-3 text-xs")}>
-            <div className="flex items-center gap-1.5 font-medium">
-                <Link2 className="size-3.5 text-brand" /> Copy this link for the agent
-                <Button variant="ghost" size="icon-xs" onClick={onClose} title="Close" className="ml-auto text-muted-foreground">
-                    <X />
-                </Button>
-            </div>
-            <div className="mt-2 flex gap-1.5">
-                <input
-                    ref={input}
-                    readOnly
-                    value={text}
-                    onFocus={(e) => e.target.select()}
-                    className="h-7 min-w-0 flex-1 rounded-md border bg-muted px-2 font-mono text-[11px]"
-                />
-                <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                        // The deprecated execCommand still works where the async clipboard API is denied (embedded browsers).
-                        input.current?.select();
-                        if (document.execCommand("copy")) setCopiedNow(true);
-                        else
-                            void navigator.clipboard.writeText(text).then(
-                                () => setCopiedNow(true),
-                                () => undefined,
-                            );
-                    }}
-                >
-                    {copiedNow ? <Check /> : <Copy />}
-                    {copiedNow ? "Copied" : "Copy"}
-                </Button>
-            </div>
-            <p className="mt-1.5 text-muted-foreground">The browser didn't allow copying automatically.</p>
-        </div>
+        <Card size="sm" role="status" className={cn(panel, "w-80 gap-2")}>
+            <CardHeader>
+                <CardTitle className="flex items-center gap-1.5 text-xs">
+                    <Link2 className="size-3.5 text-brand" /> Copy this link for the agent
+                </CardTitle>
+                <CardAction>
+                    <CloseButton label="Close" onClick={onClose} />
+                </CardAction>
+            </CardHeader>
+            <CardContent className="gap-1.5">
+                <InputGroup className="h-8">
+                    <InputGroupInput
+                        ref={input}
+                        readOnly
+                        value={text}
+                        aria-label="Link for the agent"
+                        onFocus={(e) => e.target.select()}
+                        className="font-mono text-[11px]"
+                    />
+                    <InputGroupAddon align="inline-end">
+                        <InputGroupButton
+                            variant="outline"
+                            onClick={() => {
+                                // The deprecated execCommand still works where the async clipboard API is denied (embedded browsers).
+                                input.current?.select();
+                                if (document.execCommand("copy")) setCopiedNow(true);
+                                else
+                                    void navigator.clipboard.writeText(text).then(
+                                        () => setCopiedNow(true),
+                                        () => undefined,
+                                    );
+                            }}
+                        >
+                            {copiedNow ? <Check /> : <Copy />}
+                            {copiedNow ? "Copied" : "Copy"}
+                        </InputGroupButton>
+                    </InputGroupAddon>
+                </InputGroup>
+                <p className="text-muted-foreground">The browser didn't allow copying automatically.</p>
+            </CardContent>
+        </Card>
     );
 }
 
-export function Toast({ text, onDone }: { text: string; onDone: () => void }) {
-    const done = useEffectEvent(onDone);
-    useEffect(() => {
-        const t = setTimeout(() => done(), 3500);
-        return () => clearTimeout(t);
-    }, []);
+/** The small close button in a panel's header, with its tooltip. */
+function CloseButton({ label, shortcut, onClick }: { label: string; shortcut?: string; onClick: () => void }) {
     return (
-        <div
-            role="status"
-            className="pointer-events-none absolute top-14 left-1/2 max-w-[80%] -translate-x-1/2 rounded-md border bg-card px-3 py-1.5 text-xs shadow-md"
-        >
-            {text}
-        </div>
+        <WithTooltip label={label} shortcut={shortcut}>
+            <Button variant="ghost" size="icon-xs" onClick={onClick} aria-label={label} className="text-muted-foreground">
+                <X />
+            </Button>
+        </WithTooltip>
     );
 }
 

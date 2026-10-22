@@ -1,5 +1,7 @@
-import { AlertCircle, Loader2 } from "lucide-react";
-import { cn, relativeTime } from "@/lib/utils";
+import { AlertCircle } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Spinner } from "@/components/ui/spinner";
+import { relativeTime } from "@/lib/utils";
 import type { ActivityItem, BuildState } from "@/stores/live";
 
 const TOOL_LABELS: Record<string, string> = {
@@ -35,22 +37,25 @@ export function ActivityFeed({ items, build, now }: { items: ActivityItem[]; bui
             ))}
             {build.state === "building" && (
                 <div className="flex items-center gap-2 rounded-md border bg-card px-2.5 py-1.5 text-xs font-medium shadow-sm">
-                    <Loader2 className="size-3.5 animate-spin text-brand" /> Building…
+                    <Spinner className="size-3.5 text-brand" /> Building…
                 </div>
             )}
             {build.state === "failed" && (
-                <div className="pointer-events-auto w-full rounded-md border border-destructive/30 bg-card px-3 py-2 text-xs shadow-sm">
-                    <div className="flex items-center gap-1.5 font-medium text-destructive">
-                        <AlertCircle className="size-3.5" /> Build failed
-                        {build.error?.line && <span className="font-normal text-muted-foreground">line {build.error.line}</span>}
-                    </div>
-                    {build.error && (
-                        <p className={cn("mt-1 font-mono text-[11px] leading-snug text-foreground/80")}>
-                            {build.error.type}: {build.error.message}
-                        </p>
-                    )}
-                    <p className="mt-1 text-muted-foreground">Showing the last good version.</p>
-                </div>
+                <Alert variant="destructive" className="pointer-events-auto border-destructive/30 px-3 py-2 text-xs shadow-sm">
+                    <AlertCircle />
+                    <AlertTitle>
+                        Build failed
+                        {build.error?.line && <span className="ml-1.5 font-normal text-muted-foreground">line {build.error.line}</span>}
+                    </AlertTitle>
+                    <AlertDescription className="text-xs">
+                        {build.error && (
+                            <p className="font-mono text-[11px] leading-snug text-foreground/80">
+                                {build.error.type}: {build.error.message}
+                            </p>
+                        )}
+                        <p className="mt-1 text-muted-foreground">Showing the last good version.</p>
+                    </AlertDescription>
+                </Alert>
             )}
         </div>
     );

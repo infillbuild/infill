@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { VersionSummary } from "@infill/schemas";
 import { PART_PALETTE } from "@infill/scene";
 import { AlertTriangle, Check, CircleX } from "lucide-react";
+import { Placeholder } from "@/components/Placeholder";
 import { Badge } from "@/components/ui/badge";
 import { mm } from "@/lib/utils";
 
@@ -18,7 +19,7 @@ function Section({ title, children, right }: { title: string; children: ReactNod
 }
 
 export function ModelTab({ version, partColors, params }: { version: VersionSummary | null; partColors: Record<string, string>; params: ReactNode }) {
-    if (!version) return <p className="px-4 py-6 text-sm text-muted-foreground">No successful build yet.</p>;
+    if (!version) return <Placeholder title="No successful build yet" className="h-auto py-10" />;
     return (
         <div>
             <Section title="Parts" right={<span className="text-xs text-muted-foreground">{version.parts.length}</span>}>

@@ -1,10 +1,14 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { BuildError, ProjectDetail } from "@infill/schemas";
 import type { Theme } from "@infill/scene";
-import { AlertCircle, Check, Loader2, Save } from "lucide-react";
+import { AlertCircle, Check, Save, TriangleAlert } from "lucide-react";
 import { ApiError, errorMessage } from "@/api/client";
 import { useSaveFiles } from "@/api/projects";
+import { WithTooltip } from "@/components/WithTooltip";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { monaco as Monaco } from "@/features/workbench/editor/monaco";
 import { LockBanner } from "@/features/workbench/LockBanner";
 import { MOD_KEY } from "@/lib/platform";
@@ -201,58 +205,56 @@ export function CodeEditor({ project, theme, buildError, now }: { project: Proje
     return (
         <div className="flex h-full flex-col">
             <div className="flex items-center gap-1 border-b px-3 pb-2">
-                {paths.map((p) => (
-                    <Button
-                        key={p}
-                        variant="ghost"
-                        size="xs"
-                        onClick={() => setSelected(p)}
-                        className={cn("font-mono", p === path ? "bg-muted text-foreground" : "text-muted-foreground")}
-                    >
-                        {p}
-                        {dirty.includes(p) && <span className="text-brand">•</span>}
-                    </Button>
-                ))}
+                <Tabs value={path} onValueChange={(v) => setSelected(v as string)}>
+                    <TabsList variant="line" size="sm" aria-label="Files">
+                        {paths.map((p) => (
+                            <TabsTrigger key={p} value={p} className="font-mono">
+                                {p}
+                                {dirty.includes(p) && <span className="text-brand">•</span>}
+                            </TabsTrigger>
+                        ))}
+                    </TabsList>
+                </Tabs>
                 <div className="ml-auto flex items-center gap-1.5">
                     <StatusText status={status} />
                     {dirty.length > 0 && !locked && (
-                        <Button size="sm" variant="ghost" onClick={discard} title="Discard unsaved changes">
-                            Discard
-                        </Button>
+                        <WithTooltip label="Discard unsaved changes">
+                            <Button size="sm" variant="ghost" onClick={discard}>
+                                Discard
+                            </Button>
+                        </WithTooltip>
                     )}
-                    <Button
-                        size="sm"
-                        onClick={() => void save()}
-                        disabled={dirty.length === 0 || locked || status?.kind === "saving"}
-                        title={`Save and build (${MOD_KEY}S)`}
-                    >
-                        {status?.kind === "saving" ? <Loader2 className="animate-spin" /> : <Save />}
-                        Save
-                    </Button>
+                    <WithTooltip label="Save and build" shortcut={`${MOD_KEY}S`}>
+                        <Button size="sm" onClick={() => void save()} disabled={dirty.length === 0 || locked || status?.kind === "saving"}>
+                            {status?.kind === "saving" ? <Spinner /> : <Save />}
+                            Save
+                        </Button>
+                    </WithTooltip>
                 </div>
             </div>
             {project.editLock && <LockBanner projectId={project.id} lock={project.editLock} now={now} className="mx-3 mt-2" />}
             {conflictPaths.map((p) => (
-                <div key={p} className="mx-3 mt-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
-                    <p className="font-medium">{p} changed while you were editing it.</p>
-                    <p className="mt-0.5 text-muted-foreground">
-                        Usually the agent. Keep your version (it overwrites theirs when you save) or load theirs (your unsaved edits are lost).
-                    </p>
-                    <div className="mt-1.5 flex gap-2">
-                        <Button size="sm" variant="outline" onClick={() => resolveConflict(p, "mine")}>
-                            Keep mine
-                        </Button>
-                        <Button size="sm" variant="ghost" onClick={() => resolveConflict(p, "theirs")}>
-                            Load theirs
-                        </Button>
-                    </div>
-                </div>
+                <Alert key={p} variant="warning" className="mx-3 mt-2 w-auto px-3 py-2 text-xs">
+                    <TriangleAlert />
+                    <AlertTitle>{p} changed while you were editing it.</AlertTitle>
+                    <AlertDescription className="text-xs">
+                        <p>Usually the agent. Keep your version (it overwrites theirs when you save) or load theirs (your unsaved edits are lost).</p>
+                        <div className="mt-1.5 flex gap-2">
+                            <Button size="sm" variant="outline" onClick={() => resolveConflict(p, "mine")}>
+                                Keep mine
+                            </Button>
+                            <Button size="sm" variant="ghost" onClick={() => resolveConflict(p, "theirs")}>
+                                Load theirs
+                            </Button>
+                        </div>
+                    </AlertDescription>
+                </Alert>
             ))}
             <div className="relative min-h-0 flex-1 pt-1">
                 <div ref={host} className="absolute inset-0" data-testid="code-editor" />
                 {!m && (
                     <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
-                        <Loader2 className="mr-1.5 size-3.5 animate-spin" /> Loading editor…
+                        <Spinner className="mr-1.5 size-3.5" /> Loading editor…
                     </div>
                 )}
             </div>

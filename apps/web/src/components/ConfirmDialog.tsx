@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
-import { Loader2 } from "lucide-react";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 
 /** A confirmation on shadcn's AlertDialog that stays open while the action runs and shows its error. */
 export function ConfirmDialog({
@@ -49,7 +49,7 @@ export function ConfirmDialog({
                         onClick={form ? undefined : onConfirm}
                         disabled={busy || confirmDisabled}
                     >
-                        {busy && <Loader2 className="animate-spin" />}
+                        {busy && <Spinner />}
                         {confirmLabel}
                     </Button>
                 </AlertDialogFooter>

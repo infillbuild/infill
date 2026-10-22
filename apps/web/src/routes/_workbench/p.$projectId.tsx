@@ -1,4 +1,6 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
+import { Placeholder } from "@/components/Placeholder";
+import { Button } from "@/components/ui/button";
 import { ApiError } from "@/api/client";
 import { load } from "@/api/load";
 import { projectQuery } from "@/api/projects";
@@ -37,11 +39,10 @@ function ProjectPage() {
 
 function ProjectNotFound() {
     return (
-        <div className="flex h-full flex-col items-center justify-center gap-2 bg-viewport text-sm text-muted-foreground">
-            This project doesn't exist (any more).
-            <Link to="/projects" className="text-foreground underline underline-offset-2">
-                Open another one
-            </Link>
-        </div>
+        <Placeholder title="Project not found" description="This project doesn't exist (any more)." className="bg-viewport">
+            <Button size="sm" variant="outline" nativeButton={false} render={<Link to="/projects" />}>
+                Open another project
+            </Button>
+        </Placeholder>
     );
 }

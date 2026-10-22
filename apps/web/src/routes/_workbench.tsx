@@ -1,5 +1,6 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
-import { Loader2 } from "lucide-react";
+import { WithTooltip } from "@/components/WithTooltip";
+import { Spinner } from "@/components/ui/spinner";
 import { appStateQuery } from "@/api/app";
 import { useServerEvents } from "@/api/events";
 import { load } from "@/api/load";
@@ -29,10 +30,13 @@ function WorkbenchLayout() {
                 <div className="flex h-12 items-center gap-2 px-4">
                     <img src="/logo.svg" alt="" className="size-5" />
                     <span className="text-sm font-semibold tracking-tight">Infill</span>
-                    <span
-                        title={connected ? "Connected to server" : "Disconnected. Reconnecting…"}
-                        className={cn("ml-auto size-1.5 rounded-full", connected ? "bg-success" : "animate-pulse bg-destructive")}
-                    />
+                    <WithTooltip label={connected ? "Connected to server" : "Disconnected. Reconnecting…"} side="right">
+                        <span
+                            role="status"
+                            aria-label={connected ? "Connected to server" : "Disconnected. Reconnecting…"}
+                            className={cn("ml-auto size-1.5 rounded-full", connected ? "bg-success" : "animate-pulse bg-destructive")}
+                        />
+                    </WithTooltip>
                 </div>
                 <ProjectList now={now} />
                 <PrinterPicker />
@@ -47,7 +51,7 @@ function WorkbenchLayout() {
 function Connecting() {
     return (
         <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-            <Loader2 className="mr-2 size-4 animate-spin" /> Connecting to Infill…
+            <Spinner className="mr-2 size-4" /> Connecting to Infill…
         </div>
     );
 }

@@ -4,14 +4,16 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { CameraSpec, EntityRef, Layout, MeshPayload } from "@infill/schemas";
 import { PartScene, type DisplayOptions, type Section, type Theme, type Vec3, type ViewName } from "@infill/scene";
 import { Box, Boxes, LayoutGrid, Maximize, PanelTop, Ruler, Scissors, Square, SquareDashedBottom, TriangleAlert } from "lucide-react";
+import { toast } from "sonner";
 import { errorMessage } from "@/api/client";
 import { useCreateLink } from "@/api/links";
+import { WithTooltip } from "@/components/WithTooltip";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Toggle } from "@/components/ui/toggle";
 import { useWorkbench } from "@/features/workbench/store";
-import { ContextMenu, LinkCopied, MeasureReadout, SectionPanel, SelectionPanel, Toast } from "@/features/workbench/viewport/ViewportPanels";
+import { ContextMenu, LinkCopied, MeasureReadout, SectionPanel, SelectionPanel } from "@/features/workbench/viewport/ViewportPanels";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -63,7 +65,6 @@ export function Viewport({ mesh, theme, display, overhangs, onToggleOverhangs, f
     const [measure, setMeasure] = useState<{ key: string; points: Vec3[] }>({ key: "", points: [] });
     const [sectionState, setSectionState] = useState<{ key: string; section: Section | null }>({ key: "", section: null });
     const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-    const [toast, setToast] = useState<{ text: string; id: number } | null>(null);
     const [copied, setCopied] = useState<{ text: string; label: string; ok: boolean; id: number } | null>(null);
     const createLink = useCreateLink();
 
@@ -90,8 +91,6 @@ export function Viewport({ mesh, theme, display, overhangs, onToggleOverhangs, f
         ctx.current?.scene.setHover(null);
     };
 
-    const showToast = (text: string) => setToast({ text, id: Date.now() });
-
     /** Push display options to the scene, with the live measurement cursor (which changes without re-rendering React). */
     const pushDisplay = useEffectEvent(() => {
         const c = ctx.current;
@@ -101,8 +100,8 @@ export function Viewport({ mesh, theme, display, overhangs, onToggleOverhangs, f
 
     async function copyLink() {
         const c = ctx.current;
-        if (!c || !target) return showToast("Links point at a saved version. Release the slider first.");
-        if (selection.length === 0) return showToast("Select a face, edge or vertex first (click it; shift-click adds more).");
+        if (!c || !target) return void toast("Links point at a saved version. Release the slider first.");
+        if (selection.length === 0) return void toast("Select a face, edge or vertex first (click it; shift-click adds more).");
         const request = createLink.mutateAsync({
             projectId: target.projectId,
             seq: target.seq,
@@ -119,7 +118,7 @@ export function Viewport({ mesh, theme, display, overhangs, onToggleOverhangs, f
             const ok = await Promise.race([written, new Promise<boolean>((r) => setTimeout(() => r(false), 1500))]);
             setCopied({ text, label: link.label, ok, id: Date.now() });
         } catch (err) {
-            showToast(`Could not make a link: ${errorMessage(err)}`);
+            toast.error(`Could not make a link: ${errorMessage(err)}`);
         }
     }
 
@@ -357,14 +356,18 @@ export function Viewport({ mesh, theme, display, overhangs, onToggleOverhangs, f
                         }
                     >
                         <TabsList aria-label="Layout" size="sm" variant="inverse">
-                            <TabsTrigger value="assembled" title="The parts where they go in the finished object">
-                                <Boxes className="size-3.5" />
-                                Assembled
-                            </TabsTrigger>
-                            <TabsTrigger value="plates" title="Every printed copy in its print orientation, laid out on the build plate">
-                                <LayoutGrid className="size-3.5" />
-                                Plates{plates.length > 1 ? ` (${plates.length})` : ""}
-                            </TabsTrigger>
+                            <WithTooltip label="The parts where they go in the finished object" side="bottom">
+                                <TabsTrigger value="assembled">
+                                    <Boxes className="size-3.5" />
+                                    Assembled
+                                </TabsTrigger>
+                            </WithTooltip>
+                            <WithTooltip label="Every printed copy in its print orientation, laid out on the build plate" side="bottom">
+                                <TabsTrigger value="plates">
+                                    <LayoutGrid className="size-3.5" />
+                                    Plates{plates.length > 1 ? ` (${plates.length})` : ""}
+                                </TabsTrigger>
+                            </WithTooltip>
                         </TabsList>
                     </Tabs>
                     {layout.kind === "plate" && plates.length > 1 && (
@@ -386,46 +389,57 @@ export function Viewport({ mesh, theme, display, overhangs, onToggleOverhangs, f
 
             <div role="toolbar" aria-label="View" className={cn("absolute bottom-3 left-3 flex items-center gap-0.5 rounded-lg p-0.5", surface)}>
                 {VIEWS.map(({ view, label, icon: Icon }) => (
-                    <Button key={view} variant="ghost" size="xs" onClick={() => frame(view)} title={`${label} view`} className="text-muted-foreground">
+                    <Button key={view} variant="ghost" size="xs" onClick={() => frame(view)} className="text-muted-foreground">
                         <Icon />
                         {label}
                     </Button>
                 ))}
                 <Separator orientation="vertical" className="mx-0.5 data-[orientation=vertical]:h-4" />
-                <Toggle
-                    size="sm"
-                    className="h-6 min-w-0 gap-1 px-2 text-xs text-muted-foreground"
-                    pressed={mode === "measure"}
-                    onPressedChange={(on) => changeMode(on ? "measure" : "select")}
-                    title="Measure point to point (M). Snaps to vertices and hole centers."
-                >
-                    <Ruler />
-                    Measure
-                </Toggle>
-                <Toggle
-                    size="sm"
-                    className="h-6 min-w-0 gap-1 px-2 text-xs text-muted-foreground"
-                    pressed={Boolean(section)}
-                    onPressedChange={toggleSection}
-                    title="Section plane"
-                >
-                    <Scissors />
-                    Section
-                </Toggle>
-                <Toggle
-                    size="sm"
-                    className="h-6 min-w-0 gap-1 px-2 text-xs text-muted-foreground data-pressed:bg-destructive/12 data-pressed:text-destructive"
-                    pressed={overhangs}
-                    onPressedChange={onToggleOverhangs}
-                    title="Show overhangs that need support"
-                >
-                    <TriangleAlert />
-                    Overhangs
-                </Toggle>
+                <WithTooltip label="Measure point to point. Snaps to vertices and hole centers." shortcut="M">
+                    <Toggle
+                        size="sm"
+                        className="h-6 min-w-0 gap-1 px-2 text-xs text-muted-foreground"
+                        pressed={mode === "measure"}
+                        onPressedChange={(on) => changeMode(on ? "measure" : "select")}
+                    >
+                        <Ruler />
+                        Measure
+                    </Toggle>
+                </WithTooltip>
+                <WithTooltip label="Cut the model with a section plane">
+                    <Toggle
+                        size="sm"
+                        className="h-6 min-w-0 gap-1 px-2 text-xs text-muted-foreground"
+                        pressed={Boolean(section)}
+                        onPressedChange={toggleSection}
+                    >
+                        <Scissors />
+                        Section
+                    </Toggle>
+                </WithTooltip>
+                <WithTooltip label="Show overhangs that need support">
+                    <Toggle
+                        size="sm"
+                        className="h-6 min-w-0 gap-1 px-2 text-xs text-muted-foreground data-pressed:bg-destructive/12 data-pressed:text-destructive"
+                        pressed={overhangs}
+                        onPressedChange={onToggleOverhangs}
+                    >
+                        <TriangleAlert />
+                        Overhangs
+                    </Toggle>
+                </WithTooltip>
                 <Separator orientation="vertical" className="mx-0.5 data-[orientation=vertical]:h-4" />
-                <Button variant="ghost" size="icon-xs" onClick={() => frame(ctx.current?.view ?? "iso")} title="Fit to model" className="text-muted-foreground">
-                    <Maximize />
-                </Button>
+                <WithTooltip label="Fit to model">
+                    <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        onClick={() => frame(ctx.current?.view ?? "iso")}
+                        aria-label="Fit to model"
+                        className="text-muted-foreground"
+                    >
+                        <Maximize />
+                    </Button>
+                </WithTooltip>
             </div>
 
             <div className="absolute right-3 bottom-14 flex max-w-[calc(100%-1.5rem)] flex-col items-end gap-2">
@@ -448,7 +462,6 @@ export function Viewport({ mesh, theme, display, overhangs, onToggleOverhangs, f
                     onClose={() => setMenu(null)}
                 />
             )}
-            {toast && <Toast key={toast.id} text={toast.text} onDone={() => setToast(null)} />}
         </div>
     );
 }

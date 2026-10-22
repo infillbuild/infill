@@ -1,9 +1,11 @@
 import { useRef, useState } from "react";
 import type { Param } from "@infill/schemas";
-import { Loader2 } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
+import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
+import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
+import { Spinner } from "@/components/ui/spinner";
 import type { ParamValue } from "@/api/projects";
 import { cn } from "@/lib/utils";
 
@@ -77,11 +79,11 @@ function ParamRow({ param, disabled, onPreview, onCommit }: { param: Param; disa
     };
 
     const label = (
-        <label htmlFor={`param-${param.name}`} className="truncate font-mono text-xs text-muted-foreground" title={param.doc ?? undefined}>
+        <Label htmlFor={`param-${param.name}`} className="truncate font-mono text-xs font-normal text-muted-foreground" title={param.doc ?? undefined}>
             {param.name}
-        </label>
+        </Label>
     );
-    const status = busy && <Loader2 className="size-3 shrink-0 animate-spin text-muted-foreground" />;
+    const status = busy && <Spinner className="size-3 shrink-0 text-muted-foreground" />;
 
     if (typeof param.value === "boolean") {
         return (
@@ -89,7 +91,7 @@ function ParamRow({ param, disabled, onPreview, onCommit }: { param: Param; disa
                 {label}
                 <span className="flex items-center gap-1.5">
                     {status}
-                    <Checkbox id={`param-${param.name}`} disabled={disabled} checked={Boolean(value)} onCheckedChange={(c) => void commit(c === true)} />
+                    <Checkbox id={`param-${param.name}`} disabled={disabled} checked={Boolean(value)} onCheckedChange={(c) => void commit(c)} />
                 </span>
             </div>
         );
@@ -131,25 +133,28 @@ function ParamRow({ param, disabled, onPreview, onCommit }: { param: Param; disa
                 {label}
                 <span className="flex items-center gap-1">
                     {status}
-                    <input
-                        id={`param-${param.name}`}
-                        aria-label={`${param.name} value`}
-                        disabled={disabled}
-                        inputMode={numeric ? "decimal" : "text"}
-                        value={text ?? (numeric ? formatNumber(value as number, step) : String(value))}
-                        onChange={(e) => setText(e.target.value)}
-                        onFocus={(e) => e.target.select()}
-                        onBlur={commitText}
-                        onKeyDown={(e) => {
-                            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-                            if (e.key === "Escape") setText(null);
-                        }}
-                        className={cn(
-                            "h-6 rounded border border-transparent bg-transparent px-1 text-right text-sm tabular-nums hover:border-border focus:border-ring focus:outline-none",
-                            numeric ? "w-16" : "w-28",
+                    <InputGroup className={cn("h-7", numeric ? "w-24" : "w-32")} data-disabled={disabled || undefined}>
+                        <InputGroupInput
+                            id={`param-${param.name}`}
+                            aria-label={`${param.name} value`}
+                            disabled={disabled}
+                            inputMode={numeric ? "decimal" : "text"}
+                            value={text ?? (numeric ? formatNumber(value as number, step) : String(value))}
+                            onChange={(e) => setText(e.target.value)}
+                            onFocus={(e) => e.target.select()}
+                            onBlur={commitText}
+                            onKeyDown={(e) => {
+                                if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                                if (e.key === "Escape") setText(null);
+                            }}
+                            className="text-right tabular-nums"
+                        />
+                        {param.unit && (
+                            <InputGroupAddon align="inline-end">
+                                <InputGroupText className="text-xs">{param.unit}</InputGroupText>
+                            </InputGroupAddon>
                         )}
-                    />
-                    {param.unit && <span className="text-xs text-muted-foreground">{param.unit}</span>}
+                    </InputGroup>
                 </span>
             </div>
             {slider && (

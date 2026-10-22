@@ -1,5 +1,7 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
+import { Placeholder } from "@/components/Placeholder";
+import { Button } from "@/components/ui/button";
 import { ApiError } from "@/api/client";
 import { linkQuery } from "@/api/links";
 import { load } from "@/api/load";
@@ -45,11 +47,10 @@ function LinkPage() {
 
 function LinkNotFound() {
     return (
-        <div className="flex h-full flex-col items-center justify-center gap-2 bg-viewport text-sm text-muted-foreground">
-            This link doesn't exist (any more).
-            <Link to="/projects" className="text-foreground underline underline-offset-2">
+        <Placeholder title="Link not found" description="This link doesn't exist (any more)." className="bg-viewport">
+            <Button size="sm" variant="outline" nativeButton={false} render={<Link to="/projects" />}>
                 Open a project
-            </Link>
-        </div>
+            </Button>
+        </Placeholder>
     );
 }

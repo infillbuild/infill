@@ -29,12 +29,21 @@ export function useServerEvents(): void {
                 setAgentProject(e.projectId);
                 if (e.projectId === viewing) break;
                 // Shown, not followed: the user decides what's on their screen.
-                const name = queryClient.getQueryData(appStateQuery.queryKey)?.projects.find((p) => p.id === e.projectId)?.name ?? "another project";
-                toast(`The agent is working on ${name}`, {
-                    id: "agent-project",
-                    duration: 10_000,
-                    action: { label: "Open", onClick: () => void router.navigate({ to: "/p/$projectId", params: { projectId: e.projectId } }) },
-                });
+                const projectId = e.projectId;
+                const show = (name: string) =>
+                    toast(`The agent is working on ${name}`, {
+                        id: "agent-project",
+                        duration: 10_000,
+                        action: { label: "Open", onClick: () => void router.navigate({ to: "/p/$projectId", params: { projectId } }) },
+                    });
+                const known = queryClient.getQueryData(appStateQuery.queryKey)?.projects.find((p) => p.id === projectId);
+                if (known) show(known.name);
+                // A project the agent just created isn't in the list yet.
+                else
+                    void queryClient.query({ ...appStateQuery, staleTime: 0 }).then(
+                        (app) => show(app.projects.find((p) => p.id === projectId)?.name ?? "another project"),
+                        () => show("another project"),
+                    );
                 break;
             }
             case "projects.changed":

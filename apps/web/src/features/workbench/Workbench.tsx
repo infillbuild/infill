@@ -2,13 +2,16 @@ import { useEffect, useMemo, useState } from "react";
 import { keepPreviousData, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import type { CameraSpec, Layout, LinkRecord } from "@infill/schemas";
 import { PART_PALETTE, type DisplayOptions } from "@infill/scene";
-import { Bot, Download, ExternalLink, History, Link2, Loader2, RotateCcw, SlidersHorizontal, User, X } from "lucide-react";
+import { Bot, Download, ExternalLink, History, Link2, RotateCcw, SlidersHorizontal, User, X } from "lucide-react";
 import { toast } from "sonner";
 import { appStateQuery } from "@/api/app";
 import { profileQuery } from "@/api/profile";
 import { downloadUrl, meshQuery, projectQuery, useOpenInSlicer, useRevert } from "@/api/projects";
+import { Placeholder } from "@/components/Placeholder";
+import { WithTooltip } from "@/components/WithTooltip";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { ActivityFeed } from "@/features/workbench/ActivityFeed";
 import { Inspector, type InspectorTab } from "@/features/workbench/inspector/Inspector";
 import { createWorkbenchStore, useWorkbench, WorkbenchStoreContext } from "@/features/workbench/store";
@@ -115,6 +118,7 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
     );
     // Export and "open in slicer" take the plate on screen (plate 1 from the assembled view).
     const exportPlate = shownLayout.kind === "plate" ? shownLayout.index : 1;
+    const plateLabel = plateCount > 1 ? `Plate ${exportPlate} of ${plateCount}` : undefined;
     const slicerName = app.slicerApp === "BambuStudio" ? "Bambu Studio" : app.slicerApp;
 
     const toggleOverhangs = () => {
@@ -154,30 +158,32 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
                     </div>
                 )}
                 {preview && (
-                    <Badge variant={preview.error ? "danger" : "brand"} title={preview.error ?? "Preview: not saved until you release the slider"}>
-                        {preview.busy ? <Loader2 className="size-3 animate-spin" /> : <SlidersHorizontal className="size-3" />}
-                        Preview · {preview.name} = {String(preview.value)}
-                        {preview.error && " · failed"}
-                    </Badge>
+                    <WithTooltip label={preview.error ?? "Preview: not saved until you release the slider"} side="bottom">
+                        <Badge variant={preview.error ? "danger" : "brand"}>
+                            {preview.busy ? <Spinner className="size-3" /> : <SlidersHorizontal className="size-3" />}
+                            Preview · {preview.name} = {String(preview.value)}
+                            {preview.error && " · failed"}
+                        </Badge>
+                    </WithTooltip>
                 )}
                 {shownSeq && (
                     <div className="ml-auto flex shrink-0 items-center gap-2">
-                        <a
-                            href={downloadUrl(projectId, "3mf", viewingSeq ?? undefined, exportPlate)}
-                            title={plateCount > 1 ? `Plate ${exportPlate} of ${plateCount}` : undefined}
-                            className={buttonVariants({ variant: "outline", size: "sm" })}
-                        >
-                            <Download /> 3MF{plateCount > 1 ? ` · plate ${exportPlate}` : ""}
-                        </a>
-                        <Button
-                            size="sm"
-                            onClick={sendToSlicer}
-                            disabled={openInSlicer.isPending}
-                            title={plateCount > 1 ? `Plate ${exportPlate} of ${plateCount}` : undefined}
-                        >
-                            {openInSlicer.isPending ? <Loader2 className="animate-spin" /> : <ExternalLink />}
-                            Open in {slicerName}
-                        </Button>
+                        <WithTooltip label={plateLabel} side="bottom">
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                nativeButton={false}
+                                render={<a href={downloadUrl(projectId, "3mf", viewingSeq ?? undefined, exportPlate)} />}
+                            >
+                                <Download /> 3MF{plateCount > 1 ? ` · plate ${exportPlate}` : ""}
+                            </Button>
+                        </WithTooltip>
+                        <WithTooltip label={plateLabel} side="bottom">
+                            <Button size="sm" onClick={sendToSlicer} disabled={openInSlicer.isPending}>
+                                {openInSlicer.isPending ? <Spinner /> : <ExternalLink />}
+                                Open in {slicerName}
+                            </Button>
+                        </WithTooltip>
                     </div>
                 )}
             </header>
@@ -205,9 +211,17 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
                                     {link.label}
                                 </span>
                                 <span className="shrink-0 text-muted-foreground">· made on v{link.seq}</span>
-                                <Button variant="ghost" size="icon-xs" title="Close link" onClick={onCloseLink} className="rounded-full text-muted-foreground">
-                                    <X />
-                                </Button>
+                                <WithTooltip label="Close link" side="bottom">
+                                    <Button
+                                        variant="ghost"
+                                        size="icon-xs"
+                                        aria-label="Close link"
+                                        onClick={onCloseLink}
+                                        className="rounded-full text-muted-foreground"
+                                    >
+                                        <X />
+                                    </Button>
+                                </WithTooltip>
                             </div>
                         )}
                         {viewingSeq && (
@@ -230,7 +244,11 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
                         )}
                     </div>
                     {!project.latestVersion && build.state !== "building" && (
-                        <div className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">No successful build yet.</div>
+                        <Placeholder
+                            title="No successful build yet"
+                            description="The model shows up here once a build succeeds."
+                            className="absolute inset-0"
+                        />
                     )}
                     <ActivityFeed items={activity} build={build} now={now} />
                 </div>
