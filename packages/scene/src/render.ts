@@ -41,8 +41,9 @@ export function renderViews(renderer: THREE.WebGLRenderer, scene: PartScene, opt
     const rows = Math.ceil(views.length / cols);
     const width = cols * tw;
     const height = rows * th;
-    const background = options.background ?? "#f4f5f7";
-    const ink = options.ink ?? "#14161b";
+    // The web app's --viewport and --foreground tokens (light theme).
+    const background = options.background ?? "#f1f4f5";
+    const ink = options.ink ?? "#090b0c";
 
     renderer.setPixelRatio(1);
     renderer.setSize(width, height, false);

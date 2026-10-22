@@ -12,28 +12,32 @@ export type Vec3 = [number, number, number];
 
 export const PART_PALETTE = ["#4C8BF5", "#F59E0B", "#10B981", "#EF4444", "#8B5CF6", "#EC4899"];
 
+/**
+ * Neutrals of the plate, grid, edges and guides: the web app's color tokens (shadcn's "mist" greys, apps/web/src/index.css)
+ * at the lightness each one needs. three.js can't read CSS variables, and the agent's renders use the same colors.
+ */
 const THEMES = {
     light: {
-        plate: "#e9eaed",
-        gridMinor: "#d9dbe0",
-        gridMajor: "#c4c7ce",
-        plateEdge: "#b9bcc4",
-        edges: "#11141b",
+        plate: "#e7ebec",
+        gridMinor: "#d6dcde",
+        gridMajor: "#c0c9cb",
+        plateEdge: "#b4bec1",
+        edges: "#0c1618",
         edgeOpacity: 0.7,
         shadow: 0.16,
-        cap: "#7c818c",
-        guide: "#a9adb5",
+        cap: "#768488",
+        guide: "#a5afb2",
     },
     dark: {
-        plate: "#1d1f24",
-        gridMinor: "#2d3038",
-        gridMajor: "#3c4049",
-        plateEdge: "#4a4e58",
-        edges: "#05060a",
+        plate: "#1a2022",
+        gridMinor: "#283235",
+        gridMajor: "#374245",
+        plateEdge: "#445154",
+        edges: "#030708",
         edgeOpacity: 0.8,
         shadow: 0.35,
-        cap: "#5b606b",
-        guide: "#5a5f6a",
+        cap: "#546367",
+        guide: "#536266",
     },
 } as const;
 
