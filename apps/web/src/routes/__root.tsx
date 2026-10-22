@@ -1,10 +1,16 @@
-import type { ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import type { QueryClient } from "@tanstack/react-query";
-import { createRootRouteWithContext, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
+import { ClientOnly, createRootRouteWithContext, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
+import { Toaster } from "@/components/ui/sonner";
+import { readFlag } from "@/lib/storage";
 import css from "@/index.css?url";
 
 // Set the theme class before the first paint, so dark mode never flashes light.
 const THEME_SCRIPT = `document.documentElement.classList.toggle("dark", matchMedia("(prefers-color-scheme: dark)").matches)`;
+
+// Router and query devtools in development, opt-in (their toggles sit over the inspector): localStorage["infill.devtools"] = "1".
+const Devtools = import.meta.env.DEV ? lazy(() => import("@/components/Devtools")) : () => null;
+const wantsDevtools = () => import.meta.env.DEV && readFlag("infill.devtools");
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   head: () => ({
@@ -15,7 +21,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     ],
   }),
   shellComponent: RootDocument,
-  component: Outlet,
+  component: Root,
 });
 
 function RootDocument({ children }: { children: ReactNode }) {
@@ -30,5 +36,16 @@ function RootDocument({ children }: { children: ReactNode }) {
         <Scripts />
       </body>
     </html>
+  );
+}
+
+function Root() {
+  return (
+    <>
+      <Outlet />
+      {/* Below the workbench header, clear of the viewport's toolbars. */}
+      <Toaster position="top-center" offset={60} />
+      <ClientOnly>{wantsDevtools() && <Suspense>{<Devtools />}</Suspense>}</ClientOnly>
+    </>
   );
 }

@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { Param } from "@infill/schemas";
 import { Loader2 } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
-import type { ParamValue } from "@/lib/api";
+import type { ParamValue } from "@/api/projects";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -42,10 +42,12 @@ function ParamRow({ param, disabled, onPreview, onCommit }: { param: Param; disa
   const step = numeric ? stepFor(param) : 1;
 
   // A new version carries the committed value: drop the local draft.
-  useEffect(() => {
+  const [seenValue, setSeenValue] = useState(param.value);
+  if (seenValue !== param.value) {
+    setSeenValue(param.value);
     setDraft(null);
     setText(null);
-  }, [param.value]);
+  }
 
   async function commit(v: ParamValue) {
     clearTimeout(keyTimer.current);

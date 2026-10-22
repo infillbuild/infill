@@ -9,12 +9,18 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as IndexRouteImport } from './routes/index'
 import { Route as WorkbenchRouteImport } from './routes/_workbench'
 import { Route as RenderRouteImport } from './routes/render'
-import { Route as WorkbenchIndexRouteImport } from './routes/_workbench/index'
+import { Route as WorkbenchProjectsRouteImport } from './routes/_workbench/projects'
 import { Route as WorkbenchLLinkIdRouteImport } from './routes/_workbench/l.$linkId'
 import { Route as WorkbenchPProjectIdRouteImport } from './routes/_workbench/p.$projectId'
 
+const IndexRoute = IndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const WorkbenchRoute = WorkbenchRouteImport.update({
   id: '/_workbench',
   getParentRoute: () => rootRouteImport,
@@ -24,9 +30,9 @@ const RenderRoute = RenderRouteImport.update({
   path: '/render',
   getParentRoute: () => rootRouteImport,
 } as any)
-const WorkbenchIndexRoute = WorkbenchIndexRouteImport.update({
-  id: '/',
-  path: '/',
+const WorkbenchProjectsRoute = WorkbenchProjectsRouteImport.update({
+  id: '/projects',
+  path: '/projects',
   getParentRoute: () => WorkbenchRoute,
 } as any)
 const WorkbenchLLinkIdRoute = WorkbenchLLinkIdRouteImport.update({
@@ -41,46 +47,58 @@ const WorkbenchPProjectIdRoute = WorkbenchPProjectIdRouteImport.update({
 } as any)
 
 export interface FileRoutesByFullPath {
-  '/': typeof WorkbenchIndexRoute
+  '/': typeof IndexRoute
   '/render': typeof RenderRoute
+  '/projects': typeof WorkbenchProjectsRoute
   '/l/$linkId': typeof WorkbenchLLinkIdRoute
   '/p/$projectId': typeof WorkbenchPProjectIdRoute
 }
 export interface FileRoutesByTo {
+  '/': typeof IndexRoute
   '/render': typeof RenderRoute
-  '/': typeof WorkbenchIndexRoute
+  '/projects': typeof WorkbenchProjectsRoute
   '/l/$linkId': typeof WorkbenchLLinkIdRoute
   '/p/$projectId': typeof WorkbenchPProjectIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
+  '/': typeof IndexRoute
   '/_workbench': typeof WorkbenchRouteWithChildren
   '/render': typeof RenderRoute
-  '/_workbench/': typeof WorkbenchIndexRoute
+  '/_workbench/projects': typeof WorkbenchProjectsRoute
   '/_workbench/l/$linkId': typeof WorkbenchLLinkIdRoute
   '/_workbench/p/$projectId': typeof WorkbenchPProjectIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/render' | '/l/$linkId' | '/p/$projectId'
+  fullPaths: '/' | '/render' | '/projects' | '/l/$linkId' | '/p/$projectId'
   fileRoutesByTo: FileRoutesByTo
-  to: '/render' | '/' | '/l/$linkId' | '/p/$projectId'
+  to: '/' | '/render' | '/projects' | '/l/$linkId' | '/p/$projectId'
   id:
     | '__root__'
+    | '/'
     | '/_workbench'
     | '/render'
-    | '/_workbench/'
+    | '/_workbench/projects'
     | '/_workbench/l/$linkId'
     | '/_workbench/p/$projectId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
+  IndexRoute: typeof IndexRoute
   WorkbenchRoute: typeof WorkbenchRouteWithChildren
   RenderRoute: typeof RenderRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/': {
+      id: '/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_workbench': {
       id: '/_workbench'
       path: ''
@@ -95,11 +113,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RenderRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_workbench/': {
-      id: '/_workbench/'
-      path: '/'
-      fullPath: '/'
-      preLoaderRoute: typeof WorkbenchIndexRouteImport
+    '/_workbench/projects': {
+      id: '/_workbench/projects'
+      path: '/projects'
+      fullPath: '/projects'
+      preLoaderRoute: typeof WorkbenchProjectsRouteImport
       parentRoute: typeof WorkbenchRoute
     }
     '/_workbench/l/$linkId': {
@@ -120,13 +138,13 @@ declare module '@tanstack/react-router' {
 }
 
 interface WorkbenchRouteChildren {
-  WorkbenchIndexRoute: typeof WorkbenchIndexRoute
+  WorkbenchProjectsRoute: typeof WorkbenchProjectsRoute
   WorkbenchLLinkIdRoute: typeof WorkbenchLLinkIdRoute
   WorkbenchPProjectIdRoute: typeof WorkbenchPProjectIdRoute
 }
 
 const WorkbenchRouteChildren: WorkbenchRouteChildren = {
-  WorkbenchIndexRoute: WorkbenchIndexRoute,
+  WorkbenchProjectsRoute: WorkbenchProjectsRoute,
   WorkbenchLLinkIdRoute: WorkbenchLLinkIdRoute,
   WorkbenchPProjectIdRoute: WorkbenchPProjectIdRoute,
 }
@@ -136,6 +154,7 @@ const WorkbenchRouteWithChildren = WorkbenchRoute._addFileChildren(
 )
 
 const rootRouteChildren: RootRouteChildren = {
+  IndexRoute: IndexRoute,
   WorkbenchRoute: WorkbenchRouteWithChildren,
   RenderRoute: RenderRoute,
 }

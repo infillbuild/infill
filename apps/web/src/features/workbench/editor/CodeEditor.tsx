@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { BuildError, ProjectDetail } from "@infill/schemas";
 import type { Theme } from "@infill/scene";
 import { AlertCircle, Check, Loader2, Save } from "lucide-react";
-import { LockBanner } from "@/components/LockBanner";
+import { ApiError, errorMessage } from "@/api/client";
+import { useSaveFiles } from "@/api/projects";
 import { Button } from "@/components/ui/button";
-import { MOD_KEY } from "@/components/ViewportPanels";
-import { api, ApiError } from "@/lib/api";
-import type { monaco as Monaco } from "@/lib/monaco";
+import type { monaco as Monaco } from "@/features/workbench/editor/monaco";
+import { LockBanner } from "@/features/workbench/LockBanner";
+import { MOD_KEY } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 
 type MonacoApi = typeof Monaco;
@@ -28,6 +29,7 @@ export function CodeEditor({ project, theme, buildError, now }: { project: Proje
   const [dirty, setDirty] = useState<string[]>([]);
   const [conflicts, setConflicts] = useState<Record<string, string>>({});
   const [status, setStatus] = useState<Status>(null);
+  const saveFiles = useSaveFiles(project.id);
   const locked = Boolean(project.editLock);
   const paths = Object.keys(project.files);
   const path = paths.includes(selected) ? selected : (paths[0] ?? "model.py");
@@ -36,13 +38,15 @@ export function CodeEditor({ project, theme, buildError, now }: { project: Proje
 
   useEffect(() => {
     let cancelled = false;
-    void import("@/lib/monaco").then(({ monaco }) => !cancelled && setMonaco(monaco));
+    void import("@/features/workbench/editor/monaco").then(({ monaco }) => !cancelled && setMonaco(monaco));
     return () => {
       cancelled = true;
     };
   }, []);
 
-  // Create the editor once Monaco is loaded.
+  const onSaveShortcut = useEffectEvent(() => void save());
+
+  // Create the editor once Monaco is loaded. (Its theme is set by the effect after this one.)
   useEffect(() => {
     if (!m || !host.current) return;
     const ed = m.editor.create(host.current, {
@@ -56,18 +60,19 @@ export function CodeEditor({ project, theme, buildError, now }: { project: Proje
       insertSpaces: true,
       renderLineHighlight: "line",
       padding: { top: 8 },
-      theme: theme === "dark" ? "infill-dark" : "infill-light",
     });
-    ed.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.KeyS, () => void saveRef.current());
+    ed.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.KeyS, () => onSaveShortcut());
     editor.current = ed;
+    const modelMap = models.current;
+    const baseMap = base.current;
     return () => {
       ed.dispose();
       editor.current = null;
-      for (const model of models.current.values()) model.dispose();
-      models.current.clear();
-      base.current.clear();
+      for (const model of modelMap.values()) model.dispose();
+      modelMap.clear();
+      baseMap.clear();
     };
-  }, [m]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [m]);
 
   useEffect(() => {
     m?.editor.setTheme(theme === "dark" ? "infill-dark" : "infill-light");
@@ -97,9 +102,11 @@ export function CodeEditor({ project, theme, buildError, now }: { project: Proje
         found[p] = text;
       }
     }
+    // Monaco's models are the source of truth for the buffers; React state only mirrors what they found.
+    // oxlint-disable-next-line react/set-state-in-effect
     setConflicts((c) => ({ ...c, ...found }));
     recomputeDirty();
-  }, [m, project.id, project.files]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [m, project.id, project.files]);
 
   useEffect(() => {
     const model = models.current.get(path);
@@ -149,7 +156,7 @@ export function CodeEditor({ project, theme, buildError, now }: { project: Proje
     const files = pending.map((p) => ({ path: p, content: models.current.get(p)!.getValue(), base: base.current.get(p) ?? null }));
     setStatus({ kind: "saving" });
     try {
-      const r = await api.saveFiles(project.id, files, force);
+      const r = await saveFiles.mutateAsync({ files, force });
       for (const f of files) base.current.set(f.path, f.content);
       setConflicts((c) => Object.fromEntries(Object.entries(c).filter(([p]) => !pending.includes(p))));
       recomputeDirty();
@@ -162,11 +169,9 @@ export function CodeEditor({ project, theme, buildError, now }: { project: Proje
       if (err instanceof ApiError && err.body.conflict) {
         setConflicts((c) => ({ ...c, [err.body.conflict!.path]: err.body.conflict!.current }));
         setStatus(null);
-      } else setStatus({ kind: "error", text: err instanceof Error ? err.message : String(err) });
+      } else setStatus({ kind: "error", text: errorMessage(err) });
     }
   }
-  const saveRef = useRef(save);
-  saveRef.current = save;
 
   function resolveConflict(p: string, keep: "theirs" | "mine") {
     const server = conflicts[p];
@@ -174,7 +179,7 @@ export function CodeEditor({ project, theme, buildError, now }: { project: Proje
     if (server === undefined || !model) return;
     base.current.set(p, server);
     if (keep === "theirs") model.setValue(server);
-    setConflicts(({ [p]: _, ...rest }) => rest);
+    setConflicts((c) => Object.fromEntries(Object.entries(c).filter(([q]) => q !== p)));
     recomputeDirty();
   }
 

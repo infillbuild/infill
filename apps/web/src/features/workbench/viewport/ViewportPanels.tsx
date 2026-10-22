@@ -1,8 +1,10 @@
 // Overlays on the viewport: section control, measurement readout, selection panel, context menu, toasts.
-import { useEffect, useRef, useState } from "react";
-import type { EntityDescriptor, EntityRef } from "@infill/schemas";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import type { EntityRef } from "@infill/schemas";
 import type { Axis, Section, Vec3 } from "@infill/scene";
 import { ArrowLeftRight, Check, Copy, Link2, Loader2, Ruler, X } from "lucide-react";
+import { describeQuery } from "@/api/links";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -15,10 +17,8 @@ import {
 import { Slider } from "@/components/ui/slider";
 import { Toggle } from "@/components/ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { api } from "@/lib/api";
+import { MOD_KEY } from "@/lib/platform";
 import { cn, mm } from "@/lib/utils";
-
-export const MOD_KEY = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
 
 const panel = "rounded-lg border bg-card/90 shadow-sm backdrop-blur";
 
@@ -34,12 +34,12 @@ export function SectionPanel({
   className?: string;
 }) {
   const i = section.axis === "x" ? 0 : section.axis === "y" ? 1 : 2;
-  const lo = bbox.min[i]!;
-  const hi = bbox.max[i]!;
+  const lo = bbox.min[i];
+  const hi = bbox.max[i];
   const step = Math.max(0.1, Math.round((hi - lo) / 400 / 0.1) * 0.1);
   const setAxis = (axis: Axis) => {
     const j = axis === "x" ? 0 : axis === "y" ? 1 : 2;
-    onChange({ ...section, axis, offset: Math.round(((bbox.min[j]! + bbox.max[j]!) / 2) * 10) / 10 });
+    onChange({ ...section, axis, offset: Math.round(((bbox.min[j] + bbox.max[j]) / 2) * 10) / 10 });
   };
   return (
     <div className={cn(panel, "flex items-center gap-2 p-1.5 text-xs", className)}>
@@ -129,27 +129,20 @@ export function SelectionPanel({
   onCopyLink: () => void;
   onClear: () => void;
 }) {
-  const [described, setDescribed] = useState<{ key: string; entities: EntityDescriptor[] } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const key = JSON.stringify([target, selection]);
+  // Ask once the selection settles (shift-clicking several entities makes one request).
+  const [settled, setSettled] = useState({ target, selection });
   useEffect(() => {
-    const ctrl = new AbortController();
-    setError(null);
-    const t = setTimeout(() => {
-      api
-        .describe(target.projectId, target.seq, selection, ctrl.signal)
-        .then((r) => setDescribed({ key, entities: r.entities }))
-        .catch((err: unknown) => {
-          if (!ctrl.signal.aborted) setError(err instanceof Error ? err.message : String(err));
-        });
-    }, 120);
-    return () => {
-      clearTimeout(t);
-      ctrl.abort();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
-  const entities = described?.key === key ? described.entities : null;
+    const t = setTimeout(() => setSettled({ target, selection }), 120);
+    return () => clearTimeout(t);
+  }, [target, selection]);
+  const described = useQuery({
+    ...describeQuery(settled.target.projectId, settled.target.seq, settled.selection),
+    placeholderData: keepPreviousData,
+  });
+  // Descriptions line up with the selection by index, so only show ones made for exactly this selection.
+  const current = settled.selection === selection && settled.target === target && !described.isPlaceholderData;
+  const entities = current ? (described.data?.entities ?? null) : null;
+  const error = current && described.error ? described.error.message : null;
   const shown = selection.slice(0, 4);
   return (
     <div className={cn(panel, "w-80 p-3 text-xs")} data-testid="selection-panel">
@@ -231,11 +224,10 @@ export function ContextMenu({
 export function LinkCopied({ text, label, ok, onClose }: { text: string; label: string; ok: boolean; onClose: () => void }) {
   const input = useRef<HTMLInputElement>(null);
   const [copiedNow, setCopiedNow] = useState(false);
-  const close = useRef(onClose);
-  close.current = onClose;
+  const close = useEffectEvent(onClose);
   useEffect(() => {
     if (ok) {
-      const t = setTimeout(() => close.current(), 3500);
+      const t = setTimeout(() => close(), 3500);
       return () => clearTimeout(t);
     }
     input.current?.select();
@@ -280,10 +272,9 @@ export function LinkCopied({ text, label, ok, onClose }: { text: string; label: 
 }
 
 export function Toast({ text, onDone }: { text: string; onDone: () => void }) {
-  const done = useRef(onDone);
-  done.current = onDone;
+  const done = useEffectEvent(onDone);
   useEffect(() => {
-    const t = setTimeout(() => done.current(), 3500);
+    const t = setTimeout(() => done(), 3500);
     return () => clearTimeout(t);
   }, []);
   return (

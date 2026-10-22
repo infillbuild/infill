@@ -1,9 +1,6 @@
-import type { BuildError } from "@infill/schemas";
 import { AlertCircle, Loader2 } from "lucide-react";
 import { cn, relativeTime } from "@/lib/utils";
-
-export type ActivityItem = { id: number; tool: string; detail: string; at: string };
-export type BuildState = { state: "idle" } | { state: "building" } | { state: "failed"; error: BuildError | null };
+import type { ActivityItem, BuildState } from "@/stores/live";
 
 const TOOL_LABELS: Record<string, string> = {
   create_project: "Created project",

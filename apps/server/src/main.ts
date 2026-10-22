@@ -139,10 +139,10 @@ type ProjectParams = { Params: { id: string } };
 
 app.get("/api/state", async () => {
   const projects = workspace.listProjects();
-  let focused = workspace.focusedProject();
-  if (focused && !projects.some((p) => p.id === focused)) focused = null;
+  // The project the agent works on, shown in the browser (which never follows it on its own).
+  const focused = workspace.focusedProject();
   return {
-    focusedProjectId: focused ?? projects[0]?.id ?? null,
+    agentProjectId: focused && projects.some((p) => p.id === focused) ? focused : null,
     projects,
     mcpUrl: `${config.publicUrl}/mcp`,
     slicerApp: config.slicerApp,
@@ -166,11 +166,6 @@ app.put<{ Body: { printerId: string; materialId: string; projectId?: string } }>
     workspace.rebuildForProfile(req.body.projectId).catch((err) => console.warn("[profile] rebuild failed:", err instanceof Error ? err.message : err));
   }
   return { profile };
-});
-
-app.post<ProjectParams>("/api/projects/:id/focus", async (req) => {
-  workspace.focus(workspace.resolveProject(req.params.id).id);
-  return { ok: true };
 });
 
 app.get<{ Params: { id: string; seq: string } }>("/api/projects/:id/versions/:seq/mesh", async (req, reply) => {
@@ -263,10 +258,10 @@ app.get<{ Params: { id: string } }>("/api/links/:id", async (req) => workspace.l
 
 /** The link URL itself: the app (which highlights the entities) for browsers, the record for JSON clients. */
 app.get<{ Params: { id: string } }>("/l/:id", async (req, reply) => {
-  const link = workspace.link(req.params.id);
+  // The app says itself when a link doesn't exist.
   const wantsHtml = (req.headers.accept ?? "").includes("text/html");
   if (wantsHtml && (vite || startServer)) return servePage(req, reply);
-  return link;
+  return workspace.link(req.params.id);
 });
 
 // ---------------------------------------------------------------------------
@@ -275,7 +270,7 @@ app.get<{ Params: { id: string } }>("/l/:id", async (req, reply) => {
 
 await app.register(websocket);
 app.get("/ws", { websocket: true }, (socket) => {
-  socket.send(JSON.stringify({ type: "hello", focusedProjectId: workspace.focusedProject() }));
+  socket.send(JSON.stringify({ type: "hello", agentProjectId: workspace.focusedProject() }));
   const unsubscribe = events.subscribe((event) => {
     if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(event));
   });

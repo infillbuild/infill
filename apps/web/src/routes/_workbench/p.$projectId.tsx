@@ -1,3 +1,47 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link, notFound } from "@tanstack/react-router";
+import { ApiError } from "@/api/client";
+import { load } from "@/api/load";
+import { projectQuery } from "@/api/projects";
+import { workbenchSearch } from "@/features/workbench/search";
+import { Workbench } from "@/features/workbench/Workbench";
 
-export const Route = createFileRoute("/_workbench/p/$projectId")({});
+export const Route = createFileRoute("/_workbench/p/$projectId")({
+  validateSearch: workbenchSearch,
+  loader: async ({ context: { queryClient }, params }) => {
+    try {
+      await load(() => queryClient.query(projectQuery(params.projectId)));
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 404 || err.status === 400)) throw notFound();
+      throw err;
+    }
+  },
+  component: ProjectPage,
+  notFoundComponent: ProjectNotFound,
+});
+
+function ProjectPage() {
+  const { projectId } = Route.useParams();
+  const { v, tab } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  return (
+    <Workbench
+      projectId={projectId}
+      seq={v ?? null}
+      tab={tab ?? "model"}
+      link={null}
+      onTabChange={(next) => void navigate({ search: (s) => ({ ...s, tab: next === "model" ? undefined : next }), replace: true })}
+      onViewVersion={(seq) => void navigate({ search: (s) => ({ ...s, v: seq ?? undefined }) })}
+    />
+  );
+}
+
+function ProjectNotFound() {
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-2 bg-viewport text-sm text-muted-foreground">
+      This project doesn't exist (any more).
+      <Link to="/projects" className="text-foreground underline underline-offset-2">
+        Open another one
+      </Link>
+    </div>
+  );
+}

@@ -2,6 +2,7 @@
 import * as monaco from "monaco-editor/editor/editor.api";
 import "monaco-editor/features/register.all";
 import "monaco-editor/languages/definitions/python/register";
+// oxlint-disable-next-line import/default -- Vite's ?worker import, which the resolver doesn't know
 import EditorWorker from "monaco-editor/editor/editor.worker?worker";
 
 self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
