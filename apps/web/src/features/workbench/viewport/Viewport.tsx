@@ -1,27 +1,26 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { CameraSpec, EntityRef, Layout, MeshPayload } from "@infill/schemas";
-import { PartScene, type DisplayOptions, type Section, type Theme, type Vec3, type ViewName } from "@infill/scene";
-import { Box, Boxes, LayoutGrid, Maximize, PanelTop, Ruler, Scissors, Square, SquareDashedBottom, TriangleAlert } from "lucide-react";
+import { PartScene, type DisplayOptions, type Theme, type Vec3, type ViewName } from "@infill/scene";
 import { toast } from "sonner";
 import { errorMessage } from "@/api/client";
 import { useCreateLink } from "@/api/links";
-import { WithTooltip } from "@/components/WithTooltip";
-import { Button } from "@/components/ui/button";
-import { Separator } from "@/components/ui/separator";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Toggle } from "@/components/ui/toggle";
-import { useWorkbench } from "@/features/workbench/store";
+import { useWorkbench, useWorkbenchStoreApi, type Tool } from "@/features/workbench/store";
 import { ContextMenu, LinkCopied, MeasureReadout, SectionPanel, SelectionPanel } from "@/features/workbench/viewport/ViewportPanels";
 import { cn } from "@/lib/utils";
+
+/** What the editor's controls outside the canvas (tool bar, gizmo, inspector) can ask of the stage. */
+export type ViewportApi = {
+    frame: (view?: ViewName) => void;
+    toggleSection: () => void;
+    copyLink: () => void;
+};
 
 type Props = {
     mesh: MeshPayload | null;
     theme: Theme;
     display: DisplayOptions;
-    overhangs: boolean;
-    onToggleOverhangs: () => void;
     /** Changing this re-frames the camera (e.g. when switching projects). */
     frameKey: string;
     /** Re-frame when the model's size changes a lot. Off for slider previews, so the view holds still while dragging. */
@@ -32,38 +31,36 @@ type Props = {
     camera?: { key: string; spec: CameraSpec } | null;
     /** Assembled, or one of the print plates. Switching is view-only. */
     layout: Layout;
+    /** Show the picked entities in a card on the stage (when the inspector, which normally shows them, is hidden). */
+    selectionCard: boolean;
+    /** Called when the camera turns, with its orientation (for the view gizmo). */
+    onCamera?: (orientation: THREE.Quaternion) => void;
+    ref?: Ref<ViewportApi>;
     className?: string;
 };
 
-type Mode = "select" | "measure";
 type Ctx = { renderer: THREE.WebGLRenderer; scene: PartScene; controls: OrbitControls; view: ViewName };
-
-const VIEWS: { view: ViewName; label: string; icon: typeof Box }[] = [
-    { view: "iso", label: "Iso", icon: Box },
-    { view: "front", label: "Front", icon: Square },
-    { view: "top", label: "Top", icon: PanelTop },
-    { view: "right", label: "Right", icon: SquareDashedBottom },
-];
 
 const CLICK_SLOP = 4; // px of pointer travel that still counts as a click, not an orbit
 const NO_REFS: EntityRef[] = [];
 const NO_POINTS: Vec3[] = [];
 
-export function Viewport({ mesh, theme, display, overhangs, onToggleOverhangs, frameKey, reframe = true, target, camera, layout, className }: Props) {
+export function Viewport({ mesh, theme, display, frameKey, reframe = true, target, camera, layout, selectionCard, onCamera, ref, className }: Props) {
     const container = useRef<HTMLDivElement>(null);
     const ctx = useRef<Ctx | null>(null);
     const lastFrameKey = useRef<string | null>(null);
     const lastLayout = useRef<string | null>(null);
     const appliedCamera = useRef<string | null>(null);
     const cursor = useRef<Vec3 | null>(null);
-    const setLayout = useWorkbench((s) => s.setLayout);
+    const store = useWorkbenchStoreApi();
     const storedSelection = useWorkbench((s) => s.selection);
     const setStoredSelection = useWorkbench((s) => s.setSelection);
-    const [mode, setMode] = useState<Mode>("select");
-    // Measured points are positions in one model and layout, the section belongs to one model: both start fresh elsewhere.
+    const mode = useWorkbench((s) => s.tool);
+    const section = useWorkbench((s) => s.section);
+    const setSection = useWorkbench((s) => s.setSection);
+    // Measured points are positions in one model and layout: they start fresh in another.
     const layoutKey = JSON.stringify(layout);
     const [measure, setMeasure] = useState<{ key: string; points: Vec3[] }>({ key: "", points: [] });
-    const [sectionState, setSectionState] = useState<{ key: string; section: Section | null }>({ key: "", section: null });
     const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
     const [copied, setCopied] = useState<{ text: string; label: string; ok: boolean; id: number } | null>(null);
     const createLink = useCreateLink();
@@ -71,8 +68,6 @@ export function Viewport({ mesh, theme, display, overhangs, onToggleOverhangs, f
     const measureKey = `${frameKey}|${layoutKey}`;
     const points = measure.key === measureKey ? measure.points : NO_POINTS;
     const setPoints = (update: (prev: Vec3[]) => Vec3[]) => setMeasure((m) => ({ key: measureKey, points: update(m.key === measureKey ? m.points : []) }));
-    const section = sectionState.key === frameKey ? sectionState.section : null;
-    const setSection = (s: Section | null) => setSectionState({ key: frameKey, section: s });
     const selection = target && storedSelection.seq === target.seq ? storedSelection.refs : NO_REFS;
     const changeSelection = (refs: EntityRef[]) => setStoredSelection(target?.seq ?? 0, refs);
 
@@ -82,14 +77,20 @@ export function Viewport({ mesh, theme, display, overhangs, onToggleOverhangs, f
         [display, section, selection, mode, points],
     );
 
-    const changeMode = (next: Mode) => {
-        setMode(next);
-        if (next === "select") {
-            setPoints(() => []);
-            cursor.current = null;
-        }
+    const changeMode = (next: Tool) => store.getState().setTool(next);
+
+    // Leaving the measure tool (from anywhere: the tool bar, a key, the readout) drops its points.
+    const [lastMode, setLastMode] = useState(mode);
+    if (lastMode !== mode) {
+        setLastMode(mode);
+        if (mode === "select") setMeasure({ key: "", points: [] });
+    }
+    useEffect(() => {
+        if (mode === "select") cursor.current = null;
         ctx.current?.scene.setHover(null);
-    };
+    }, [mode]);
+
+    const reportCamera = useEffectEvent((q: THREE.Quaternion) => onCamera?.(q));
 
     /** Push display options to the scene, with the live measurement cursor (which changes without re-rendering React). */
     const pushDisplay = useEffectEvent(() => {
@@ -142,9 +143,9 @@ export function Viewport({ mesh, theme, display, overhangs, onToggleOverhangs, f
             return;
         }
         const hit = target ? pickAt(c, e, false) : null;
-        const ref = hit?.type === "entity" ? hit.ref : null;
-        c.scene.setHover(ref);
-        canvas.style.cursor = ref ? "pointer" : "";
+        const hovered = hit?.type === "entity" ? hit.ref : null;
+        c.scene.setHover(hovered);
+        canvas.style.cursor = hovered ? "pointer" : "";
     });
 
     const onClick = useEffectEvent((e: PointerEvent) => {
@@ -159,16 +160,16 @@ export function Viewport({ mesh, theme, display, overhangs, onToggleOverhangs, f
         }
         if (!target) return;
         const hit = pickAt(c, e, false);
-        const ref = hit?.type === "entity" ? hit.ref : null;
+        const picked = hit?.type === "entity" ? hit.ref : null;
         if (e.button === 0) {
             const additive = e.shiftKey || e.metaKey || e.ctrlKey;
-            if (!ref) {
+            if (!picked) {
                 if (!additive) changeSelection([]);
             } else if (additive) {
-                changeSelection(selection.some((r) => same(r, ref)) ? selection.filter((r) => !same(r, ref)) : [...selection, ref]);
-            } else changeSelection([ref]);
+                changeSelection(selection.some((r) => same(r, picked)) ? selection.filter((r) => !same(r, picked)) : [...selection, picked]);
+            } else changeSelection([picked]);
         } else if (e.button === 2) {
-            if (ref && !selection.some((r) => same(r, ref))) changeSelection([ref]);
+            if (picked && !selection.some((r) => same(r, picked))) changeSelection([picked]);
             const rect = container.current!.getBoundingClientRect();
             setMenu({ x: e.clientX - rect.left, y: e.clientY - rect.top });
         }
@@ -180,13 +181,28 @@ export function Viewport({ mesh, theme, display, overhangs, onToggleOverhangs, f
         if (mod && e.key.toLowerCase() === "l") {
             e.preventDefault();
             void copyLink();
+        } else if (mod && e.key.toLowerCase() === "e") {
+            e.preventDefault();
+            const s = store.getState();
+            s.setCodeOpen(!s.codeOpen);
+        } else if (mod && e.key === "\\") {
+            e.preventDefault();
+            const s = store.getState();
+            s.setPanelsHidden(!s.panelsHidden);
         } else if (e.key === "Escape") {
             setMenu(null);
+            const { selectedPart, setSelectedPart } = store.getState();
             if (mode === "measure" && points.length) setPoints(() => []);
             else if (mode === "measure") changeMode("select");
             else if (selection.length) changeSelection([]);
-        } else if (!mod && !e.altKey && e.key.toLowerCase() === "m") {
-            changeMode(mode === "measure" ? "select" : "measure");
+            else if (selectedPart) setSelectedPart(null);
+        } else if (!mod && !e.altKey && !e.shiftKey) {
+            const key = e.key.toLowerCase();
+            if (key === "m") changeMode(mode === "measure" ? "select" : "measure");
+            else if (key === "v") changeMode("select");
+            else if (key === "s") toggleSection();
+            else if (key === "o") store.getState().setOverhangs(!store.getState().overhangs);
+            else if (key === "f") frame();
         }
     });
 
@@ -233,6 +249,7 @@ export function Viewport({ mesh, theme, display, overhangs, onToggleOverhangs, f
         frameView(c, el, "iso");
 
         let raf = 0;
+        const orientation = new THREE.Quaternion(0, 0, 0, 0);
         const loop = () => {
             controls.update();
             // Keep selected edges and vertices a constant size on screen.
@@ -240,6 +257,10 @@ export function Viewport({ mesh, theme, display, overhangs, onToggleOverhangs, f
             scene.setPixelScale((2 * distance * Math.tan(THREE.MathUtils.degToRad(scene.camera.fov) / 2)) / Math.max(1, el.clientHeight));
             scene.updateGuides();
             renderer.render(scene.scene, scene.camera);
+            if (!orientation.equals(scene.camera.quaternion)) {
+                orientation.copy(scene.camera.quaternion);
+                reportCamera(orientation.clone());
+            }
             raf = requestAnimationFrame(loop);
         };
         loop();
@@ -329,8 +350,9 @@ export function Viewport({ mesh, theme, display, overhangs, onToggleOverhangs, f
 
     useEffect(() => pushDisplay(), [merged]);
 
-    const frame = (view: ViewName) => {
-        if (ctx.current && container.current) frameView(ctx.current, container.current, view);
+    /** Frame the model from a view, or again from the current one. */
+    const frame = (view?: ViewName) => {
+        if (ctx.current && container.current) frameView(ctx.current, container.current, view ?? ctx.current.view);
     };
 
     function toggleSection() {
@@ -339,100 +361,18 @@ export function Viewport({ mesh, theme, display, overhangs, onToggleOverhangs, f
         setSection({ axis: "z", offset: round(z), flip: false });
     }
 
-    // shadcn controls on a translucent surface, so the model shows through behind them.
-    const surface = "border bg-card/80 shadow-sm backdrop-blur";
-    const plates = mesh ? (mesh.plates?.length ? mesh.plates : [{ index: 1, material: "" }]) : [];
-    const materials = new Set(plates.map((p) => p.material));
+    useImperativeHandle(ref, () => ({ frame, toggleSection, copyLink: () => void copyLink() }));
+
     return (
         <div className={cn("relative overflow-clip", className)}>
             <div ref={container} className="absolute inset-0" />
 
-            {mesh && (
-                <div className="absolute top-3 left-3 flex flex-col items-start gap-1.5">
-                    <Tabs
-                        value={layout.kind === "assembled" ? "assembled" : "plates"}
-                        onValueChange={(v) =>
-                            v === "assembled" ? setLayout({ kind: "assembled" }) : layout.kind !== "plate" && setLayout({ kind: "plate", index: 1 })
-                        }
-                    >
-                        <TabsList aria-label="Layout" size="sm" variant="inverse">
-                            <TabsTrigger value="assembled">
-                                <Boxes className="size-3.5" />
-                                Assembled
-                            </TabsTrigger>
-                            <TabsTrigger value="plates">
-                                <LayoutGrid className="size-3.5" />
-                                Plates{plates.length > 1 ? ` (${plates.length})` : ""}
-                            </TabsTrigger>
-                        </TabsList>
-                    </Tabs>
-                    {layout.kind === "plate" && plates.length > 1 && (
-                        <Tabs value={String(layout.index)} onValueChange={(v) => setLayout({ kind: "plate", index: Number(v) })}>
-                            <TabsList aria-label="Plate" size="sm" variant="inverse">
-                                {plates.map((p) => (
-                                    <TabsTrigger key={p.index} value={String(p.index)}>
-                                        Plate {p.index}
-                                        {materials.size > 1 && p.material ? <span className="text-muted-foreground">· {p.material}</span> : null}
-                                    </TabsTrigger>
-                                ))}
-                            </TabsList>
-                        </Tabs>
-                    )}
-                </div>
-            )}
+            {section && bbox && <SectionPanel section={section} bbox={bbox} onChange={setSection} className="absolute bottom-16 left-1/2 -translate-x-1/2" />}
 
-            {section && bbox && <SectionPanel section={section} bbox={bbox} onChange={setSection} className="absolute bottom-14 left-3" />}
-
-            <div role="toolbar" aria-label="View" className={cn("absolute bottom-3 left-3 flex items-center gap-0.5 rounded-lg p-0.5", surface)}>
-                {VIEWS.map(({ view, label, icon: Icon }) => (
-                    <Button key={view} variant="ghost" size="xs" onClick={() => frame(view)} className="text-muted-foreground">
-                        <Icon />
-                        {label}
-                    </Button>
-                ))}
-                <Separator orientation="vertical" className="mx-0.5 data-[orientation=vertical]:h-4" />
-                <WithTooltip label="Measure" shortcut="M">
-                    <Toggle
-                        size="sm"
-                        className="h-6 min-w-0 gap-1 px-2 text-xs text-muted-foreground"
-                        pressed={mode === "measure"}
-                        onPressedChange={(on) => changeMode(on ? "measure" : "select")}
-                    >
-                        <Ruler />
-                        Measure
-                    </Toggle>
-                </WithTooltip>
-                <Toggle size="sm" className="h-6 min-w-0 gap-1 px-2 text-xs text-muted-foreground" pressed={Boolean(section)} onPressedChange={toggleSection}>
-                    <Scissors />
-                    Section
-                </Toggle>
-                <Toggle
-                    size="sm"
-                    className="h-6 min-w-0 gap-1 px-2 text-xs text-muted-foreground data-pressed:bg-destructive/12 data-pressed:text-destructive"
-                    pressed={overhangs}
-                    onPressedChange={onToggleOverhangs}
-                >
-                    <TriangleAlert />
-                    Overhangs
-                </Toggle>
-                <Separator orientation="vertical" className="mx-0.5 data-[orientation=vertical]:h-4" />
-                <WithTooltip label="Fit to model">
-                    <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        onClick={() => frame(ctx.current?.view ?? "iso")}
-                        aria-label="Fit to model"
-                        className="text-muted-foreground"
-                    >
-                        <Maximize />
-                    </Button>
-                </WithTooltip>
-            </div>
-
-            <div className="absolute right-3 bottom-14 flex max-w-[calc(100%-1.5rem)] flex-col items-end gap-2">
+            <div className="pointer-events-none absolute top-3 right-3 flex max-w-[calc(100%-1.5rem)] flex-col items-end gap-2 *:pointer-events-auto">
                 {copied && <LinkCopied key={copied.id} {...copied} onClose={() => setCopied(null)} />}
                 {mode === "measure" && <MeasureReadout points={points} onClear={() => setPoints(() => [])} onClose={() => changeMode("select")} />}
-                {mode === "select" && target && selection.length > 0 && (
+                {selectionCard && mode === "select" && target && selection.length > 0 && (
                     <SelectionPanel target={target} selection={selection} onCopyLink={() => void copyLink()} onClear={() => changeSelection([])} />
                 )}
             </div>

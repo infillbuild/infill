@@ -1,5 +1,5 @@
-// Browser smoke test: drives the web app in headless Chrome like a user would (inspector tabs, history,
-// parameters, code editing, links). Sets up its own project through MCP and deletes it at the end.
+// Browser smoke test: drives the web app in headless Chrome like a user would (projects page, Model/Print,
+// history, parameters, code editing, links). Sets up its own project through MCP and deletes it at the end.
 //   npx tsx apps/server/scripts/ui-smoke.ts [http://localhost:7777] [--headed]
 import fs from "node:fs";
 import path from "node:path";
@@ -62,8 +62,19 @@ const header = (page: Page) => page.locator("header");
 const latestSeq = async () => (await rest("GET", `/api/projects/${projectId}`)).latestVersion as number;
 
 try {
-    await step("workbench loads the project", async () => {
-        await page.goto(`${base}/p/${projectId}`);
+    await step("projects page lists the project", async () => {
+        await page.goto(`${base}/projects`);
+        await page
+            .getByRole("link", { name: /UI smoke bracket/ })
+            .first()
+            .waitFor({ timeout: 15_000 });
+    });
+
+    await step("editor loads the project", async () => {
+        await page
+            .getByRole("link", { name: /UI smoke bracket/ })
+            .first()
+            .click();
         await header(page).getByText("UI smoke bracket").waitFor({ timeout: 15_000 });
         await header(page).getByText("v2", { exact: true }).waitFor();
     });
@@ -73,8 +84,15 @@ try {
         if (!box || box.width < 100 || box.height < 100) throw new Error(`canvas ${JSON.stringify(box)}`);
     });
 
-    await step("model tab lists parts and parameters", async () => {
+    await step("model tree lists parts, the inspector the parameters", async () => {
         await page.getByText("Bracket", { exact: true }).first().waitFor();
+        await page.locator("#param-height").waitFor();
+    });
+
+    await step("print mode shows the plates, then back to the model", async () => {
+        await page.getByRole("button", { name: "Print", exact: true }).click();
+        await page.getByText("Plate 1", { exact: true }).first().waitFor();
+        await page.getByRole("button", { name: "Model", exact: true }).click();
         await page.locator("#param-height").waitFor();
     });
 
@@ -84,7 +102,7 @@ try {
         await page.getByText("Viewing v1").waitFor();
         await page.getByRole("button", { name: "Back to latest" }).click();
         await page.getByText("Viewing v1").waitFor({ state: "detached" });
-        await page.getByRole("tab", { name: "Model", exact: true }).click();
+        await page.getByRole("tab", { name: "Inspect", exact: true }).click();
     });
 
     await step("parameter typed in: builds a new version", async () => {
@@ -108,9 +126,9 @@ try {
             .waitFor({ timeout: 60_000 });
     });
 
-    await step("code tab: edit and save builds a version", async () => {
+    await step("code panel: edit and save builds a version", async () => {
         const before = await latestSeq();
-        await page.getByRole("tab", { name: "Code", exact: true }).click();
+        await page.getByRole("button", { name: "Code", exact: true }).click();
         const editor = page.locator('[data-testid="code-editor"] .monaco-editor');
         await editor.waitFor({ timeout: 20_000 });
         await editor.click();
@@ -118,7 +136,7 @@ try {
         await page.keyboard.type("\n# edited by ui smoke\n");
         await page.getByRole("button", { name: "Save" }).click();
         await page.getByText(`Saved as v${before + 1}`).waitFor({ timeout: 60_000 });
-        await page.getByRole("tab", { name: "Model", exact: true }).click();
+        await page.getByRole("button", { name: "Close the code" }).click();
     });
 
     await step("a link opens with its selection", async () => {

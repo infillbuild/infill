@@ -6,6 +6,7 @@ import {
     type BuildChecks,
     type CameraSpec,
     type EntityDescriptor,
+    type LatestBuild,
     type Param,
     type PartSummary,
     type PrinterProfile,
@@ -123,6 +124,33 @@ export class Store {
             )
             .all() as unknown as ProjectRow[];
         return rows.map(toProject);
+    }
+
+    /** Each project's latest version, summarized for the browser's project cards. */
+    latestBuilds(): Map<string, LatestBuild> {
+        const rows = this.db
+            .prepare(
+                `SELECT v.project_id, v.seq, v.author, v.summary, v.created_at, v.result FROM versions v
+         WHERE v.seq = (SELECT MAX(seq) FROM versions w WHERE w.project_id = v.project_id)`,
+            )
+            .all() as unknown as Pick<VersionRow, "project_id" | "seq" | "author" | "summary" | "created_at" | "result">[];
+        return new Map(
+            rows.map((r) => {
+                const result = JSON.parse(r.result) as { parts: PartSummary[]; warnings: string[]; problems?: string[] };
+                return [
+                    r.project_id,
+                    {
+                        seq: r.seq,
+                        author: r.author,
+                        summary: r.summary,
+                        createdAt: r.created_at,
+                        problems: result.problems?.length ?? 0,
+                        warnings: result.warnings.length,
+                        supports: result.parts.some((p) => p.supports === "needed"),
+                    },
+                ];
+            }),
+        );
     }
 
     getProject(id: string): ProjectSummary | null {

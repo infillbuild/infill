@@ -42,15 +42,15 @@ That boundary is the same one the hosted version needs for sandboxing, so local 
 
 - **Stack:** TanStack Start (TanStack Router with file-based, typed routes, on Vite), TanStack Query for server data, Zustand for live and per-project UI state, React Hook Form with Zod for forms, the React Compiler. Code is split into `api/` (the only place that calls the server), `features/` (projects, profile, workbench) and `routes/` composing them.
 - **Rendering:** the workbench routes (`/projects`, `/p/$projectId`, `/l/$linkId`) are client-only (`ssr: false`): three.js, Monaco and the WebSocket need the browser. Fastify serves the pages through Start's request handler (in development inside Vite's middleware stack, otherwise from the build), so public pages can be server-rendered later on the same origin.
-- **URL state:** the version viewed (`?v=`) and the inspector tab (`?tab=`) are in the URL. `/` opens the project last viewed in this browser.
+- **Two levels:** `/projects` lists every project as a card (a client-rendered iso view of its latest version, its status, the agent marker); `/p/$projectId` is the full-screen editor. `/` opens the projects page.
+- **URL state:** the version viewed (`?v=`) and the inspector tab (`?tab=inspect|history`) are in the URL.
 - **Viewport:** a React wrapper around the shared scene package (below) that adds orbit controls, picking and the copy-link action.
-- **Panels:**
-    - Parameters (sliders and fields)
-    - Code (Monaco, editable)
-    - Requirements checklist
-    - Printability report
-    - Version timeline
-    - Activity feed (live agent tool calls)
+- **Editor layout:** docked side panels with the stage between them, so what the camera frames is what is visible; only the tools float over it.
+    - Top bar: the way back to the projects, the project, the version chip (opens History), export and "Open in Bambu Studio"
+    - Left: the model tree (parts and joints, or plates in Print mode), or the code (Monaco, editable) when toggled
+    - Stage: the Model | Print switch (assembled or plates), the tool bar (select, measure, section, overhangs, code, hide panels) and the view gizmo
+    - Right, Inspect: what is selected (part details, picked entities with copy link), or with nothing selected the parameters, the print check and the printer
+    - Right, History: what the agent is doing now (live tool calls) and every version
 - **Live updates:** events come over a WebSocket and invalidate the matching queries (data is otherwise never refetched); after a reconnect everything is refetched. When the agent builds, the viewport updates on its own. When the agent opens a project, the browser marks it and offers to open it, but never switches on its own: what's on screen is the user's.
 - **Styling:** Tailwind CSS with shadcn/ui components, or a component layer modeled on shadcn where it doesn't fit (e.g. viewport overlays). Modern minimal, keyboard-first, dark and light themes.
 - **Shared types:** shares TypeScript types and Zod schemas with the server (tool schemas, build results, events).
@@ -397,7 +397,7 @@ How M2 was built, and where it differs from the plan above:
     - A fully overhanging face's strip width is estimated as 2 × area / perimeter, which handles U-shaped and annular faces correctly.
 - **Thin-wall check.** Rays are cast inward from sample points. A hit only counts if it lands on a surface facing back toward the start (dot product < −0.7), which removes false readings at chamfers and fillets. (Sampling changed with assemblies; see below.)
 - **Printer profile.**
-    - Printer (A1 mini, A1, P1S, X1C, H2D) and material (PLA, PETG, ABS/ASA, TPU) are picked in the browser sidebar.
+    - Printer (A1 mini, A1, P1S, X1C, H2D) and material (PLA, PETG, ABS/ASA, TPU) are picked in the browser (the projects page and the editor's inspector).
     - Every build sends the profile to the worker, and each version records the profile it was built with.
     - Changing the profile makes the next build produce a new version even if the files are unchanged.
 - **`query`** runs REPL-style: it returns printed output plus the value of a trailing expression. Shapes and lists of shapes are summarized with their bounding boxes.
@@ -419,7 +419,7 @@ How M3 was built, and where it differs from the plan above:
     - `resolve_link` also opens the link's project in the session. Its render shows the latest version from the link's camera ("user's view") plus front, top (or bottom, for downward faces) and right; highlighted edges and vertices also show faintly through the model. `render(link=…)` gives the same image.
     - `/l/<id>` serves the app to browsers (the link's version, entities selected, from the link's camera) and the record to JSON clients.
 - **Sliders.** Numeric params with min and max get a slider, others a field, choices a dropdown, booleans a checkbox. While dragging, preview builds run with overrides (one in flight, the latest value wins; they skip the overhang and thin-wall checks). On release, the worker rewrites the literal default with Python's `ast` (`params.py`, keeps int/float and quote style, refuses expressions and duplicate declarations) and the server builds a user version, e.g. "Set height 18.0 → 27.0 mm". The view doesn't re-frame during a preview.
-- **Code editor.** Monaco is loaded on first use of the Code tab (core API, editor features and the Python grammar only; one ~4 MB chunk). Saving (⌘S) sends each file with the text it was loaded from; the server refuses the save with 409 if the file changed since, and the editor offers keep mine / load theirs. Failed builds are marked on their line. The editor keeps unsaved edits across tab switches and warns before the page closes.
+- **Code editor.** Monaco is loaded on first use of the code panel (core API, editor features and the Python grammar only; one ~4 MB chunk). Saving (⌘S) sends each file with the text it was loaded from; the server refuses the save with 409 if the file changed since, and the editor offers keep mine / load theirs. Failed builds are marked on their line. The editor keeps unsaved edits while the panel is closed and warns before the page closes.
 - **Edit lock.** The agent is mid-change while the working files differ from the latest version and the last edit was the agent's. Then the editor and sliders are read-only (the server answers 423), and the agent's edits stream into the editor live. Take over records the switch; the agent's unbuilt edits stay in the files.
 - **since_last.** Human changes are stored as text in a `changes` table: param changes (with file and line), code edits (line ranges plus a short diff), reverts, take-overs and printer profile changes (global). Each MCP session keeps a cursor; every tool result, including errors, starts with the changes for the session's project since its previous call. Failed human builds are reported as such ("the build FAILED (NameError …), so no version was saved and the files contain the broken edit").
 - **Measure and section.** Measure (M) snaps to vertices and the centers of circular edges (hole spacing), else to the surface or the section plane; it shows the distance in the scene and ΔX/ΔY/ΔZ in a panel. The section control picks the axis, moves the plane within the model's bounds and can flip which side is kept.
@@ -439,7 +439,7 @@ How [the design](design-parts-assemblies-plates.md) was built, and where it diff
 - **Thin walls.** Samples are spread evenly by area (large triangles are subdivided), then two finer passes search around the thinnest readings. The round-2 bridge deck now reads 10.30 mm (true 10.28; the old sampling said 12.85), and builds got slightly faster.
 - **Mesh payload.** Part meshes stay in the part's modeled frame; `instances` and `plates` carry row-major 4 × 4 matrices. The scene bakes each placement into its own arrays, so picking, overlays, labels and section caps work unchanged in both layouts. Picks carry the instance name (`EntityRef.instance`); links and the selection panel name the instance ("Tile #2 · top face"). Entity coordinates stay the part's own.
 - **Views.** The assembled view has an endless floor grid at z = 0 (a shader that fades with distance, fainter from below) and quiet overall width, depth and height guides on the sides facing the camera; agent renders leave the guides out. The plate view shows the plate with its size along two edges and frames the whole plate; `render(zoom=2)` gets closer.
-- **Printer changes.** The printer and material sit in one line at the bottom of the sidebar; changing them goes through a dialog, then rebuilds the open project as a user version ("Rebuilt for Bambu Lab A1 mini · PLA"), so plates and clearances match the selection. It is reported in `since_last` and skipped while the agent has unbuilt edits.
+- **Printer changes.** The printer and material sit on the projects page and in the editor's inspector; changing them goes through a dialog, then rebuilds the open project as a user version ("Rebuilt for Bambu Lab A1 mini · PLA"), so plates and clearances match the selection. It is reported in `since_last` and skipped while the agent has unbuilt edits.
 - **Export.** 3MF and STL hold one plate (default plate 1); STEP holds the assembly as placed, or one plate. The browser exports the plate on screen. For a Bambu printer the 3MF is a Bambu Studio project: `worker/src/infill_worker/bambu.py` takes the printer, process and filament presets from the installed Bambu Studio's system profiles (or `INFILL_BAMBU_PROFILES`) and writes them flattened into `Metadata/project_settings.config`, so the project opens on those presets, unmodified. Without the profiles, or for a material Bambu has no preset for, it writes a plain 3MF.
 - **`query`** gets the model's own module globals (helper functions, constants, `infill`), plus `instances`, `printed` and `assembly`.
 - **Build render.** The assembly by default; plate 1 (iso and top) is added when a part prints in another orientation or an instance is rotated.

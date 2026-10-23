@@ -16,6 +16,7 @@ import {
     type LinkRecord,
     type PrinterProfile,
     type ProjectDetail,
+    type ProjectListItem,
     type ProjectSummary,
     type WorkerBuildResult,
 } from "@infill/schemas";
@@ -78,6 +79,12 @@ export class Workspace {
 
     listProjects(): ProjectSummary[] {
         return this.store.listProjects();
+    }
+
+    /** The projects with their latest build summarized, for the browser's project cards. */
+    listProjectItems(): ProjectListItem[] {
+        const latest = this.store.latestBuilds();
+        return this.store.listProjects().map((p) => ({ ...p, latest: latest.get(p.id) ?? null }));
     }
 
     /** Accepts a project id or an exact (case-insensitive) name. */

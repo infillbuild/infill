@@ -10,6 +10,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { cn } from "@/lib/utils";
 import { useLive } from "@/stores/live";
 
 const schema = z.object({
@@ -19,10 +20,10 @@ const schema = z.object({
 type Values = z.infer<typeof schema>;
 
 /**
- * The active printer and material, tucked away: switching rebuilds the open project (its clearances, checks and
- * plates follow), so it goes through a confirmation.
+ * The active printer and material: switching rebuilds the open project (its clearances, checks and plates follow), so
+ * it goes through a confirmation. A card on the projects page, a few lines in the editor's inspector.
  */
-export function PrinterPicker() {
+export function PrinterPicker({ variant }: { variant: "card" | "inline" }) {
     const { data } = useSuspenseQuery(profileQuery);
     const { data: app } = useQuery(appStateQuery);
     const viewing = useLive((s) => s.viewing);
@@ -33,7 +34,6 @@ export function PrinterPicker() {
     const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: { printerId: current.printer.id, materialId: current.material.id } });
     const [printerId, materialId] = useWatch({ control: form.control, name: ["printerId", "materialId"] });
     const changed = printerId !== current.printer.id || materialId !== current.material.id;
-    const short = current.printer.name.replace(/^Bambu Lab /, "");
 
     const start = () => {
         setProfile.reset();
@@ -45,14 +45,26 @@ export function PrinterPicker() {
         setProfile.mutate({ ...values, projectId: openProject?.id }, { onSuccess: () => setOpen(false) });
     });
 
+    const summary = (
+        <div className="min-w-0 flex-1 text-xs">
+            <p className="truncate">
+                {current.printer.name} · {current.material.name}
+            </p>
+            <p className="text-muted-foreground">
+                {current.nozzle} mm nozzle · {current.layerHeight} mm layers
+            </p>
+        </div>
+    );
     return (
-        <div className="border-t px-3 py-2.5">
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Printer className="size-3.5 shrink-0" />
-                <span className="min-w-0 truncate" title={`${current.printer.name} · ${current.material.name} · ${current.nozzle} mm nozzle`}>
-                    {short} · {current.material.name}
-                </span>
-                <Button variant="ghost" size="xs" onClick={start} className="ml-auto text-[11px]">
+        <div className={cn(variant === "card" && "rounded-lg border bg-background p-3")}>
+            {variant === "card" && (
+                <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium">
+                    <Printer className="size-3.5 text-muted-foreground" /> Printer
+                </div>
+            )}
+            <div className="flex items-center gap-2">
+                {summary}
+                <Button variant="outline" size="xs" onClick={start}>
                     Change
                 </Button>
             </div>

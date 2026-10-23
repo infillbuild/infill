@@ -142,7 +142,7 @@ app.delete("/mcp", mcpSessionRequest);
 type ProjectParams = { Params: { id: string } };
 
 app.get("/api/state", async () => {
-    const projects = workspace.listProjects();
+    const projects = workspace.listProjectItems();
     // The project the agent works on, shown in the browser (which never follows it on its own).
     const focused = workspace.focusedProject();
     return {

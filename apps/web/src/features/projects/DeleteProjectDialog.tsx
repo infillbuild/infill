@@ -16,7 +16,7 @@ export function DeleteProjectDialog({ project, onClose }: { project: ProjectSumm
         deleteProject.mutate(project.id, {
             onSuccess: () => {
                 close();
-                // Gone from the screen too: on to the next project, or the empty state.
+                // Gone from the screen too: back to the projects.
                 if (useLive.getState().viewing === project.id) void navigate({ to: "/projects", replace: true });
             },
         });

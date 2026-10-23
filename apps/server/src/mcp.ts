@@ -71,7 +71,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer): McpServ
 
     tool(
         "create_project",
-        "Create a project and open it in this session (the browser switches to it). Pass `model` to start from your own model.py; otherwise a small starter model is used. Builds immediately.",
+        "Create a project and open it in this session. The browser marks it but doesn't switch to it: give the user the viewer link. Pass `model` to start from your own model.py; otherwise a small starter model is used. Builds immediately.",
         {
             name: z.string().describe("Human-readable project name, e.g. 'Pipe bracket 32 mm'."),
             model: z.string().optional().describe("Full contents of model.py."),
@@ -89,7 +89,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer): McpServ
 
     tool(
         "open_project",
-        "Open an existing project in this session. The browser switches to it.",
+        "Open an existing project in this session. The browser marks it but doesn't switch to it: give the user the viewer link.",
         { project: z.string().describe("Project id or name.") },
         ({ project }) => {
             const p = ws.resolveProject(project);
