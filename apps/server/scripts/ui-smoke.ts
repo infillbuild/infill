@@ -59,6 +59,8 @@ page.on("pageerror", (err) => pageErrors.push(err.message));
 page.on("console", (msg) => msg.type() === "error" && pageErrors.push(msg.text()));
 
 const header = (page: Page) => page.locator("header");
+// The version on screen is shown on the inspector's History tab.
+const historyTab = (page: Page) => page.getByRole("tab", { name: /History/ });
 const latestSeq = async () => (await rest("GET", `/api/projects/${projectId}`)).latestVersion as number;
 
 try {
@@ -76,7 +78,17 @@ try {
             .first()
             .click();
         await header(page).getByText("UI smoke bracket").waitFor({ timeout: 15_000 });
-        await header(page).getByText("v2", { exact: true }).waitFor();
+        await historyTab(page).getByText("v2", { exact: true }).waitFor();
+    });
+
+    await step("rename: click the name, type, Enter", async () => {
+        await header(page).getByRole("button", { name: "UI smoke bracket" }).click();
+        const input = page.getByRole("textbox", { name: "Project name" });
+        await input.fill("UI smoke bracket renamed");
+        await input.press("Enter");
+        await header(page).getByText("UI smoke bracket renamed").waitFor();
+        const detail = await rest("GET", `/api/projects/${projectId}`);
+        if (detail.name !== "UI smoke bracket renamed") throw new Error(`server has "${detail.name}"`);
     });
 
     await step("viewport renders a canvas", async () => {
@@ -111,7 +123,7 @@ try {
         await input.click();
         await input.fill("20");
         await input.press("Enter");
-        await header(page)
+        await historyTab(page)
             .getByText(`v${before + 1}`, { exact: true })
             .waitFor({ timeout: 60_000 });
     });
@@ -121,7 +133,7 @@ try {
         await page.getByRole("slider", { name: "height" }).focus();
         await page.keyboard.press("ArrowRight");
         await page.getByText(/Preview · height/).waitFor();
-        await header(page)
+        await historyTab(page)
             .getByText(`v${before + 1}`, { exact: true })
             .waitFor({ timeout: 60_000 });
     });

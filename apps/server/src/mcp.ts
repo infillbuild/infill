@@ -463,7 +463,8 @@ function formatSinceLast(changes: ChangeRecord[]): string {
         const [first, ...rest] = c.text.split("\n");
         return [`- user ${first}`, ...rest.map((l) => `    ${l}`)].join("\n");
     });
-    const edits = changes.some((c) => c.kind !== "profile");
+    // A printer switch or a rename leaves the files alone.
+    const edits = changes.some((c) => c.kind !== "profile" && c.kind !== "rename");
     return `since_last: the user changed things since your previous call${edits ? " (the project files changed; view them again before editing)" : ""}:\n${lines.join("\n")}`;
 }
 

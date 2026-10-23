@@ -46,11 +46,12 @@ That boundary is the same one the hosted version needs for sandboxing, so local 
 - **URL state:** the version viewed (`?v=`) and the inspector tab (`?tab=inspect|history`) are in the URL.
 - **Viewport:** a React wrapper around the shared scene package (below) that adds orbit controls, picking and the copy-link action.
 - **Editor layout:** docked side panels with the stage between them, so what the camera frames is what is visible; only the tools float over it.
-    - Top bar: the way back to the projects, the project, the version chip (opens History), export and "Open in Bambu Studio"
-    - Left: the model tree (parts and joints, or plates in Print mode), or the code (Monaco, editable) when toggled
+    - No top bar: the stage runs the full height between the panels
+    - Left: on top the way back to the projects and the project; below, the model tree (parts and joints, or plates in Print mode), or the code (Monaco, editable) when toggled
     - Stage: the Model | Print switch (assembled or plates), the tool bar (select, measure, section, overhangs, code, hide panels) and the view gizmo
     - Right, Inspect: what is selected (part details, picked entities with copy link), or with nothing selected the parameters, the print check and the printer
-    - Right, History: what the agent is doing now (live tool calls) and every version
+    - Right, History: what the agent is doing now (live tool calls) and every version; the tab shows the version on screen
+    - Right, top and bottom: the agent when it works here and Share (copies a link to the project); Export ("Open in Bambu Studio", 3MF, STL, STEP) at the bottom
 - **Live updates:** events come over a WebSocket and invalidate the matching queries (data is otherwise never refetched); after a reconnect everything is refetched. When the agent builds, the viewport updates on its own. When the agent opens a project, the browser marks it and offers to open it, but never switches on its own: what's on screen is the user's.
 - **Styling:** Tailwind CSS with shadcn/ui components, or a component layer modeled on shadcn where it doesn't fit (e.g. viewport overlays). Modern minimal, keyboard-first, dark and light themes.
 - **Shared types:** shares TypeScript types and Zod schemas with the server (tool schemas, build results, events).

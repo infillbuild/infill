@@ -369,7 +369,7 @@ export function Viewport({ mesh, theme, display, frameKey, reframe = true, targe
 
             {section && bbox && <SectionPanel section={section} bbox={bbox} onChange={setSection} className="absolute bottom-16 left-1/2 -translate-x-1/2" />}
 
-            <div className="pointer-events-none absolute top-3 right-3 flex max-w-[calc(100%-1.5rem)] flex-col items-end gap-2 *:pointer-events-auto">
+            <div className="pointer-events-none absolute top-15 right-3 flex max-w-[calc(100%-1.5rem)] flex-col items-end gap-2 *:pointer-events-auto">
                 {copied && <LinkCopied key={copied.id} {...copied} onClose={() => setCopied(null)} />}
                 {mode === "measure" && <MeasureReadout points={points} onClear={() => setPoints(() => [])} onClose={() => changeMode("select")} />}
                 {selectionCard && mode === "select" && target && selection.length > 0 && (

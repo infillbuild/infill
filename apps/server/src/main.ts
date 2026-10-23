@@ -155,6 +155,11 @@ app.get("/api/state", async () => {
 
 app.get<ProjectParams>("/api/projects/:id", async (req) => workspace.detail(req.params.id));
 
+app.patch<ProjectParams>("/api/projects/:id", async (req) => {
+    const body = z.object({ name: z.string().trim().min(1).max(120) }).parse(req.body);
+    return { ok: true, project: workspace.renameProject(workspace.resolveProject(req.params.id).id, body.name) };
+});
+
 app.delete<ProjectParams>("/api/projects/:id", async (req) => {
     const project = await workspace.deleteProject(req.params.id);
     return { ok: true, deleted: project.id };

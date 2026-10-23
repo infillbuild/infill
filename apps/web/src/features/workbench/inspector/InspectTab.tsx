@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { EntityRef, PartSummary, ProjectDetail, VersionSummary } from "@infill/schemas";
-import { AlertTriangle, Check, CircleX, Download, ExternalLink, X } from "lucide-react";
+import { AlertTriangle, Check, CircleX, X } from "lucide-react";
 import type { ParamValue } from "@/api/projects";
 import { NumberField } from "@/components/number-field";
 import { PanelRow, PanelSection } from "@/components/panel";
@@ -32,10 +32,6 @@ type Props = {
     onOverhangs: (on: boolean) => void;
     onPreviewParam: (name: string, value: ParamValue | null) => void;
     onCommitParam: (name: string, value: ParamValue) => Promise<void>;
-    slicerName: string;
-    downloadHref: string;
-    onOpenInSlicer: () => void;
-    openingInSlicer: boolean;
     now: number;
 };
 
@@ -180,7 +176,7 @@ function PartSection({
     );
 }
 
-function PlateSection({ version, plate, slicerName, downloadHref, onOpenInSlicer, openingInSlicer }: Props & { version: VersionSummary }) {
+function PlateSection({ version, plate }: Props & { version: VersionSummary }) {
     const plates = version.plates.length || 1;
     const summary = version.plates.find((p) => p.index === plate);
     const items = summary?.items ?? version.parts.map((p) => ({ part: p.name, count: (p.count ?? 1) + (p.spares ?? 0) }));
@@ -188,14 +184,6 @@ function PlateSection({ version, plate, slicerName, downloadHref, onOpenInSlicer
         <PanelSection title={`Plate ${plate}`} actions={<span className="text-xs text-muted-foreground">of {plates}</span>}>
             <PanelRow label="Pieces">{items.reduce((n, it) => n + it.count, 0)}</PanelRow>
             {summary?.material && <PanelRow label="Material">{summary.material}</PanelRow>}
-            <div className="mt-3 grid gap-1.5">
-                <Button size="sm" onClick={onOpenInSlicer} disabled={openingInSlicer}>
-                    <ExternalLink /> Open plate {plate} in {slicerName}
-                </Button>
-                <Button size="sm" variant="outline" nativeButton={false} render={<a href={downloadHref} />}>
-                    <Download /> Download 3MF
-                </Button>
-            </div>
         </PanelSection>
     );
 }

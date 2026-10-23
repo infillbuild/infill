@@ -3,7 +3,22 @@ import { keepPreviousData, useQuery, useSuspenseQuery } from "@tanstack/react-qu
 import type { CameraSpec, Layout, LinkRecord } from "@infill/schemas";
 import * as THREE from "three";
 import { PART_PALETTE, type DisplayOptions } from "@infill/scene";
-import { AlertCircle, Box, CodeXml, History, Link2, MousePointer2, PanelsLeftRight, Printer, RotateCcw, Ruler, Scissors, TriangleAlert, X } from "lucide-react";
+import {
+    AlertCircle,
+    Box,
+    CodeXml,
+    History,
+    Link2,
+    MousePointer2,
+    PanelsLeftRight,
+    Printer,
+    RotateCcw,
+    Ruler,
+    Scissors,
+    SlidersHorizontal,
+    TriangleAlert,
+    X,
+} from "lucide-react";
 import { toast } from "sonner";
 import { appStateQuery } from "@/api/app";
 import { profileQuery } from "@/api/profile";
@@ -16,9 +31,10 @@ import { WithTooltip } from "@/components/WithTooltip";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { EditorTopBar } from "@/features/workbench/EditorTopBar";
+import { Spinner } from "@/components/ui/spinner";
 import { Inspector, type InspectorTab } from "@/features/workbench/inspector/Inspector";
 import { ModelTree } from "@/features/workbench/ModelTree";
+import { ExportFooter, ProjectHeader, ShareBar } from "@/features/workbench/SidebarChrome";
 import { createWorkbenchStore, useWorkbench, WorkbenchStoreContext } from "@/features/workbench/store";
 import { usePreview } from "@/features/workbench/usePreview";
 import { Viewport, type ViewportApi } from "@/features/workbench/viewport/Viewport";
@@ -184,36 +200,18 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
             },
         );
 
-    const exports = shownSeq
-        ? [
-              { label: plateCount > 1 ? `3MF · plate ${plate}` : "3MF", href: downloadUrl(projectId, "3mf", version, plate) },
-              { label: "STL", href: downloadUrl(projectId, "stl", version) },
-              { label: "STEP", href: downloadUrl(projectId, "step", version) },
-          ]
-        : [];
+    const downloads = [
+        { label: "3MF", href: downloadUrl(projectId, "3mf", version, plate) },
+        { label: "STL", href: downloadUrl(projectId, "stl", version) },
+        { label: "STEP", href: downloadUrl(projectId, "step", version) },
+    ];
 
     return (
         <div className="flex h-full flex-col">
-            <EditorTopBar
-                project={project}
-                shownVersion={shownVersion}
-                viewingSeq={viewingSeq}
-                building={build.state === "building"}
-                preview={preview}
-                onOpenHistory={() => {
-                    onTabChange("history");
-                    setPanelsHidden(false);
-                }}
-                exports={exports}
-                slicerName={slicerName}
-                slicerLabel={plateCount > 1 ? `Opens plate ${plate} of ${plateCount}` : undefined}
-                onOpenInSlicer={sendToSlicer}
-                openingInSlicer={openInSlicer.isPending}
-                now={now}
-            />
             <div className="flex min-h-0 flex-1">
                 {/* Hidden, not unmounted: the code editor keeps unsaved edits. */}
                 <Panel side="left" className={panelsHidden ? "hidden" : codeOpen ? "w-[min(560px,42vw)]" : "w-[248px]"}>
+                    <ProjectHeader project={project} />
                     {codeMounted && (
                         <div className={codeOpen ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
                             {viewingSeq ? (
@@ -246,7 +244,8 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
                     )}
                 </Panel>
 
-                <div className="relative min-w-0 flex-1 bg-viewport">
+                {/* A size container: overlays adapt to the stage, which narrows as the window does and the panels take their share. */}
+                <div className="@container relative min-w-0 flex-1 overflow-hidden bg-viewport">
                     <Viewport
                         ref={stage}
                         mesh={mesh}
@@ -262,71 +261,98 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
                         className="absolute inset-0"
                     />
 
-                    {/* Top left: the mode with its own controls, then what the stage is showing instead of the latest version. */}
-                    <div className="pointer-events-none absolute inset-x-3 top-3 flex flex-wrap items-start gap-2 *:pointer-events-auto">
-                        {mesh && (
-                            <FloatingBar className="gap-1.5">
-                                <Segmented
-                                    aria-label="Mode"
-                                    value={mode}
-                                    onValueChange={(m) => setLayout(m === "print" ? { kind: "plate", index: plate } : { kind: "assembled" })}
-                                    options={MODES}
-                                />
-                                {mode === "print" && plateCount > 1 && (
-                                    <Select
-                                        value={String(plate)}
-                                        onValueChange={(v) => setLayout({ kind: "plate", index: Number(v) })}
-                                        items={Object.fromEntries(plates.map((p) => [String(p.index), `Plate ${p.index} of ${plateCount}`]))}
-                                    >
-                                        <SelectTrigger size="xs" aria-label="Plate" className="border-0 bg-transparent dark:bg-transparent">
-                                            <SelectValue />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            {plates.map((p) => (
-                                                <SelectItem key={p.index} value={String(p.index)}>
-                                                    Plate {p.index}
-                                                    {p.material && <span className="text-muted-foreground">{p.material}</span>}
-                                                </SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
-                                )}
-                            </FloatingBar>
-                        )}
-                        {viewingSeq && shownVersion && (
-                            <FloatingBar className="gap-2 py-1.5 pr-1.5 pl-3 text-xs">
-                                <History className="size-3.5 shrink-0 text-warning" />
-                                <span className="max-w-72 truncate">
-                                    <span className="font-medium">Viewing v{viewingSeq}</span>
-                                    <span className="text-muted-foreground"> · {shownVersion.summary}</span>
-                                </span>
-                                <Button
-                                    size="xs"
-                                    variant="outline"
-                                    disabled={Boolean(project.editLock) || revert.isPending}
-                                    onClick={() => restore(viewingSeq)}
-                                >
-                                    <RotateCcw /> Restore
-                                </Button>
-                                <Button size="xs" onClick={() => onViewVersion(null)}>
-                                    Back to latest
-                                </Button>
-                            </FloatingBar>
-                        )}
-                        {link && (
-                            <FloatingBar className="gap-2 py-1.5 pr-1.5 pl-3 text-xs">
-                                <Link2 className="size-3.5 shrink-0 text-brand" />
-                                <span className="max-w-64 truncate" title={link.url}>
-                                    {link.label}
-                                </span>
-                                <span className="shrink-0 text-muted-foreground">· made on v{link.seq}</span>
-                                <WithTooltip label="Close link" side="bottom">
-                                    <Button variant="ghost" size="icon-xs" aria-label="Close link" onClick={onCloseLink} className="text-muted-foreground">
-                                        <X />
-                                    </Button>
+                    {/* Top row: the mode and a slider preview on the left; on the right, what the stage shows instead of the
+                        latest version (an older one, a link). Every bar is 38 px tall so they line up. */}
+                    <div className="pointer-events-none absolute inset-x-3 top-3 flex flex-wrap items-start gap-2">
+                        <div className="flex min-w-0 flex-wrap items-start gap-2 *:pointer-events-auto">
+                            {mesh && (
+                                <FloatingBar className="h-9.5 gap-1.5">
+                                    <Segmented
+                                        variant="plain"
+                                        aria-label="Mode"
+                                        value={mode}
+                                        onValueChange={(m) => setLayout(m === "print" ? { kind: "plate", index: plate } : { kind: "assembled" })}
+                                        options={MODES}
+                                    />
+                                    {mode === "print" && plateCount > 1 && (
+                                        <Select
+                                            value={String(plate)}
+                                            onValueChange={(v) => setLayout({ kind: "plate", index: Number(v) })}
+                                            items={Object.fromEntries(plates.map((p) => [String(p.index), `Plate ${p.index} of ${plateCount}`]))}
+                                        >
+                                            <SelectTrigger size="xs" aria-label="Plate" className="border-0 bg-transparent dark:bg-transparent">
+                                                <SelectValue />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                {plates.map((p) => (
+                                                    <SelectItem key={p.index} value={String(p.index)}>
+                                                        Plate {p.index}
+                                                        {p.material && <span className="text-muted-foreground">{p.material}</span>}
+                                                    </SelectItem>
+                                                ))}
+                                            </SelectContent>
+                                        </Select>
+                                    )}
+                                </FloatingBar>
+                            )}
+                            {preview && (
+                                <WithTooltip label={preview.error ? preview.error.split(":")[0] : "Not saved until you release"} side="bottom">
+                                    <FloatingBar className="h-9.5 gap-1.5 px-3 text-xs">
+                                        {preview.busy ? (
+                                            <Spinner className="size-3.5 text-brand" />
+                                        ) : (
+                                            <SlidersHorizontal className={preview.error ? "size-3.5 text-destructive" : "size-3.5 text-brand"} />
+                                        )}
+                                        <span>
+                                            Preview · {preview.name} = {String(preview.value)}
+                                            {preview.error && <span className="text-destructive"> · failed</span>}
+                                        </span>
+                                    </FloatingBar>
                                 </WithTooltip>
-                            </FloatingBar>
-                        )}
+                            )}
+                        </div>
+                        <div className="ml-auto flex max-w-full min-w-0 flex-col items-end gap-2 *:pointer-events-auto">
+                            {viewingSeq && shownVersion && (
+                                <FloatingBar className="h-9.5 max-w-full min-w-0 gap-2 pr-1.5 pl-3 text-xs [&>button]:shrink-0">
+                                    <History className="size-3.5 shrink-0 text-warning" />
+                                    <span className="shrink-0 font-medium">Viewing v{viewingSeq}</span>
+                                    {/* The summary only where the stage has room; the version and the actions always fit. */}
+                                    <span className="hidden min-w-0 truncate text-muted-foreground @2xl:inline" title={shownVersion.summary}>
+                                        · {shownVersion.summary}
+                                    </span>
+                                    <WithTooltip label={`Restore v${viewingSeq} as a new version`} side="bottom">
+                                        <Button
+                                            size="xs"
+                                            variant="outline"
+                                            aria-label="Restore"
+                                            disabled={Boolean(project.editLock) || revert.isPending}
+                                            onClick={() => restore(viewingSeq)}
+                                        >
+                                            <RotateCcw />
+                                            <span className="hidden @md:inline">Restore</span>
+                                        </Button>
+                                    </WithTooltip>
+                                    <Button size="xs" aria-label="Back to latest" onClick={() => onViewVersion(null)}>
+                                        <span className="hidden @sm:inline">Back to latest</span>
+                                        <span className="@sm:hidden">Latest</span>
+                                    </Button>
+                                </FloatingBar>
+                            )}
+                            {link && (
+                                <FloatingBar className="h-9.5 max-w-full min-w-0 gap-2 pr-1.5 pl-3 text-xs">
+                                    <Link2 className="size-3.5 shrink-0 text-brand" />
+                                    <span className="max-w-64 min-w-0 truncate" title={link.url}>
+                                        {link.label}
+                                    </span>
+                                    <span className="hidden shrink-0 text-muted-foreground @xl:inline">· made on v{link.seq}</span>
+                                    <WithTooltip label="Close link" side="bottom">
+                                        <Button variant="ghost" size="icon-xs" aria-label="Close link" onClick={onCloseLink} className="text-muted-foreground">
+                                            <X />
+                                        </Button>
+                                    </WithTooltip>
+                                </FloatingBar>
+                            )}
+                        </div>
                     </div>
 
                     {build.state === "failed" && (
@@ -393,10 +419,12 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
                 </div>
 
                 <Panel side="right" className={panelsHidden ? "hidden" : "w-[300px]"}>
+                    <ShareBar project={project} building={build.state === "building"} viewingSeq={viewingSeq} />
                     <Inspector
                         tab={tab}
                         onTabChange={onTabChange}
-                        versionCount={project.versions.length}
+                        version={shownSeq ? { seq: shownSeq, older: Boolean(viewingSeq) } : null}
+                        building={build.state === "building"}
                         inspect={{
                             project,
                             version: shownVersion,
@@ -415,10 +443,6 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
                             onOverhangs: setOverhangs,
                             onPreviewParam: params.preview,
                             onCommitParam: params.commit,
-                            slicerName,
-                            downloadHref: downloadUrl(projectId, "3mf", version, plate),
-                            onOpenInSlicer: sendToSlicer,
-                            openingInSlicer: openInSlicer.isPending,
                             now,
                         }}
                         history={{
@@ -433,6 +457,15 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
                             now,
                         }}
                     />
+                    {shownSeq && (
+                        <ExportFooter
+                            slicerName={slicerName}
+                            plateLabel={plateCount > 1 ? `Plate ${plate} of ${plateCount}` : null}
+                            onOpenInSlicer={sendToSlicer}
+                            opening={openInSlicer.isPending}
+                            downloads={downloads}
+                        />
+                    )}
                 </Panel>
             </div>
         </div>

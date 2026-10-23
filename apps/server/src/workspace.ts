@@ -114,6 +114,18 @@ export class Workspace {
         return { ...project, files: this.store.getFiles(projectId), versions, editLock: this.editLock(projectId) };
     }
 
+    /** The user renames a project. The agent hears about it in since_last; the id (and so every URL) stays. */
+    renameProject(projectId: string, name: string): ProjectSummary {
+        const project = this.store.getProject(projectId);
+        if (!project) throw new UserFacingError(`No project "${projectId}".`);
+        if (name === project.name) return project;
+        this.store.renameProject(projectId, name);
+        this.store.addChange(projectId, "rename", `renamed the project from "${project.name}" to "${name}"`);
+        events.emit({ type: "projects.changed" });
+        events.emit({ type: "project.changed", projectId });
+        return this.store.getProject(projectId)!;
+    }
+
     /**
      * Permanently delete a project with all its versions and links. Exported files are kept.
      * Only the browser can do this: agents deliberately get no delete tool.

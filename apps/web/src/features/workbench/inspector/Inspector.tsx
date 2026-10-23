@@ -1,24 +1,30 @@
 import type { ComponentProps } from "react";
+import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { HistoryTab } from "@/features/workbench/inspector/HistoryTab";
 import { InspectTab } from "@/features/workbench/inspector/InspectTab";
+import { cn } from "@/lib/utils";
 
 export type InspectorTab = "inspect" | "history";
 
 /**
  * The right panel. Inspect shows what is selected, or with nothing selected the project: parameters, the print check,
- * the printer. History is every version (each build, the agent's and yours) with what the agent is doing now.
+ * the printer. History is every version (each build, the agent's and yours) with what the agent is doing now; its tab
+ * shows the version on screen.
  */
 export function Inspector({
     tab,
     onTabChange,
-    versionCount,
+    version,
+    building,
     inspect,
     history,
 }: {
     tab: InspectorTab;
     onTabChange: (tab: InspectorTab) => void;
-    versionCount: number;
+    /** The version on screen, and whether it is an older one being viewed. */
+    version: { seq: number; older: boolean } | null;
+    building: boolean;
     inspect: ComponentProps<typeof InspectTab>;
     history: ComponentProps<typeof HistoryTab>;
 }) {
@@ -28,8 +34,18 @@ export function Inspector({
                 <Tabs value={tab} onValueChange={(v) => onTabChange(v as InspectorTab)}>
                     <TabsList size="sm" className="w-full">
                         <TabsTrigger value="inspect">Inspect</TabsTrigger>
+                        {/* The version on screen lives on the tab that shows and changes versions. */}
                         <TabsTrigger value="history">
-                            History <span className="text-muted-foreground/70 tabular-nums">{versionCount}</span>
+                            History
+                            {building ? (
+                                <Spinner className="size-3 text-muted-foreground" aria-label="Building" />
+                            ) : (
+                                version && (
+                                    <span className={cn("font-mono text-[11px]", version.older ? "text-warning" : "text-muted-foreground")}>
+                                        v{version.seq}
+                                    </span>
+                                )
+                            )}
                         </TabsTrigger>
                     </TabsList>
                 </Tabs>

@@ -5,7 +5,6 @@ import { Link } from "@tanstack/react-router";
 import type { LatestBuild, ProjectListItem } from "@infill/schemas";
 import { Bot, Check, Clock, LayoutGrid, List, MoreHorizontal, Search, Trash2, User } from "lucide-react";
 import { appStateQuery } from "@/api/app";
-import { ConnectionDot } from "@/components/ConnectionDot";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -47,7 +46,6 @@ export function ProjectsPage() {
                 <div className="mb-2 flex h-9 items-center gap-2 px-1.5">
                     <img src="/logo.svg" alt="" className="size-5" />
                     <span className="text-sm font-semibold tracking-tight">Infill</span>
-                    <ConnectionDot className="ml-auto" />
                 </div>
                 <InputGroup className="mb-2 h-8 bg-background shadow-none">
                     <InputGroupAddon>

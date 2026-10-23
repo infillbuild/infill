@@ -1,5 +1,5 @@
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
-import type { BuildError, MeshPayload, PartSummary, ProjectDetail } from "@infill/schemas";
+import type { BuildError, MeshPayload, PartSummary, ProjectDetail, ProjectSummary } from "@infill/schemas";
 import { appStateQuery } from "@/api/app";
 import { apiUrl, request } from "@/api/client";
 
@@ -52,6 +52,15 @@ export function useDeleteProject() {
         mutationFn: (id: string) => request<{ ok: true; deleted: string }>("DELETE", `/api/projects/${id}`),
         // The project's own queries are left to expire: removing them would refetch (and 404) while it is still on screen.
         onSuccess: () => queryClient.invalidateQueries(appStateQuery),
+    });
+}
+
+/** Rename a project. Its id, and so every URL and link, stays. */
+export function useRenameProject(id: string) {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (name: string) => request<{ ok: true; project: ProjectSummary }>("PATCH", `/api/projects/${id}`, { name }),
+        onSuccess: () => Promise.all([queryClient.invalidateQueries(appStateQuery), queryClient.invalidateQueries(projectQuery(id))]),
     });
 }
 

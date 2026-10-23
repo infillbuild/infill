@@ -37,7 +37,7 @@ export type ChangeRecord = {
     id: number;
     projectId: string | null;
     at: string;
-    kind: "param" | "code" | "revert" | "takeover" | "profile";
+    kind: "param" | "code" | "revert" | "takeover" | "profile" | "rename";
     text: string;
 };
 
@@ -167,6 +167,10 @@ export class Store {
         const now = new Date().toISOString();
         this.db.prepare(`INSERT INTO projects (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)`).run(id, name, now, now);
         return this.getProject(id)!;
+    }
+
+    renameProject(id: string, name: string): void {
+        this.db.prepare(`UPDATE projects SET name = ?, updated_at = ? WHERE id = ?`).run(name, new Date().toISOString(), id);
     }
 
     touchProject(id: string): void {

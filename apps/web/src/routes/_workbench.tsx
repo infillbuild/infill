@@ -1,4 +1,5 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
+import { ConnectionNotice } from "@/components/ConnectionNotice";
 import { Spinner } from "@/components/ui/spinner";
 import { appStateQuery } from "@/api/app";
 import { useServerEvents } from "@/api/events";
@@ -20,6 +21,7 @@ function WorkbenchLayout() {
     return (
         <div className="flex h-full flex-col">
             <Outlet />
+            <ConnectionNotice />
         </div>
     );
 }
