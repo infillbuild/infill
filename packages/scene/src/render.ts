@@ -21,8 +21,10 @@ const VIEW_TITLES: Record<RenderView, string> = {
     user: "USER'S VIEW · when the link was made",
     iso: "ISO",
     front: "FRONT · looking +Y",
+    back: "BACK · looking −Y",
     top: "TOP · looking −Z",
     right: "RIGHT · looking −X",
+    left: "LEFT · looking +X",
     bottom: "BOTTOM · looking +Z (mirrored)",
 };
 
@@ -109,9 +111,9 @@ export function renderViews(renderer: THREE.WebGLRenderer, scene: PartScene, opt
 
 function dimensionText(view: RenderView, s: THREE.Vector3): string {
     const f = (n: number) => (Number.isInteger(Math.round(n * 10) / 10) ? Math.round(n).toString() : n.toFixed(1));
-    if (view === "front") return `X ${f(s.x)} × Z ${f(s.z)} mm`;
+    if (view === "front" || view === "back") return `X ${f(s.x)} × Z ${f(s.z)} mm`;
     if (view === "top" || view === "bottom") return `X ${f(s.x)} × Y ${f(s.y)} mm`;
-    if (view === "right") return `Y ${f(s.y)} × Z ${f(s.z)} mm`;
+    if (view === "right" || view === "left") return `Y ${f(s.y)} × Z ${f(s.z)} mm`;
     return `${f(s.x)} × ${f(s.y)} × ${f(s.z)} mm (X × Y × Z)`;
 }
 

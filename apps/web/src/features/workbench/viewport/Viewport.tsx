@@ -12,7 +12,8 @@ import { cn } from "@/lib/utils";
 
 /** What the editor's controls outside the canvas (tool bar, gizmo, inspector) can ask of the stage. */
 export type ViewportApi = {
-    frame: (view?: ViewName) => void;
+    /** A named view, any direction (the camera's position relative to the target), or none to fit from the current one. */
+    frame: (view?: ViewName | THREE.Vector3) => void;
     toggleSection: () => void;
     copyLink: () => void;
 };
@@ -39,7 +40,7 @@ type Props = {
     className?: string;
 };
 
-type Ctx = { renderer: THREE.WebGLRenderer; scene: PartScene; controls: OrbitControls; view: ViewName };
+type Ctx = { renderer: THREE.WebGLRenderer; scene: PartScene; controls: OrbitControls; view: ViewName | THREE.Vector3 };
 
 const CLICK_SLOP = 4; // px of pointer travel that still counts as a click, not an orbit
 const NO_REFS: EntityRef[] = [];
@@ -350,9 +351,10 @@ export function Viewport({ mesh, theme, display, frameKey, reframe = true, targe
 
     useEffect(() => pushDisplay(), [merged]);
 
-    /** Frame the model from a view, or again from the current one. */
-    const frame = (view?: ViewName) => {
-        if (ctx.current && container.current) frameView(ctx.current, container.current, view ?? ctx.current.view);
+    /** Frame the model from a view, or (fit) from the direction the camera looks now: only zoom and center change. */
+    const frame = (view?: ViewName | THREE.Vector3) => {
+        const c = ctx.current;
+        if (c && container.current) frameView(c, container.current, view ?? c.scene.camera.position.clone().sub(c.controls.target));
     };
 
     function toggleSection() {
@@ -393,8 +395,8 @@ export function Viewport({ mesh, theme, display, frameKey, reframe = true, targe
     );
 }
 
-/** Point the camera at the model from one of the standard views. */
-function frameView(c: Ctx, el: HTMLElement, view: ViewName): void {
+/** Point the camera at the model from one of the standard views, or from a direction. */
+function frameView(c: Ctx, el: HTMLElement, view: ViewName | THREE.Vector3): void {
     c.view = view;
     const t = c.scene.frame(view, el.clientWidth / Math.max(1, el.clientHeight));
     c.controls.target.copy(t);

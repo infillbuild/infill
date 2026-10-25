@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { decodeFloat32, decodeUint32, type CameraSpec, type EntityRef, type Layout, type Matrix4, type MeshPayload, type PartMesh } from "@infill/schemas";
 
 export type Theme = "light" | "dark";
-export type ViewName = "iso" | "front" | "top" | "right" | "bottom";
+export type ViewName = "iso" | "front" | "back" | "top" | "bottom" | "right" | "left";
 /** A standard view, or "user": the camera a link was made from. */
 export type RenderView = ViewName | "user";
 export type Axis = "x" | "y" | "z";
@@ -50,12 +50,22 @@ const MEASURE_COLOR = "#0ea5e9";
 export const VIEW_DIRECTIONS: Record<ViewName, THREE.Vector3> = {
     iso: new THREE.Vector3(1, -1.25, 0.95).normalize(),
     front: new THREE.Vector3(0, -1, 0),
+    back: new THREE.Vector3(0, 1, 0),
     // A hair of tilt keeps +Y up on screen without changing camera.up (orbit controls rely on a fixed up).
     top: new THREE.Vector3(0, -1e-4, 1).normalize(),
     right: new THREE.Vector3(1, 0, 0),
+    left: new THREE.Vector3(-1, 0, 0),
     // From below, to see overhangs. The plate is single-sided, so it doesn't block the view.
     bottom: new THREE.Vector3(0, -1e-4, -1).normalize(),
 };
+
+/** The top corners, counter-clockwise seen from above. Corner 0 is the "iso" view. */
+export const ISO_CORNERS = ["front-right", "back-right", "back-left", "front-left"] as const;
+
+/** The iso view from one of the four top corners (0 = front-right, as "iso"), a quarter turn about Z apart. */
+export function isoDirection(corner: number): THREE.Vector3 {
+    return VIEW_DIRECTIONS.iso.clone().applyAxisAngle(new THREE.Vector3(0, 0, 1), ((corner % 4) * Math.PI) / 2);
+}
 
 /**
  * Highlight a whole part, or some of its faces, edges and vertices (ids = indices into part.faces() etc.).
@@ -411,13 +421,13 @@ export class PartScene {
         return new THREE.Box3(new THREE.Vector3(-w / 2, -d / 2, 0), new THREE.Vector3(w / 2, d / 2, 20));
     }
 
-    /** Point the main (perspective) camera at the model from a named direction, fitting it to the viewport. */
-    frame(view: ViewName, aspect: number, target = new THREE.Vector3()): THREE.Vector3 {
+    /** Point the main (perspective) camera at the model from a named view or any direction, fitting it to the viewport. */
+    frame(view: ViewName | THREE.Vector3, aspect: number, target = new THREE.Vector3()): THREE.Vector3 {
         fitPerspective(this.camera, this.frameBounds(), view, aspect, target);
         return target;
     }
 
-    /** A standalone camera for a view: orthographic for front/top/right (measurable), perspective for iso and the user's view. */
+    /** A standalone camera for a view: orthographic for the six sides (measurable), perspective for iso and the user's view. */
     cameraFor(view: RenderView, aspect: number, user?: CameraSpec, zoom = 1): THREE.Camera {
         const box = this.frameBounds();
         if (zoom !== 1) {
@@ -443,7 +453,7 @@ export class PartScene {
         const size = box.getSize(new THREE.Vector3());
         const dir = VIEW_DIRECTIONS[view];
         // Visible extent on screen for each view: (horizontal, vertical).
-        const [w, h] = view === "front" ? [size.x, size.z] : view === "top" || view === "bottom" ? [size.x, size.y] : [size.y, size.z];
+        const [w, h] = view === "front" || view === "back" ? [size.x, size.z] : view === "top" || view === "bottom" ? [size.x, size.y] : [size.y, size.z];
         const margin = 1.15;
         let halfW = (Math.max(w, 1) * margin) / 2;
         let halfH = (Math.max(h, 1) * margin) / 2;
@@ -908,9 +918,9 @@ export class PartScene {
 
 // ---------------------------------------------------------------------------
 
-function fitPerspective(camera: THREE.PerspectiveCamera, box: THREE.Box3, view: ViewName, aspect: number, target: THREE.Vector3): void {
+function fitPerspective(camera: THREE.PerspectiveCamera, box: THREE.Box3, view: ViewName | THREE.Vector3, aspect: number, target: THREE.Vector3): void {
     const sphere = box.getBoundingSphere(new THREE.Sphere());
-    const dir = VIEW_DIRECTIONS[view];
+    const dir = typeof view === "string" ? VIEW_DIRECTIONS[view] : view.clone().normalize();
     const fov = THREE.MathUtils.degToRad(camera.fov);
     const fitHeight = sphere.radius / Math.sin(fov / 2);
     const fitWidth = sphere.radius / Math.sin(Math.atan(Math.tan(fov / 2) * aspect));

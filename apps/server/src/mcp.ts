@@ -14,7 +14,7 @@ import { numbered, UserFacingError, type BuildOutcome, type ResolvedLink, type W
 
 type Content = CallToolResult["content"][number];
 
-const viewArg = z.enum(["iso", "front", "top", "right", "bottom"]);
+const viewArg = z.enum(["iso", "front", "back", "top", "bottom", "right", "left"]);
 
 /** The project is an explicit argument on every call: the server keeps no per-connection state (MCP is stateless). */
 const projectArg = z.string().describe("Project id (or name), from list_projects, create_project or resolve_link.");
@@ -206,7 +206,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer): McpServ
 
     tool(
         "render",
-        "Render a version (default: latest) as an image. Orthographic front/top/right views and a perspective iso view, labeled with dimensions and axes. layout: the assembly (default) or a print plate, with every copy in its print orientation. Options: section cut, overhang overlay (red), face highlights (yellow, other parts dimmed), part labels.",
+        "Render a version (default: latest) as an image. Orthographic front/back/top/bottom/right/left views and a perspective iso view, labeled with dimensions and axes. layout: the assembly (default) or a print plate, with every copy in its print orientation. Options: section cut, overhang overlay (red), face highlights (yellow, other parts dimmed), part labels.",
         {
             layout: z
                 .enum(["assembled", "plates"])
