@@ -196,6 +196,21 @@ export type ProjectSummary = {
     latestVersion: number | null;
 };
 
+/** What a project card shows about the latest version, without loading the project. */
+export type LatestBuild = {
+    seq: number;
+    author: "agent" | "user";
+    summary: string;
+    createdAt: string;
+    problems: number;
+    warnings: number;
+    /** A part needs supports to print. */
+    supports: boolean;
+};
+
+/** A project in the browser's project list. */
+export type ProjectListItem = ProjectSummary & { latest: LatestBuild | null };
+
 export type VersionSummary = BuildChecks & {
     projectId: string;
     seq: number;
@@ -301,10 +316,7 @@ export type BuildStatus = { state: "idle" } | { state: "building"; startedAt: st
 // ---------------------------------------------------------------------------
 
 export type ServerEvent =
-    | { type: "hello"; agentProjectId: string | null }
     | { type: "projects.changed" }
-    /** The agent opened or created a project. The browser shows it; it doesn't switch to it. */
-    | { type: "project.focused"; projectId: string }
     | { type: "project.deleted"; projectId: string }
     | { type: "files.changed"; projectId: string; path: string; by: "agent" | "user" }
     | { type: "build.started"; projectId: string }

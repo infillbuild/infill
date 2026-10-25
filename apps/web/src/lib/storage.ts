@@ -21,5 +21,6 @@ export const writeFlag = (key: string, value: boolean) => writeStored(key, value
 
 export const STORAGE_KEYS = {
     overhangs: "infill.overhangs",
-    lastProject: "infill.lastProject",
+    projectsView: "infill.projectsView",
+    panelsHidden: "infill.panelsHidden",
 };

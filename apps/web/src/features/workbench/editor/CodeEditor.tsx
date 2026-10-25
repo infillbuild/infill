@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { BuildError, ProjectDetail } from "@infill/schemas";
 import type { Theme } from "@infill/scene";
-import { AlertCircle, Check, Save, TriangleAlert } from "lucide-react";
+import { AlertCircle, Check, Save, TriangleAlert, X } from "lucide-react";
 import { ApiError, errorMessage } from "@/api/client";
 import { useSaveFiles } from "@/api/projects";
 import { WithTooltip } from "@/components/WithTooltip";
@@ -22,7 +22,20 @@ type Status = { kind: "saving" } | { kind: "saved"; text: string } | { kind: "er
  * the editor is read-only (and shows the agent's edits live) until the user takes over. Each file remembers the
  * server text it was loaded from, so an edit that would overwrite someone else's change is caught.
  */
-export function CodeEditor({ project, theme, buildError, now }: { project: ProjectDetail; theme: Theme; buildError: BuildError | null; now: number }) {
+export function CodeEditor({
+    project,
+    theme,
+    buildError,
+    now,
+    onClose,
+}: {
+    project: ProjectDetail;
+    theme: Theme;
+    buildError: BuildError | null;
+    now: number;
+    /** Closes the code panel (the editor stays mounted, so unsaved edits survive). */
+    onClose?: () => void;
+}) {
     const host = useRef<HTMLDivElement>(null);
     const [m, setMonaco] = useState<MonacoApi | null>(null);
     const editor = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
@@ -204,7 +217,7 @@ export function CodeEditor({ project, theme, buildError, now }: { project: Proje
     const conflictPaths = Object.keys(conflicts);
     return (
         <div className="flex h-full flex-col">
-            <div className="flex items-center gap-1 border-b px-3 pb-2">
+            <div className="flex items-center gap-1 border-b px-3 py-1.5">
                 <Tabs value={path} onValueChange={(v) => setSelected(v as string)}>
                     <TabsList variant="line" size="sm" aria-label="Files">
                         {paths.map((p) => (
@@ -228,6 +241,13 @@ export function CodeEditor({ project, theme, buildError, now }: { project: Proje
                             Save
                         </Button>
                     </WithTooltip>
+                    {onClose && (
+                        <WithTooltip label="Close the code" shortcut={`${MOD_KEY}E`}>
+                            <Button variant="ghost" size="icon-sm" aria-label="Close the code" className="text-muted-foreground" onClick={onClose}>
+                                <X />
+                            </Button>
+                        </WithTooltip>
+                    )}
                 </div>
             </div>
             {project.editLock && <LockBanner projectId={project.id} lock={project.editLock} now={now} className="mx-3 mt-2" />}

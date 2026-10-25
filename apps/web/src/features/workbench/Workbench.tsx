@@ -1,26 +1,50 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import type { CameraSpec, Layout, LinkRecord } from "@infill/schemas";
+import * as THREE from "three";
 import { PART_PALETTE, type DisplayOptions } from "@infill/scene";
-import { Bot, Download, ExternalLink, History, Link2, RotateCcw, SlidersHorizontal, User, X } from "lucide-react";
+import {
+    AlertCircle,
+    Box,
+    CodeXml,
+    History,
+    Link2,
+    MousePointer2,
+    PanelsLeftRight,
+    Printer,
+    RotateCcw,
+    Ruler,
+    Scissors,
+    SlidersHorizontal,
+    TriangleAlert,
+    X,
+} from "lucide-react";
 import { toast } from "sonner";
 import { appStateQuery } from "@/api/app";
 import { profileQuery } from "@/api/profile";
 import { downloadUrl, meshQuery, projectQuery, useOpenInSlicer, useRevert } from "@/api/projects";
+import { FloatingBar, FloatingBarSeparator, ToolButton } from "@/components/floating-bar";
+import { Panel } from "@/components/panel";
 import { Placeholder } from "@/components/Placeholder";
+import { Segmented } from "@/components/segmented";
 import { WithTooltip } from "@/components/WithTooltip";
-import { Badge } from "@/components/ui/badge";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
-import { ActivityFeed } from "@/features/workbench/ActivityFeed";
 import { Inspector, type InspectorTab } from "@/features/workbench/inspector/Inspector";
+import { ModelTree } from "@/features/workbench/ModelTree";
+import { ExportFooter, ProjectHeader, ShareBar } from "@/features/workbench/SidebarChrome";
 import { createWorkbenchStore, useWorkbench, WorkbenchStoreContext } from "@/features/workbench/store";
 import { usePreview } from "@/features/workbench/usePreview";
-import { Viewport } from "@/features/workbench/viewport/Viewport";
+import { Viewport, type ViewportApi } from "@/features/workbench/viewport/Viewport";
+import { ViewGizmo } from "@/features/workbench/viewport/ViewGizmo";
 import { useNow, useSystemTheme } from "@/lib/hooks";
-import { readFlag, STORAGE_KEYS, writeFlag, writeStored } from "@/lib/storage";
-import { relativeTime } from "@/lib/utils";
+import { MOD_KEY } from "@/lib/platform";
 import { useActivity, useBuildState, useLive } from "@/stores/live";
+
+// Monaco is large: load it when the code panel first opens.
+const CodeEditor = lazy(() => import("@/features/workbench/editor/CodeEditor").then((m) => ({ default: m.CodeEditor })));
 
 type Props = {
     projectId: string;
@@ -34,7 +58,15 @@ type Props = {
     onCloseLink?: () => void;
 };
 
-/** One project open: the viewport, the inspector and the header. Its UI state starts fresh for every project. */
+const MODES = [
+    { value: "model" as const, label: "Model", icon: <Box /> },
+    { value: "print" as const, label: "Print", icon: <Printer /> },
+];
+
+/**
+ * One project open: the top bar, the model tree (or the code) on the left, the stage with its floating tools, and the
+ * inspector on the right. Its UI state starts fresh for every project.
+ */
 export function Workbench(props: Props) {
     return <WorkbenchScope key={props.projectId} {...props} />;
 }
@@ -58,22 +90,38 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
     const activity = useActivity(projectId);
     const preview = useWorkbench((s) => s.preview);
     const setPreview = useWorkbench((s) => s.setPreview);
+    const selection = useWorkbench((s) => s.selection);
     const setSelection = useWorkbench((s) => s.setSelection);
+    const selectedPart = useWorkbench((s) => s.selectedPart);
+    const setSelectedPart = useWorkbench((s) => s.setSelectedPart);
     const layout = useWorkbench((s) => s.layout);
+    const setLayout = useWorkbench((s) => s.setLayout);
+    const tool = useWorkbench((s) => s.tool);
+    const setTool = useWorkbench((s) => s.setTool);
+    const section = useWorkbench((s) => s.section);
+    const overhangs = useWorkbench((s) => s.overhangs);
+    const setOverhangs = useWorkbench((s) => s.setOverhangs);
+    const panelsHidden = useWorkbench((s) => s.panelsHidden);
+    const setPanelsHidden = useWorkbench((s) => s.setPanelsHidden);
+    const codeOpen = useWorkbench((s) => s.codeOpen);
+    const setCodeOpen = useWorkbench((s) => s.setCodeOpen);
     const params = usePreview(projectId);
     const revert = useRevert(projectId);
     const openInSlicer = useOpenInSlicer(projectId);
-    const [showOverhangs, setShowOverhangs] = useState(() => readFlag(STORAGE_KEYS.overhangs));
+    const stage = useRef<ViewportApi>(null);
+    const [orientation, setOrientation] = useState(() => new THREE.Quaternion());
+    // Once opened, the code editor stays mounted (hidden when closed) so unsaved edits survive.
+    const [codeMounted, setCodeMounted] = useState(false);
+    if (codeOpen && !codeMounted) setCodeMounted(true);
 
     // A link or URL on the latest version is just the latest version.
     const viewingSeq = seq !== null && seq !== project.latestVersion ? seq : null;
     const shownSeq = viewingSeq ?? project.latestVersion ?? null;
     const shownVersion = project.versions.find((v) => v.seq === shownSeq) ?? null;
 
-    // This tab shows this project: events about it count as "on screen", and / opens it next time.
+    // This tab shows this project: events about it count as "on screen".
     useEffect(() => {
         useLive.setState({ viewing: projectId });
-        writeStored(STORAGE_KEYS.lastProject, projectId);
         return () => useLive.setState({ viewing: null });
     }, [projectId]);
 
@@ -96,9 +144,16 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
     }, [preview?.awaitSeq, loadedSeq, setPreview]);
 
     const mesh = preview?.mesh ?? (shownSeq !== null ? (meshQ.data ?? null) : null);
+    const mode = layout.kind === "plate" ? "print" : "model";
     const display = useMemo<DisplayOptions>(
-        () => ({ overhangs: showOverhangs, overhangDeg: profile?.profile.maxOverhangDeg ?? 45, dimensions: true }),
-        [showOverhangs, profile?.profile.maxOverhangDeg],
+        () => ({
+            // Print mode is about printing: overhangs always show there.
+            overhangs: overhangs || mode === "print",
+            overhangDeg: profile?.profile.maxOverhangDeg ?? 45,
+            dimensions: mode === "model",
+            highlight: selectedPart ? [{ part: selectedPart }] : undefined,
+        }),
+        [overhangs, mode, profile?.profile.maxOverhangDeg, selectedPart],
     );
     const partColors = useMemo(
         () => Object.fromEntries((mesh?.parts ?? []).map((p, i) => [p.name, p.color ?? PART_PALETTE[i % PART_PALETTE.length]!])),
@@ -111,20 +166,20 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
     );
     const linkCamera = useMemo<{ key: string; spec: CameraSpec } | null>(() => (link?.camera ? { key: link.id, spec: link.camera } : null), [link]);
     // A plate that no longer exists after a rebuild falls back to the last one.
-    const plateCount = mesh ? mesh.plates?.length || 1 : 0;
+    const plates = mesh ? (mesh.plates?.length ? mesh.plates : [{ index: 1, material: "" }]) : [];
+    const plateCount = plates.length;
     const shownLayout = useMemo<Layout>(
         () => (layout.kind === "plate" && plateCount && layout.index > plateCount ? { kind: "plate", index: plateCount } : layout),
         [layout, plateCount],
     );
-    // Export and "open in slicer" take the plate on screen (plate 1 from the assembled view).
-    const exportPlate = shownLayout.kind === "plate" ? shownLayout.index : 1;
-    const plateLabel = plateCount > 1 ? `Opens plate ${exportPlate} of ${plateCount}` : undefined;
+    const plate = shownLayout.kind === "plate" ? shownLayout.index : 1;
     const slicerName = app.slicerApp === "BambuStudio" ? "Bambu Studio" : app.slicerApp;
+    const version = viewingSeq ?? undefined;
 
-    const toggleOverhangs = () => {
-        writeFlag(STORAGE_KEYS.overhangs, !showOverhangs);
-        setShowOverhangs(!showOverhangs);
-    };
+    // The part the inspector shows: picked in the tree, or the part of the faces and edges picked on the stage.
+    const picks = pickTarget && selection.seq === pickTarget.seq ? selection.refs : [];
+    const inspectedPartName = selectedPart ?? picks[0]?.part ?? null;
+    const inspectedPart = shownVersion?.parts.find((p) => p.name === inspectedPartName) ?? null;
 
     const restore = (from: number) =>
         revert.mutate(from, {
@@ -136,7 +191,7 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
 
     const sendToSlicer = () =>
         openInSlicer.mutate(
-            { version: viewingSeq ?? undefined, plate: exportPlate },
+            { version, plate },
             {
                 onSuccess: (out) => {
                     const which = out.plates > 1 ? ` plate ${out.plate} of ${out.plates}` : "";
@@ -145,102 +200,180 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
             },
         );
 
+    const downloads = [
+        { label: "3MF", href: downloadUrl(projectId, "3mf", version, plate) },
+        { label: "STL", href: downloadUrl(projectId, "stl", version) },
+        { label: "STEP", href: downloadUrl(projectId, "step", version) },
+    ];
+
     return (
-        <>
-            <header className="flex h-12 shrink-0 items-center gap-3 border-b px-4">
-                <h1 className="truncate text-sm font-semibold">{project.name}</h1>
-                {shownVersion && (
-                    <div className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
-                        <Badge variant={viewingSeq ? "warning" : "subtle"}>v{shownVersion.seq}</Badge>
-                        {shownVersion.author === "agent" ? <Bot className="size-3.5 shrink-0" /> : <User className="size-3.5 shrink-0" />}
-                        <span className="truncate">{shownVersion.summary}</span>
-                        <span className="shrink-0 text-muted-foreground/70">· {relativeTime(shownVersion.createdAt, now)}</span>
-                    </div>
-                )}
-                {preview && (
-                    <WithTooltip label={preview.error ? preview.error.split(":")[0] : "Not saved until you release"} side="bottom">
-                        <Badge variant={preview.error ? "danger" : "brand"}>
-                            {preview.busy ? <Spinner className="size-3" /> : <SlidersHorizontal className="size-3" />}
-                            Preview · {preview.name} = {String(preview.value)}
-                            {preview.error && " · failed"}
-                        </Badge>
-                    </WithTooltip>
-                )}
-                {shownSeq && (
-                    <div className="ml-auto flex shrink-0 items-center gap-2">
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            nativeButton={false}
-                            render={<a href={downloadUrl(projectId, "3mf", viewingSeq ?? undefined, exportPlate)} />}
-                        >
-                            <Download /> 3MF{plateCount > 1 ? ` · plate ${exportPlate}` : ""}
-                        </Button>
-                        <WithTooltip label={plateLabel} side="bottom">
-                            <Button size="sm" onClick={sendToSlicer} disabled={openInSlicer.isPending}>
-                                {openInSlicer.isPending ? <Spinner /> : <ExternalLink />}
-                                Open in {slicerName}
-                            </Button>
-                        </WithTooltip>
-                    </div>
-                )}
-            </header>
+        <div className="flex h-full flex-col">
             <div className="flex min-h-0 flex-1">
-                <div className="relative min-w-0 flex-1 bg-viewport">
+                {/* Hidden, not unmounted: the code editor keeps unsaved edits. */}
+                <Panel side="left" className={panelsHidden ? "hidden" : codeOpen ? "w-[min(560px,42vw)]" : "w-[248px]"}>
+                    <ProjectHeader project={project} />
+                    {codeMounted && (
+                        <div className={codeOpen ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
+                            {viewingSeq ? (
+                                <p className="px-4 py-6 text-sm text-muted-foreground">
+                                    The editor shows the current working files. Go back to the latest version to edit them.
+                                </p>
+                            ) : (
+                                <Suspense fallback={<p className="px-4 py-6 text-xs text-muted-foreground">Loading editor…</p>}>
+                                    <CodeEditor
+                                        project={project}
+                                        theme={theme}
+                                        buildError={build.state === "failed" ? build.error : null}
+                                        now={now}
+                                        onClose={() => setCodeOpen(false)}
+                                    />
+                                </Suspense>
+                            )}
+                        </div>
+                    )}
+                    {!codeOpen && shownVersion && (
+                        <ModelTree
+                            version={shownVersion}
+                            mode={mode}
+                            partColors={partColors}
+                            selectedPart={inspectedPartName}
+                            onSelectPart={setSelectedPart}
+                            plate={plate}
+                            onPlate={(index) => setLayout({ kind: "plate", index })}
+                        />
+                    )}
+                </Panel>
+
+                {/* A size container: overlays adapt to the stage, which narrows as the window does and the panels take their share. */}
+                <div className="@container relative min-w-0 flex-1 overflow-hidden bg-viewport">
                     <Viewport
+                        ref={stage}
                         mesh={mesh}
                         theme={theme}
                         display={display}
-                        overhangs={showOverhangs}
-                        onToggleOverhangs={toggleOverhangs}
                         frameKey={projectId}
                         reframe={!preview}
                         target={pickTarget}
                         camera={linkCamera}
                         layout={shownLayout}
+                        selectionCard={panelsHidden}
+                        onCamera={setOrientation}
                         className="absolute inset-0"
                     />
-                    {/* Centered in the space left of the activity feed (top right, w-80), so the two never overlap. */}
-                    <div className="pointer-events-none absolute top-3 right-[21.5rem] left-3 flex flex-col items-center gap-1.5">
-                        {link && (
-                            <div className="pointer-events-auto flex max-w-full items-center gap-2 rounded-full border bg-card/90 py-1 pr-1 pl-3 text-xs shadow-sm backdrop-blur">
-                                <Link2 className="size-3.5 shrink-0 text-brand" />
-                                <span className="truncate" title={link.url}>
-                                    {link.label}
-                                </span>
-                                <span className="shrink-0 text-muted-foreground">· made on v{link.seq}</span>
-                                <WithTooltip label="Close link" side="bottom">
-                                    <Button
-                                        variant="ghost"
-                                        size="icon-xs"
-                                        aria-label="Close link"
-                                        onClick={onCloseLink}
-                                        className="rounded-full text-muted-foreground"
-                                    >
-                                        <X />
-                                    </Button>
+
+                    {/* Top row: the mode and a slider preview on the left; on the right, what the stage shows instead of the
+                        latest version (an older one, a link). Every bar is 38 px tall so they line up. */}
+                    <div className="pointer-events-none absolute inset-x-3 top-3 flex flex-wrap items-start gap-2">
+                        <div className="flex min-w-0 flex-wrap items-start gap-2 *:pointer-events-auto">
+                            {mesh && (
+                                <FloatingBar className="h-9.5 gap-1.5">
+                                    <Segmented
+                                        variant="plain"
+                                        aria-label="Mode"
+                                        value={mode}
+                                        onValueChange={(m) => setLayout(m === "print" ? { kind: "plate", index: plate } : { kind: "assembled" })}
+                                        options={MODES}
+                                    />
+                                    {mode === "print" && plateCount > 1 && (
+                                        <Select
+                                            value={String(plate)}
+                                            onValueChange={(v) => setLayout({ kind: "plate", index: Number(v) })}
+                                            items={Object.fromEntries(plates.map((p) => [String(p.index), `Plate ${p.index} of ${plateCount}`]))}
+                                        >
+                                            <SelectTrigger size="xs" aria-label="Plate" className="border-0 bg-transparent dark:bg-transparent">
+                                                <SelectValue />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                {plates.map((p) => (
+                                                    <SelectItem key={p.index} value={String(p.index)}>
+                                                        Plate {p.index}
+                                                        {p.material && <span className="text-muted-foreground">{p.material}</span>}
+                                                    </SelectItem>
+                                                ))}
+                                            </SelectContent>
+                                        </Select>
+                                    )}
+                                </FloatingBar>
+                            )}
+                            {preview && (
+                                <WithTooltip label={preview.error ? preview.error.split(":")[0] : "Not saved until you release"} side="bottom">
+                                    <FloatingBar className="h-9.5 gap-1.5 px-3 text-xs">
+                                        {preview.busy ? (
+                                            <Spinner className="size-3.5 text-brand" />
+                                        ) : (
+                                            <SlidersHorizontal className={preview.error ? "size-3.5 text-destructive" : "size-3.5 text-brand"} />
+                                        )}
+                                        <span>
+                                            Preview · {preview.name} = {String(preview.value)}
+                                            {preview.error && <span className="text-destructive"> · failed</span>}
+                                        </span>
+                                    </FloatingBar>
                                 </WithTooltip>
-                            </div>
-                        )}
-                        {viewingSeq && (
-                            <div className="pointer-events-auto flex items-center gap-2 rounded-full border bg-card/90 py-1 pr-1 pl-3 text-xs shadow-sm backdrop-blur">
-                                <History className="size-3.5 text-warning" />
-                                Viewing v{viewingSeq}
-                                <Button
-                                    size="sm"
-                                    variant="outline"
-                                    className="h-6 rounded-full"
-                                    disabled={Boolean(project.editLock) || revert.isPending}
-                                    onClick={() => restore(viewingSeq)}
-                                >
-                                    <RotateCcw className="size-3" /> Restore
-                                </Button>
-                                <Button size="sm" variant="secondary" className="h-6 rounded-full" onClick={() => onViewVersion(null)}>
-                                    Back to latest
-                                </Button>
-                            </div>
-                        )}
+                            )}
+                        </div>
+                        <div className="ml-auto flex max-w-full min-w-0 flex-col items-end gap-2 *:pointer-events-auto">
+                            {viewingSeq && shownVersion && (
+                                <FloatingBar className="h-9.5 max-w-full min-w-0 gap-2 pr-1.5 pl-3 text-xs [&>button]:shrink-0">
+                                    <History className="size-3.5 shrink-0 text-warning" />
+                                    <span className="shrink-0 font-medium">Viewing v{viewingSeq}</span>
+                                    {/* The summary only where the stage has room; the version and the actions always fit. */}
+                                    <span className="hidden min-w-0 truncate text-muted-foreground @2xl:inline" title={shownVersion.summary}>
+                                        · {shownVersion.summary}
+                                    </span>
+                                    <WithTooltip label={`Restore v${viewingSeq} as a new version`} side="bottom">
+                                        <Button
+                                            size="xs"
+                                            variant="outline"
+                                            aria-label="Restore"
+                                            disabled={Boolean(project.editLock) || revert.isPending}
+                                            onClick={() => restore(viewingSeq)}
+                                        >
+                                            <RotateCcw />
+                                            <span className="hidden @md:inline">Restore</span>
+                                        </Button>
+                                    </WithTooltip>
+                                    <Button size="xs" aria-label="Back to latest" onClick={() => onViewVersion(null)}>
+                                        <span className="hidden @sm:inline">Back to latest</span>
+                                        <span className="@sm:hidden">Latest</span>
+                                    </Button>
+                                </FloatingBar>
+                            )}
+                            {link && (
+                                <FloatingBar className="h-9.5 max-w-full min-w-0 gap-2 pr-1.5 pl-3 text-xs">
+                                    <Link2 className="size-3.5 shrink-0 text-brand" />
+                                    <span className="max-w-64 min-w-0 truncate" title={link.url}>
+                                        {link.label}
+                                    </span>
+                                    <span className="hidden shrink-0 text-muted-foreground @xl:inline">· made on v{link.seq}</span>
+                                    <WithTooltip label="Close link" side="bottom">
+                                        <Button variant="ghost" size="icon-xs" aria-label="Close link" onClick={onCloseLink} className="text-muted-foreground">
+                                            <X />
+                                        </Button>
+                                    </WithTooltip>
+                                </FloatingBar>
+                            )}
+                        </div>
                     </div>
+
+                    {build.state === "failed" && (
+                        <div className="pointer-events-none absolute inset-x-0 top-16 flex justify-center px-3">
+                            <Alert variant="destructive" className="pointer-events-auto w-auto max-w-lg border-destructive/30 px-3 py-2 text-xs shadow-sm">
+                                <AlertCircle />
+                                <AlertTitle>
+                                    Build failed
+                                    {build.error?.line && <span className="ml-1.5 font-normal text-muted-foreground">line {build.error.line}</span>}
+                                </AlertTitle>
+                                <AlertDescription className="text-xs">
+                                    {build.error && (
+                                        <p className="font-mono text-[11px] leading-snug text-foreground/80">
+                                            {build.error.type}: {build.error.message}
+                                        </p>
+                                    )}
+                                    <p className="mt-1 text-muted-foreground">Showing the last good version.</p>
+                                </AlertDescription>
+                            </Alert>
+                        </div>
+                    )}
                     {!project.latestVersion && build.state !== "building" && (
                         <Placeholder
                             title="No successful build yet"
@@ -248,24 +381,92 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
                             className="absolute inset-0"
                         />
                     )}
-                    <ActivityFeed items={activity} build={build} now={now} />
+
+                    <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
+                        <FloatingBar role="toolbar" aria-label="Tools">
+                            <ToolButton label="Select" shortcut="V" pressed={tool === "select"} onPressedChange={() => setTool("select")}>
+                                <MousePointer2 />
+                            </ToolButton>
+                            <ToolButton label="Measure" shortcut="M" pressed={tool === "measure"} onPressedChange={(on) => setTool(on ? "measure" : "select")}>
+                                <Ruler />
+                            </ToolButton>
+                            <ToolButton label="Section" shortcut="S" pressed={Boolean(section)} onPressedChange={() => stage.current?.toggleSection()}>
+                                <Scissors />
+                            </ToolButton>
+                            <FloatingBarSeparator />
+                            <ToolButton label="Overhangs" shortcut="O" pressed={overhangs || mode === "print"} onPressedChange={setOverhangs}>
+                                <TriangleAlert />
+                            </ToolButton>
+                            <FloatingBarSeparator />
+                            <ToolButton label="Code" shortcut={`${MOD_KEY}E`} pressed={codeOpen && !panelsHidden} onPressedChange={setCodeOpen}>
+                                <CodeXml />
+                            </ToolButton>
+                            <ToolButton
+                                label={panelsHidden ? "Show panels" : "Hide panels"}
+                                shortcut={`${MOD_KEY}\\`}
+                                pressed={panelsHidden}
+                                onPressedChange={setPanelsHidden}
+                            >
+                                <PanelsLeftRight />
+                            </ToolButton>
+                        </FloatingBar>
+                    </div>
+                    {mesh && (
+                        <div className="pointer-events-none absolute right-3 bottom-3 *:pointer-events-auto">
+                            <ViewGizmo orientation={orientation} onView={(v) => stage.current?.frame(v)} />
+                        </div>
+                    )}
                 </div>
-                <Inspector
-                    project={project}
-                    tab={tab}
-                    onTabChange={onTabChange}
-                    partColors={partColors}
-                    shown={shownVersion}
-                    viewingSeq={viewingSeq}
-                    onViewVersion={onViewVersion}
-                    now={now}
-                    theme={theme}
-                    buildError={build.state === "failed" ? build.error : null}
-                    onPreviewParam={params.preview}
-                    onCommitParam={params.commit}
-                    onRestore={restore}
-                />
+
+                <Panel side="right" className={panelsHidden ? "hidden" : "w-[300px]"}>
+                    <ShareBar project={project} viewingSeq={viewingSeq} />
+                    <Inspector
+                        tab={tab}
+                        onTabChange={onTabChange}
+                        version={shownSeq ? { seq: shownSeq, older: Boolean(viewingSeq) } : null}
+                        building={build.state === "building"}
+                        inspect={{
+                            project,
+                            version: shownVersion,
+                            viewingSeq,
+                            mode,
+                            plate,
+                            part: inspectedPart,
+                            partColor: inspectedPartName ? partColors[inspectedPartName] : undefined,
+                            onClearPart: () => {
+                                setSelectedPart(null);
+                                setSelection(selection.seq, []);
+                            },
+                            selection: pickTarget && picks.length ? { target: pickTarget, refs: picks } : null,
+                            onCopyLink: () => stage.current?.copyLink(),
+                            overhangs: overhangs || mode === "print",
+                            onOverhangs: setOverhangs,
+                            onPreviewParam: params.preview,
+                            onCommitParam: params.commit,
+                            now,
+                        }}
+                        history={{
+                            versions: project.versions,
+                            viewingSeq,
+                            onViewVersion,
+                            onRestore: restore,
+                            locked: Boolean(project.editLock),
+                            build,
+                            activity,
+                            now,
+                        }}
+                    />
+                    {shownSeq && (
+                        <ExportFooter
+                            slicerName={slicerName}
+                            plateLabel={plateCount > 1 ? `Plate ${plate} of ${plateCount}` : null}
+                            onOpenInSlicer={sendToSlicer}
+                            opening={openInSlicer.isPending}
+                            downloads={downloads}
+                        />
+                    )}
+                </Panel>
             </div>
-        </>
+        </div>
     );
 }

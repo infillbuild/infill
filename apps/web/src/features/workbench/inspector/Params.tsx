@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import type { Param } from "@infill/schemas";
+import { WithTooltip } from "@/components/WithTooltip";
 import { Checkbox } from "@/components/ui/checkbox";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
 import { Label } from "@/components/ui/label";
@@ -78,16 +79,22 @@ function ParamRow({ param, disabled, onPreview, onCommit }: { param: Param; disa
         } else void commit(text);
     };
 
+    // The doc reads better than the code name; the code name (what the agent and the code call it) is one hover away.
     const label = (
-        <Label htmlFor={`param-${param.name}`} className="truncate font-mono text-xs font-normal text-muted-foreground" title={param.doc ?? undefined}>
-            {param.name}
-        </Label>
+        <span className="flex min-w-0 items-center gap-1.5">
+            <WithTooltip label={param.doc ? <span className="font-mono">{param.name}</span> : undefined} side="left">
+                <Label htmlFor={`param-${param.name}`} className="truncate text-xs font-normal">
+                    {param.doc ?? <span className="font-mono">{param.name}</span>}
+                </Label>
+            </WithTooltip>
+            {value !== param.default && <span className="size-1.5 shrink-0 rounded-full bg-brand" title={`Changed from ${String(param.default)}`} />}
+        </span>
     );
     const status = busy && <Spinner className="size-3 shrink-0 text-muted-foreground" />;
 
     if (typeof param.value === "boolean") {
         return (
-            <div className="flex items-center justify-between gap-3" title={param.doc ?? undefined}>
+            <div className="flex h-7 items-center justify-between gap-3">
                 {label}
                 <span className="flex items-center gap-1.5">
                     {status}
@@ -99,7 +106,7 @@ function ParamRow({ param, disabled, onPreview, onCommit }: { param: Param; disa
 
     if (param.choices?.length) {
         return (
-            <div className="flex items-center justify-between gap-3" title={param.doc ?? undefined}>
+            <div className="flex h-7 items-center justify-between gap-3">
                 {label}
                 <span className="flex items-center gap-1.5">
                     {status}
@@ -111,7 +118,7 @@ function ParamRow({ param, disabled, onPreview, onCommit }: { param: Param; disa
                             if (choice !== undefined) void commit(choice);
                         }}
                     >
-                        <SelectTrigger id={`param-${param.name}`} size="sm" className="h-7 min-w-24 text-xs">
+                        <SelectTrigger id={`param-${param.name}`} size="xs" className="min-w-24">
                             <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -128,12 +135,12 @@ function ParamRow({ param, disabled, onPreview, onCommit }: { param: Param; disa
     }
 
     return (
-        <div title={param.doc ?? undefined}>
+        <div>
             <div className="flex items-center justify-between gap-3">
                 {label}
                 <span className="flex items-center gap-1">
                     {status}
-                    <InputGroup className={cn("h-7", numeric ? "w-24" : "w-32")} data-disabled={disabled || undefined}>
+                    <InputGroup size="sm" className={cn("bg-background", numeric ? "w-[84px]" : "w-32")} data-disabled={disabled || undefined}>
                         <InputGroupInput
                             id={`param-${param.name}`}
                             aria-label={`${param.name} value`}
@@ -151,7 +158,7 @@ function ParamRow({ param, disabled, onPreview, onCommit }: { param: Param; disa
                         />
                         {param.unit && (
                             <InputGroupAddon align="inline-end">
-                                <InputGroupText className="text-xs">{param.unit}</InputGroupText>
+                                <InputGroupText>{param.unit}</InputGroupText>
                             </InputGroupAddon>
                         )}
                     </InputGroup>
@@ -177,7 +184,7 @@ function ParamRow({ param, disabled, onPreview, onCommit }: { param: Param; disa
                         if (reason === "keyboard") keyTimer.current = setTimeout(() => void commit(r), 600);
                         else void commit(r);
                     }}
-                    className="mt-2.5 mb-1"
+                    className="mt-2 mb-0.5"
                 />
             )}
         </div>

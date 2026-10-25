@@ -29,9 +29,9 @@ function ProjectPage() {
         <Workbench
             projectId={projectId}
             seq={v ?? null}
-            tab={tab ?? "model"}
+            tab={tab ?? "inspect"}
             link={null}
-            onTabChange={(next) => void navigate({ search: (s) => ({ ...s, tab: next === "model" ? undefined : next }), replace: true })}
+            onTabChange={(next) => void navigate({ search: (s) => ({ ...s, tab: next === "inspect" ? undefined : next }), replace: true })}
             onViewVersion={(seq) => void navigate({ search: (s) => ({ ...s, v: seq ?? undefined }) })}
         />
     );

@@ -127,7 +127,7 @@ export function MeasureReadout({ points, onClear, onClose }: { points: Vec3[]; o
     );
 }
 
-/** What is selected, described by the worker, with the copy-link action. */
+/** The picked entities in a card on the stage (when the inspector, which normally shows them, is hidden). */
 export function SelectionPanel({
     target,
     selection,
@@ -138,6 +138,31 @@ export function SelectionPanel({
     selection: EntityRef[];
     onCopyLink: () => void;
     onClear: () => void;
+}) {
+    return (
+        <Card size="sm" className={cn(panel, "w-80 gap-2")}>
+            <CardHeader>
+                <CardTitle className="text-xs">{selection.length === 1 ? "Selected" : `${selection.length} selected`}</CardTitle>
+                <CardAction>
+                    <CloseButton label="Clear selection" shortcut="Esc" onClick={onClear} />
+                </CardAction>
+            </CardHeader>
+            <CardContent>
+                <SelectionDetails target={target} selection={selection} onCopyLink={onCopyLink} />
+            </CardContent>
+        </Card>
+    );
+}
+
+/** What is selected, described by the worker, with the copy-link action. */
+export function SelectionDetails({
+    target,
+    selection,
+    onCopyLink,
+}: {
+    target: { projectId: string; seq: number };
+    selection: EntityRef[];
+    onCopyLink: () => void;
 }) {
     // Ask once the selection settles (shift-clicking several entities makes one request).
     const [settled, setSettled] = useState({ target, selection });
@@ -155,39 +180,31 @@ export function SelectionPanel({
     const error = current && described.error ? described.error.message : null;
     const shown = selection.slice(0, 4);
     return (
-        <Card size="sm" className={cn(panel, "w-80 gap-2")} data-testid="selection-panel">
-            <CardHeader>
-                <CardTitle className="flex items-center gap-1.5 text-xs">
-                    {selection.length === 1 ? "Selected" : `${selection.length} selected`}
-                    {!entities && !error && <Spinner className="size-3 text-muted-foreground" />}
-                </CardTitle>
-                <CardAction>
-                    <CloseButton label="Clear selection" shortcut="Esc" onClick={onClear} />
-                </CardAction>
-            </CardHeader>
-            <CardContent className="gap-2.5">
-                <ul className="space-y-1">
-                    {shown.map((ref, i) => {
-                        const d = entities?.[i];
-                        return (
-                            <li key={`${ref.part}:${ref.instance ?? ""}:${ref.kind}:${ref.id}`} className="leading-snug">
+        <div className="flex flex-col gap-2.5 text-xs" data-testid="selection-panel">
+            <ul className="space-y-1">
+                {shown.map((ref, i) => {
+                    const d = entities?.[i];
+                    return (
+                        <li key={`${ref.part}:${ref.instance ?? ""}:${ref.kind}:${ref.id}`} className="flex items-center gap-1.5 leading-snug">
+                            <span className="min-w-0">
                                 <span className="text-muted-foreground">{ref.instance ?? ref.part} · </span>
                                 <span className="text-foreground/90">{d ? d.label : `${ref.kind} ${ref.id}`}</span>
-                            </li>
-                        );
-                    })}
-                    {selection.length > shown.length && <li className="text-muted-foreground">and {selection.length - shown.length} more</li>}
-                </ul>
-                {error && <p className="text-destructive">{error}</p>}
-                <div className="flex items-center gap-2">
-                    <Button size="sm" onClick={onCopyLink}>
-                        <Link2 /> Copy link
-                        <Kbd>{MOD_KEY}L</Kbd>
-                    </Button>
-                    <span className="text-muted-foreground">Shift-click adds more</span>
-                </div>
-            </CardContent>
-        </Card>
+                            </span>
+                            {!d && !error && i === 0 && <Spinner className="size-3 shrink-0 text-muted-foreground" />}
+                        </li>
+                    );
+                })}
+                {selection.length > shown.length && <li className="text-muted-foreground">and {selection.length - shown.length} more</li>}
+            </ul>
+            {error && <p className="text-destructive">{error}</p>}
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <Button size="sm" variant="outline" onClick={onCopyLink}>
+                    <Link2 /> Copy link for the agent
+                    <Kbd>{MOD_KEY}L</Kbd>
+                </Button>
+                <span className="text-muted-foreground">Shift-click adds more</span>
+            </div>
+        </div>
     );
 }
 

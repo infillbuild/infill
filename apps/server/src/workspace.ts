@@ -16,6 +16,7 @@ import {
     type LinkRecord,
     type PrinterProfile,
     type ProjectDetail,
+    type ProjectListItem,
     type ProjectSummary,
     type WorkerBuildResult,
 } from "@infill/schemas";
@@ -80,6 +81,12 @@ export class Workspace {
         return this.store.listProjects();
     }
 
+    /** The projects with their latest build summarized, for the browser's project cards. */
+    listProjectItems(): ProjectListItem[] {
+        const latest = this.store.latestBuilds();
+        return this.store.listProjects().map((p) => ({ ...p, latest: latest.get(p.id) ?? null }));
+    }
+
     /** Accepts a project id or an exact (case-insensitive) name. */
     resolveProject(ref: string): ProjectSummary {
         const byId = this.store.getProject(ref);
@@ -107,6 +114,18 @@ export class Workspace {
         return { ...project, files: this.store.getFiles(projectId), versions, editLock: this.editLock(projectId) };
     }
 
+    /** The user renames a project. The agent hears about it in since_last; the id (and so every URL) stays. */
+    renameProject(projectId: string, name: string): ProjectSummary {
+        const project = this.store.getProject(projectId);
+        if (!project) throw new UserFacingError(`No project "${projectId}".`);
+        if (name === project.name) return project;
+        this.store.renameProject(projectId, name);
+        this.store.addChange(projectId, "rename", `renamed the project from "${project.name}" to "${name}"`);
+        events.emit({ type: "projects.changed" });
+        events.emit({ type: "project.changed", projectId });
+        return this.store.getProject(projectId)!;
+    }
+
     /**
      * Permanently delete a project with all its versions and links. Exported files are kept.
      * Only the browser can do this: agents deliberately get no delete tool.
@@ -122,15 +141,6 @@ export class Workspace {
             events.emit({ type: "projects.changed" });
             return project;
         });
-    }
-
-    focus(projectId: string): void {
-        this.store.setState("focusedProject", projectId);
-        events.emit({ type: "project.focused", projectId });
-    }
-
-    focusedProject(): string | null {
-        return this.store.getState("focusedProject");
     }
 
     // -- printer profile --------------------------------------------------------
@@ -389,12 +399,16 @@ export class Workspace {
     }
 
     /** Human changes since an agent's cursor, for since_last. */
-    changesSince(cursor: number, projectId: string | null): ChangeRecord[] {
-        return this.store.changesSince(cursor, projectId);
-    }
-
-    latestChangeId(): number {
-        return this.store.latestChangeId();
+    /**
+     * What the user changed in a project, plus global changes such as the printer, since the agent's previous call on
+     * it; marks them as told. The cursor is per project, so it needs no connection state. The first call starts from now.
+     */
+    catchUp(projectId: string): ChangeRecord[] {
+        const key = `seen:${projectId}`;
+        const seen = this.store.getState(key);
+        const changes = seen === null ? [] : this.store.changesSince(Number(seen), projectId);
+        this.store.setState(key, String(this.store.latestChangeId()));
+        return changes;
     }
 
     // -- links ----------------------------------------------------------------------

@@ -22,19 +22,25 @@ const badgeVariants = cva(
                 warning: "bg-warning/15 text-warning",
                 danger: "bg-destructive/12 text-destructive",
             },
+            // Infill: a 16 px badge for inline markers.
+            size: {
+                default: "",
+                sm: "h-4 px-1.5 text-[10px]",
+            },
         },
         defaultVariants: {
             variant: "default",
+            size: "default",
         },
     },
 );
 
-function Badge({ className, variant = "default", render, ...props }: useRender.ComponentProps<"span"> & VariantProps<typeof badgeVariants>) {
+function Badge({ className, variant = "default", size = "default", render, ...props }: useRender.ComponentProps<"span"> & VariantProps<typeof badgeVariants>) {
     return useRender({
         defaultTagName: "span",
         props: mergeProps<"span">(
             {
-                className: cn(badgeVariants({ variant }), className),
+                className: cn(badgeVariants({ variant, size }), className),
             },
             props,
         ),

@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
@@ -7,7 +6,6 @@ import fastifyStatic from "@fastify/static";
 import websocket from "@fastify/websocket";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { NodeRequest, sendNodeResponse } from "srvx/node";
-import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { config } from "./config.ts";
 import { events } from "./events.ts";
@@ -94,46 +92,31 @@ app.setErrorHandler((err, _req, reply) => {
 });
 
 // ---------------------------------------------------------------------------
-// MCP (Streamable HTTP, one McpServer per session)
+// MCP (Streamable HTTP, stateless: a fresh McpServer per request)
 // ---------------------------------------------------------------------------
 
-const mcpSessions = new Map<string, StreamableHTTPServerTransport>();
-
+// Nothing lives in the connection, so any server process can answer any request and a restart drops nothing. Tools take
+// the project as an argument; since_last keeps its cursor per project in the store.
 app.post("/mcp", async (req, reply) => {
-    const sid = req.headers["mcp-session-id"];
-    let transport = typeof sid === "string" ? mcpSessions.get(sid) : undefined;
-    if (!transport) {
-        if (typeof sid === "string") {
-            return reply.code(404).send({ jsonrpc: "2.0", error: { code: -32001, message: "Session not found. Reinitialize." }, id: null });
-        }
-        if (!isInitializeRequest(req.body)) {
-            return reply.code(400).send({ jsonrpc: "2.0", error: { code: -32000, message: "Bad request: expected initialize" }, id: null });
-        }
-        const t = new StreamableHTTPServerTransport({
-            sessionIdGenerator: () => randomUUID(),
-            onsessioninitialized: (id) => {
-                mcpSessions.set(id, t);
-            },
-        });
-        t.onclose = () => {
-            if (t.sessionId) mcpSessions.delete(t.sessionId);
-        };
-        await createMcpServer(workspace, renderer).connect(t);
-        transport = t;
-    }
+    const server = createMcpServer(workspace, renderer);
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+    reply.raw.on("close", () => {
+        void transport.close();
+        void server.close();
+    });
+    await server.connect(transport);
     reply.hijack();
     await transport.handleRequest(req.raw, reply.raw, req.body);
 });
 
-async function mcpSessionRequest(req: FastifyRequest, reply: FastifyReply) {
-    const sid = req.headers["mcp-session-id"];
-    const transport = typeof sid === "string" ? mcpSessions.get(sid) : undefined;
-    if (!transport) return reply.code(404).send({ error: "Session not found" });
-    reply.hijack();
-    await transport.handleRequest(req.raw, reply.raw);
-}
-app.get("/mcp", mcpSessionRequest);
-app.delete("/mcp", mcpSessionRequest);
+// No server-to-client stream and no session to end.
+const mcpNotAllowed = async (_req: FastifyRequest, reply: FastifyReply) =>
+    reply
+        .code(405)
+        .header("allow", "POST")
+        .send({ jsonrpc: "2.0", error: { code: -32000, message: "Method not allowed." }, id: null });
+app.get("/mcp", mcpNotAllowed);
+app.delete("/mcp", mcpNotAllowed);
 
 // ---------------------------------------------------------------------------
 // Browser API
@@ -142,18 +125,19 @@ app.delete("/mcp", mcpSessionRequest);
 type ProjectParams = { Params: { id: string } };
 
 app.get("/api/state", async () => {
-    const projects = workspace.listProjects();
-    // The project the agent works on, shown in the browser (which never follows it on its own).
-    const focused = workspace.focusedProject();
     return {
-        agentProjectId: focused && projects.some((p) => p.id === focused) ? focused : null,
-        projects,
+        projects: workspace.listProjectItems(),
         mcpUrl: `${config.publicUrl}/mcp`,
         slicerApp: config.slicerApp,
     };
 });
 
 app.get<ProjectParams>("/api/projects/:id", async (req) => workspace.detail(req.params.id));
+
+app.patch<ProjectParams>("/api/projects/:id", async (req) => {
+    const body = z.object({ name: z.string().trim().min(1).max(120) }).parse(req.body);
+    return { ok: true, project: workspace.renameProject(workspace.resolveProject(req.params.id).id, body.name) };
+});
 
 app.delete<ProjectParams>("/api/projects/:id", async (req) => {
     const project = await workspace.deleteProject(req.params.id);
@@ -274,7 +258,6 @@ app.get<{ Params: { id: string } }>("/l/:id", async (req, reply) => {
 
 await app.register(websocket);
 app.get("/ws", { websocket: true }, (socket) => {
-    socket.send(JSON.stringify({ type: "hello", agentProjectId: workspace.focusedProject() }));
     const unsubscribe = events.subscribe((event) => {
         if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(event));
     });

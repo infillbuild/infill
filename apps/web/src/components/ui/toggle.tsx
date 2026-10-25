@@ -11,11 +11,14 @@ const toggleVariants = cva(
             variant: {
                 default: "bg-transparent",
                 outline: "border border-input bg-transparent shadow-xs hover:bg-muted",
+                // Infill: tools in the editor's floating bars, brand-tinted while on.
+                tool: "rounded-lg bg-transparent text-muted-foreground aria-pressed:bg-brand/12 aria-pressed:text-brand hover:aria-pressed:bg-brand/15 hover:aria-pressed:text-brand",
             },
             size: {
                 default: "h-9 min-w-9 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
                 sm: "h-8 min-w-8 px-2.5 has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5",
                 lg: "h-10 min-w-10 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
+                icon: "size-8 min-w-8 px-0",
             },
         },
         defaultVariants: {

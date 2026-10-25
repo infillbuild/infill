@@ -47,8 +47,8 @@ function Root() {
             <TooltipProvider delay={600}>
                 <Outlet />
             </TooltipProvider>
-            {/* Below the workbench header, clear of the viewport's toolbars. */}
-            <Toaster position="top-center" offset={60} />
+            {/* Above the stage, clear of its floating tool bar at the bottom. */}
+            <Toaster position="top-center" offset={16} />
             <ClientOnly>{wantsDevtools() && <Suspense>{<Devtools />}</Suspense>}</ClientOnly>
         </>
     );

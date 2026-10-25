@@ -35,9 +35,9 @@ function LinkPage() {
         <Workbench
             projectId={link.projectId}
             seq={link.seq}
-            tab={tab ?? "model"}
+            tab={tab ?? "inspect"}
             link={link}
-            onTabChange={(next) => void navigate({ search: { tab: next === "model" ? undefined : next }, replace: true })}
+            onTabChange={(next) => void navigate({ search: { tab: next === "inspect" ? undefined : next }, replace: true })}
             // Another version, or closing the link, leaves the link for the project's own page.
             onViewVersion={(seq) => void navigate({ to: "/p/$projectId", params: project, search: { v: seq ?? undefined, tab } })}
             onCloseLink={() => void navigate({ to: "/p/$projectId", params: project, search: { v: link.seq, tab }, replace: true })}

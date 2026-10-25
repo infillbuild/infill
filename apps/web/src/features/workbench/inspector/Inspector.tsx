@@ -1,113 +1,56 @@
-import { lazy, Suspense, useState } from "react";
-import type { BuildError, ProjectDetail, VersionSummary } from "@infill/schemas";
-import type { Theme } from "@infill/scene";
-import type { ParamValue } from "@/api/projects";
+import type { ComponentProps } from "react";
+import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { HistoryTab } from "@/features/workbench/inspector/HistoryTab";
-import { ModelTab } from "@/features/workbench/inspector/ModelTab";
-import { Params } from "@/features/workbench/inspector/Params";
-import { LockBanner } from "@/features/workbench/LockBanner";
+import { InspectTab } from "@/features/workbench/inspector/InspectTab";
 import { cn } from "@/lib/utils";
 
-// Monaco is large: load it when the Code tab first opens.
-const CodeEditor = lazy(() => import("@/features/workbench/editor/CodeEditor").then((m) => ({ default: m.CodeEditor })));
+export type InspectorTab = "inspect" | "history";
 
-export type InspectorTab = "model" | "code" | "history";
-
-type Props = {
-    project: ProjectDetail;
-    tab: InspectorTab;
-    onTabChange: (tab: InspectorTab) => void;
-    /** Display color per part name, from the mesh. */
-    partColors: Record<string, string>;
-    shown: VersionSummary | null;
-    viewingSeq: number | null;
-    onViewVersion: (seq: number | null) => void;
-    now: number;
-    theme: Theme;
-    /** The latest build's error, if it failed (marked in the code). */
-    buildError: BuildError | null;
-    onPreviewParam: (name: string, value: ParamValue | null) => void;
-    onCommitParam: (name: string, value: ParamValue) => Promise<void>;
-    onRestore: (seq: number) => void;
-};
-
+/**
+ * The right panel. Inspect shows what is selected, or with nothing selected the project: parameters, the print check,
+ * the printer. History is every version (each build, the agent's and yours) with what the agent is doing now; its tab
+ * shows the version on screen.
+ */
 export function Inspector({
-    project,
     tab,
     onTabChange,
-    partColors,
-    shown,
-    viewingSeq,
-    onViewVersion,
-    now,
-    theme,
-    buildError,
-    onPreviewParam,
-    onCommitParam,
-    onRestore,
-}: Props) {
-    // Once opened, the editor stays mounted (hidden on other tabs) so unsaved edits survive tab switches.
-    const [codeOpened, setCodeOpened] = useState(tab === "code");
-    if (tab === "code" && !codeOpened) setCodeOpened(true);
-    const paramsDisabled = viewingSeq
-        ? `Viewing v${viewingSeq}. Go back to the latest version to change parameters.`
-        : project.editLock
-          ? "Read-only while the agent is mid-change."
-          : null;
+    version,
+    building,
+    inspect,
+    history,
+}: {
+    tab: InspectorTab;
+    onTabChange: (tab: InspectorTab) => void;
+    /** The version on screen, and whether it is an older one being viewed. */
+    version: { seq: number; older: boolean } | null;
+    building: boolean;
+    inspect: ComponentProps<typeof InspectTab>;
+    history: ComponentProps<typeof HistoryTab>;
+}) {
     return (
-        <aside className={cn("flex h-full shrink-0 flex-col border-l bg-card transition-[width]", tab === "code" ? "w-[min(600px,46vw)]" : "w-[340px]")}>
-            <div className="p-3">
+        <>
+            <div className="border-b p-2">
                 <Tabs value={tab} onValueChange={(v) => onTabChange(v as InspectorTab)}>
                     <TabsList size="sm" className="w-full">
-                        <TabsTrigger value="model">Model</TabsTrigger>
-                        <TabsTrigger value="code">Code</TabsTrigger>
+                        <TabsTrigger value="inspect">Inspect</TabsTrigger>
+                        {/* The version on screen lives on the tab that shows and changes versions. */}
                         <TabsTrigger value="history">
-                            History <span className="text-muted-foreground/70 tabular-nums">{project.versions.length}</span>
+                            History
+                            {building ? (
+                                <Spinner className="size-3 text-muted-foreground" aria-label="Building" />
+                            ) : (
+                                version && (
+                                    <span className={cn("font-mono text-[11px]", version.older ? "text-warning" : "text-muted-foreground")}>
+                                        v{version.seq}
+                                    </span>
+                                )
+                            )}
                         </TabsTrigger>
                     </TabsList>
                 </Tabs>
             </div>
-            <div className={cn("min-h-0 flex-1", tab === "code" ? "overflow-hidden" : "overflow-y-auto")}>
-                {tab === "model" && (
-                    <ModelTab
-                        version={shown}
-                        partColors={partColors}
-                        params={
-                            shown && shown.params.length > 0 ? (
-                                <>
-                                    {project.editLock && !viewingSeq && (
-                                        <LockBanner projectId={project.id} lock={project.editLock} now={now} className="mb-3" />
-                                    )}
-                                    <Params params={shown.params} disabled={paramsDisabled} onPreview={onPreviewParam} onCommit={onCommitParam} />
-                                </>
-                            ) : null
-                        }
-                    />
-                )}
-                {tab === "code" && viewingSeq && (
-                    <p className="px-4 py-6 text-sm text-muted-foreground">
-                        The editor shows the current working files. Go back to the latest version to edit them.
-                    </p>
-                )}
-                {codeOpened && (
-                    <div className={tab === "code" && !viewingSeq ? "h-full" : "hidden"}>
-                        <Suspense fallback={<p className="px-4 py-6 text-xs text-muted-foreground">Loading editor…</p>}>
-                            <CodeEditor key={project.id} project={project} theme={theme} buildError={buildError} now={now} />
-                        </Suspense>
-                    </div>
-                )}
-                {tab === "history" && (
-                    <HistoryTab
-                        versions={project.versions}
-                        viewingSeq={viewingSeq}
-                        onViewVersion={onViewVersion}
-                        onRestore={onRestore}
-                        locked={Boolean(project.editLock)}
-                        now={now}
-                    />
-                )}
-            </div>
-        </aside>
+            <div className="min-h-0 flex-1 overflow-y-auto">{tab === "history" ? <HistoryTab {...history} /> : <InspectTab {...inspect} />}</div>
+        </>
     );
 }
