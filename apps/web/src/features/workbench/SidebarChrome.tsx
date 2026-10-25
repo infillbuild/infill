@@ -1,15 +1,14 @@
 // What used to be the editor's top bar, now inside the side panels so the stage gets the window's full height:
-// the project on the left, presence and sharing on top of the right, export at the bottom of the right.
+// the project on the left, sharing on top of the right, export at the bottom of the right.
 import { useRef, useState } from "react";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { ProjectDetail } from "@infill/schemas";
-import { ArrowLeft, Bot, Check, ChevronDown, Download, ExternalLink, Link2, Pencil, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, Download, ExternalLink, Link2, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { appStateQuery } from "@/api/app";
 import { useRenameProject } from "@/api/projects";
 import { WithTooltip } from "@/components/WithTooltip";
-import { Avatar, AvatarBadge, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
     DropdownMenu,
@@ -50,9 +49,6 @@ export function ProjectHeader({ project }: { project: ProjectDetail }) {
                                     {recent.map((p) => (
                                         <DropdownMenuItem key={p.id} render={<Link to="/p/$projectId" params={{ projectId: p.id }} />}>
                                             <span className="truncate">{p.name}</span>
-                                            {p.id === app.agentProjectId && (
-                                                <Bot className="ml-auto text-brand" aria-label="The agent is working on this project" />
-                                            )}
                                         </DropdownMenuItem>
                                     ))}
                                 </DropdownMenuGroup>
@@ -146,11 +142,9 @@ function ProjectName({ project, editing, onEditingChange }: { project: ProjectDe
     );
 }
 
-/** The top of the right panel: the agent when it works here, and sharing the project at the version on screen. */
-export function ShareBar({ project, building, viewingSeq }: { project: ProjectDetail; building: boolean; viewingSeq: number | null }) {
-    const { data: app } = useSuspenseQuery(appStateQuery);
+/** The top of the right panel: sharing the project at the version on screen. */
+export function ShareBar({ project, viewingSeq }: { project: ProjectDetail; viewingSeq: number | null }) {
     const [copied, setCopied] = useState(false);
-    const agentHere = app.agentProjectId === project.id;
     const share = () => {
         const url = `${window.location.origin}/p/${project.id}${viewingSeq ? `?v=${viewingSeq}` : ""}`;
         navigator.clipboard.writeText(url).then(
@@ -164,16 +158,6 @@ export function ShareBar({ project, building, viewingSeq }: { project: ProjectDe
     };
     return (
         <div className="flex h-11 shrink-0 items-center gap-2 border-b px-2">
-            {agentHere && (
-                <WithTooltip label={project.editLock ? "The agent is mid-change" : "The agent is working on this project"} side="bottom">
-                    <Avatar size="sm" className="ml-1">
-                        <AvatarFallback className="bg-brand/15 text-brand">
-                            <Bot className="size-3.5" />
-                        </AvatarFallback>
-                        <AvatarBadge className={project.editLock || building ? "animate-pulse bg-warning" : "bg-success"} />
-                    </Avatar>
-                </WithTooltip>
-            )}
             <WithTooltip label={viewingSeq ? `Copies a link to v${viewingSeq}` : "Copies a link to this project"} side="bottom">
                 <Button variant="outline" size="xs" className="ml-auto" onClick={share}>
                     {copied ? <Check /> : <Link2 />}

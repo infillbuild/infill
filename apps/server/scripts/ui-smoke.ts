@@ -49,8 +49,8 @@ const callText = async (name: string, a: Record<string, unknown>) => {
 const created = await callText("create_project", { name: "UI smoke bracket", model: bracket });
 const projectId = created.match(/\(id: ([^)]+)\)/)?.[1] ?? "";
 check("project created", Boolean(projectId), created.slice(0, 200));
-await callText("str_replace", { old_str: 'height = param("height", 15.0', new_str: 'height = param("height", 18.0' });
-await callText("build", { summary: "Taller bracket", render: false });
+await callText("str_replace", { project: projectId, old_str: 'height = param("height", 15.0', new_str: 'height = param("height", 18.0' });
+await callText("build", { project: projectId, summary: "Taller bracket", render: false });
 
 const browser = await chromium.launch({ channel: "chrome", headless: !headed });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });

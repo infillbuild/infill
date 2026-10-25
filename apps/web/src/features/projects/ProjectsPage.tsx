@@ -104,14 +104,7 @@ export function ProjectsPage() {
                                 )}
                             >
                                 {projects.map((p) => (
-                                    <ProjectItem
-                                        key={p.id}
-                                        project={p}
-                                        view={view}
-                                        agentHere={p.id === app.agentProjectId}
-                                        now={now}
-                                        onDelete={() => setPendingDelete(p)}
-                                    />
+                                    <ProjectItem key={p.id} project={p} view={view} now={now} onDelete={() => setPendingDelete(p)} />
                                 ))}
                             </ul>
                         </>
@@ -124,30 +117,13 @@ export function ProjectsPage() {
 }
 
 /** A project as a card (grid) or a row (list). Opening it is the only way the UI changes project. */
-function ProjectItem({
-    project,
-    view,
-    agentHere,
-    now,
-    onDelete,
-}: {
-    project: ProjectListItem;
-    view: View;
-    agentHere: boolean;
-    now: number;
-    onDelete: () => void;
-}) {
+function ProjectItem({ project, view, now, onDelete }: { project: ProjectListItem; view: View; now: number; onDelete: () => void }) {
     const theme = useSystemTheme();
     const thumb = useThumbnail(project.id, project.latestVersion, theme);
     const latest = project.latest;
     const image = (
-        <div className={cn("relative overflow-hidden border bg-viewport", view === "grid" ? "aspect-4/3 rounded-xl" : "h-12 w-16 shrink-0 rounded-md")}>
+        <div className={cn("overflow-hidden border bg-viewport", view === "grid" ? "aspect-4/3 rounded-xl" : "h-12 w-16 shrink-0 rounded-md")}>
             {thumb && <img src={thumb} alt="" className="size-full object-contain" />}
-            {agentHere && view === "grid" && (
-                <Badge variant="brand" className="absolute top-2 left-2 bg-card/90 backdrop-blur">
-                    <Bot /> Agent
-                </Badge>
-            )}
         </div>
     );
     const meta = (
@@ -177,10 +153,7 @@ function ProjectItem({
                 <Link to="/p/$projectId" params={{ projectId: project.id }} className="flex min-w-0 flex-1 items-center gap-3 outline-none">
                     {image}
                     <div className="min-w-0 flex-1">
-                        <p className="flex items-center gap-1.5 truncate text-sm font-medium">
-                            {project.name}
-                            {agentHere && <Bot className="size-3.5 shrink-0 text-brand" aria-label="The agent is working on this project" />}
-                        </p>
+                        <p className="truncate text-sm font-medium">{project.name}</p>
                         {meta}
                     </div>
                     {latest && <StatusBadge latest={latest} />}

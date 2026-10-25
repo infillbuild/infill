@@ -59,8 +59,9 @@ Browser ◀──WebSocket─────┘ live events, meshes
     - `docs(topic)`: the model API, print orientation, joints, build123d cheat sheet, printing rules, silent pitfalls. Every example in it is executed by `npm run check-docs`.
     - `get_printer_profile`: the printer and material picked in the browser, with fit clearances
     - `resolve_link(url)`: what a link you pasted points at (see below)
-    - `create_project`, `open_project`, `list_projects`, `list_versions`, `revert`, `export` (3MF/STL per plate, STEP of the assembly; the 3MF is a Bambu Studio project with printer, process and filament preselected), `open_in_slicer` (per plate)
-    - Every result starts with `since_last` when you changed something since the agent's previous call: slider changes, code edits, reverts.
+    - `create_project`, `get_project`, `list_projects`, `list_versions`, `revert`, `export` (3MF/STL per plate, STEP of the assembly; the 3MF is a Bambu Studio project with printer, process and filament preselected), `open_in_slicer` (per plate)
+    - Every tool takes the project as an argument; the server keeps no state per connection.
+    - Every result about a project starts with `since_last` when you changed something there since the agent's previous call on it: slider changes, code edits, reverts.
 - **You point, the agent acts.** Click faces, edges or vertices in the viewport (shift-click for more) and press ⌘L, or right-click → Copy link. Paste the text into the chat with your instruction, e.g. _"make this 2 mm thicker"_:
 
     ```
@@ -69,7 +70,7 @@ Browser ◀──WebSocket─────┘ live events, meshes
 
     The agent calls `resolve_link` and gets the entities described (type, size, normal or axis, a selector for its code), found again in the latest version if the model changed, and a render from your view with them highlighted. The agent never sees what you select otherwise.
 
-- **Projects, then the editor.** The projects page shows every project as a card with a render of its latest version and its print status; the one the agent works on is marked. Opening a project is always your choice: the browser never follows the agent on its own. In the editor the left panel holds the project and the model tree, the right panel Share, the inspector (Inspect | History) and Export, and the tools float over the model (V select, M measure, S section, O overhangs, ⌘E code, ⌘\ hide the panels).
+- **Projects, then the editor.** The projects page shows every project as a card with a render of its latest version and its print status. Opening a project is always your choice: the browser never follows the agent; the agent gives you the viewer link. In the editor the left panel holds the project and the model tree, the right panel Share, the inspector (Inspect | History) and Export, and the tools float over the model (V select, M measure, S section, O overhangs, ⌘E code, ⌘\ hide the panels).
 - **Model or Print.** The switch at the top left of the stage toggles between the assembled object and its print plates (every copy in its print orientation, with a plate picker when there are several). Switching is view-only: no build, no version. Export and "Open in Bambu Studio" take the plate on screen.
 - **You can tweak directly.** Parameters in the inspector preview while you drag and, on release, rewrite the `param()` default in the code and save a version. The code panel (⌘E, in place of the model tree) is an editor (⌘S saves and builds). While the agent has unbuilt edits, both are read-only until it builds or you take over. Measure (M) snaps to vertices and hole centers; Section (S) cuts the model along X, Y or Z. The History tab shows the version on screen; any version there can be viewed and restored.
 - **Deleting is yours alone.** Use the ⋯ menu on a project card (or the project name in the editor); a confirmation lists what goes (all versions, code, links). Exported files stay. Agents have no delete tool, and an agent that still has a deleted project open gets a clear error.

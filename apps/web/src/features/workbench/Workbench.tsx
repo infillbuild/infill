@@ -419,7 +419,7 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
                 </div>
 
                 <Panel side="right" className={panelsHidden ? "hidden" : "w-[300px]"}>
-                    <ShareBar project={project} building={build.state === "building"} viewingSeq={viewingSeq} />
+                    <ShareBar project={project} viewingSeq={viewingSeq} />
                     <Inspector
                         tab={tab}
                         onTabChange={onTabChange}
@@ -451,7 +451,6 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
                             onViewVersion,
                             onRestore: restore,
                             locked: Boolean(project.editLock),
-                            agentHere: app.agentProjectId === projectId,
                             build,
                             activity,
                             now,

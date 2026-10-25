@@ -28,8 +28,14 @@ let imageCount = 0;
 
 type Expect = { error?: boolean; images?: number; includes?: string[]; excludes?: string[] };
 
+// The server is stateless: tools that work on a project take it as an argument. Calls pass the one in `project`
+// unless they name one themselves (`project: undefined` sends none).
+const takesProject = new Set(tools.filter((t) => "project" in (t.inputSchema.properties ?? {})).map((t) => t.name));
+let project = "";
+
 async function call(name: string, callArgs: Record<string, unknown>, expect: Expect = {}): Promise<string> {
-    const res = await client.callTool({ name, arguments: callArgs });
+    const args = takesProject.has(name) && !("project" in callArgs) ? { project, ...callArgs } : callArgs;
+    const res = await client.callTool({ name, arguments: args });
     const content = res.content as ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[];
     const text = content.flatMap((c) => (c.type === "text" ? [c.text] : [])).join("\n");
     const images = content.filter((c) => c.type === "image") as { data: string }[];
@@ -87,7 +93,10 @@ const created = await call(
     { images: 1, includes: ["Build OK → v1", "Notes:", "older part(shape, name) form"] },
 );
 const projectId = created.match(/\(id: ([^)]+)\)/)?.[1] ?? "";
-await call("view", { view_range: [1, 12] });
+project = projectId;
+await call("view", { view_range: [1, 12] }, { excludes: ["since_last"] });
+await call("view", { project: undefined }, { error: true, includes: ["project"] });
+await call("get_project", {}, { includes: ["Smoke test bracket", "Viewer:", "model.py", "v1"] });
 await call("str_replace", { old_str: 'height = param("height", 15.0', new_str: 'height = param("height", 18.0' });
 await call("build", { summary: "Taller bracket (18 mm)" }, { images: 1, includes: ["v2", "thinnest wall"] });
 await call("build", { summary: "Nothing changed", render: false }, { images: 0, includes: ["No changes since v2"] });
@@ -171,7 +180,8 @@ const reverted = await rest("POST", `/api/projects/${projectId}/revert`, { versi
 check("user revert", reverted.status === 200 && reverted.json?.version === 6, reverted.json);
 await call("view", { view_range: [13, 13] }, { includes: ["since_last", "reverted the files to v2 → v6", 'param("height", 18.0'] });
 
-await call("create_project", { name: "Smoke test box", model: box }, { images: 1, includes: ["Box", "Lid"] });
+const boxed = await call("create_project", { name: "Smoke test box", model: box }, { images: 1, includes: ["Box", "Lid"] });
+project = boxed.match(/\(id: ([^)]+)\)/)?.[1] ?? "";
 await call(
     "query",
     {
@@ -211,6 +221,7 @@ const hinged = await call(
     },
 );
 const hingedId = hinged.match(/\(id: ([^)]+)\)/)?.[1] ?? "";
+project = hingedId;
 await call("render", { layout: "plates", overhangs: true }, { images: 1, includes: ["plate 1 of 1", "in print orientation", "overhangs in red"] });
 await call("render", { layout: "assembled", views: ["iso"], labels: true }, { images: 1, includes: ["assembled"] });
 await call("render", { layout: "plates", zoom: 2, views: ["top"] }, { images: 1, includes: ["zoom 2×"] });
@@ -290,7 +301,7 @@ check("DELETE /api/projects/:id", deleted.status === 200 && deleted.json?.delete
 const again = await rest("DELETE", `/api/projects/${doomedId}`);
 check("deleting it again is a 400", again.status === 400, again);
 check("deleted project is gone from list_projects", !(await call("list_projects", {})).includes(doomedId));
-await call("build", { summary: "After delete" }, { error: true, includes: ["No project"] });
+await call("build", { project: doomedId, summary: "After delete" }, { error: true, includes: ["No project"] });
 const gone = await rest("GET", `/api/projects/${doomedId}`);
 check("its detail endpoint is gone", gone.status === 400, gone);
 

@@ -9,7 +9,7 @@ import type { ActivityItem, BuildState } from "@/stores/live";
 
 const TOOL_LABELS: Record<string, string> = {
     create_project: "Created project",
-    open_project: "Opened project",
+    get_project: "Read the project",
     str_replace: "Edited",
     insert: "Inserted into",
     create: "Wrote",
@@ -29,7 +29,6 @@ export function HistoryTab({
     onViewVersion,
     onRestore,
     locked,
-    agentHere,
     build,
     activity,
     now,
@@ -40,14 +39,12 @@ export function HistoryTab({
     onRestore: (seq: number) => void;
     /** The agent has unbuilt edits: restoring waits. */
     locked: boolean;
-    /** The agent works on this project. */
-    agentHere: boolean;
     build: BuildState;
     activity: ActivityItem[];
     now: number;
 }) {
     const recent = activity.slice(-4).toReversed();
-    const status = build.state === "building" ? "Building…" : locked ? "The agent is mid-change" : agentHere ? "The agent is working on this project" : null;
+    const status = build.state === "building" ? "Building…" : locked ? "The agent is mid-change" : null;
     return (
         <div className="p-2">
             {(status || recent.length > 0) && (

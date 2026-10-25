@@ -143,15 +143,6 @@ export class Workspace {
         });
     }
 
-    focus(projectId: string): void {
-        this.store.setState("focusedProject", projectId);
-        events.emit({ type: "project.focused", projectId });
-    }
-
-    focusedProject(): string | null {
-        return this.store.getState("focusedProject");
-    }
-
     // -- printer profile --------------------------------------------------------
 
     profile(): PrinterProfile {
@@ -408,12 +399,16 @@ export class Workspace {
     }
 
     /** Human changes since an agent's cursor, for since_last. */
-    changesSince(cursor: number, projectId: string | null): ChangeRecord[] {
-        return this.store.changesSince(cursor, projectId);
-    }
-
-    latestChangeId(): number {
-        return this.store.latestChangeId();
+    /**
+     * What the user changed in a project, plus global changes such as the printer, since the agent's previous call on
+     * it; marks them as told. The cursor is per project, so it needs no connection state. The first call starts from now.
+     */
+    catchUp(projectId: string): ChangeRecord[] {
+        const key = `seen:${projectId}`;
+        const seen = this.store.getState(key);
+        const changes = seen === null ? [] : this.store.changesSince(Number(seen), projectId);
+        this.store.setState(key, String(this.store.latestChangeId()));
+        return changes;
     }
 
     // -- links ----------------------------------------------------------------------

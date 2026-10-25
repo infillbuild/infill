@@ -111,6 +111,8 @@ export class Store {
         kind TEXT NOT NULL,
         text TEXT NOT NULL
       );
+      -- The browser no longer tracks which project the agent opened.
+      DELETE FROM state WHERE key = 'focusedProject';
     `);
     }
 
@@ -185,8 +187,7 @@ export class Store {
                 this.db.prepare(`DELETE FROM ${table} WHERE project_id = ?`).run(id);
             }
             this.db.prepare(`DELETE FROM projects WHERE id = ?`).run(id);
-            this.db.prepare(`DELETE FROM state WHERE key = ?`).run(`edit:${id}`);
-            this.db.prepare(`DELETE FROM state WHERE key = 'focusedProject' AND value = ?`).run(id);
+            for (const key of [`edit:${id}`, `seen:${id}`]) this.db.prepare(`DELETE FROM state WHERE key = ?`).run(key);
             this.db.exec("COMMIT");
         } catch (err) {
             this.db.exec("ROLLBACK");

@@ -2,8 +2,7 @@ import { useEffect, useEffectEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import type { ServerEvent } from "@infill/schemas";
-import { toast } from "sonner";
-import { appStateQuery, type AppState } from "@/api/app";
+import { appStateQuery } from "@/api/app";
 import { profileQuery } from "@/api/profile";
 import { projectKeys } from "@/api/projects";
 import { live, useLive } from "@/stores/live";
@@ -16,36 +15,9 @@ export function useServerEvents(): void {
     const queryClient = useQueryClient();
     const router = useRouter();
 
-    const setAgentProject = (agentProjectId: string | null) =>
-        queryClient.setQueryData(appStateQuery.queryKey, (s: AppState | undefined) => (s ? { ...s, agentProjectId } : s));
-
     const onEvent = useEffectEvent((e: ServerEvent) => {
         const viewing = useLive.getState().viewing;
         switch (e.type) {
-            case "hello":
-                setAgentProject(e.agentProjectId);
-                break;
-            case "project.focused": {
-                setAgentProject(e.projectId);
-                if (e.projectId === viewing) break;
-                // Shown, not followed: the user decides what's on their screen.
-                const projectId = e.projectId;
-                const show = (name: string) =>
-                    toast(`The agent is working on ${name}`, {
-                        id: "agent-project",
-                        duration: 10_000,
-                        action: { label: "Open", onClick: () => void router.navigate({ to: "/p/$projectId", params: { projectId } }) },
-                    });
-                const known = queryClient.getQueryData(appStateQuery.queryKey)?.projects.find((p) => p.id === projectId);
-                if (known) show(known.name);
-                // A project the agent just created isn't in the list yet.
-                else
-                    void queryClient.query({ ...appStateQuery, staleTime: 0 }).then(
-                        (app) => show(app.projects.find((p) => p.id === projectId)?.name ?? "another project"),
-                        () => show("another project"),
-                    );
-                break;
-            }
             case "projects.changed":
                 void queryClient.invalidateQueries(appStateQuery);
                 break;

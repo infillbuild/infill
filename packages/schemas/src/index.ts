@@ -316,10 +316,7 @@ export type BuildStatus = { state: "idle" } | { state: "building"; startedAt: st
 // ---------------------------------------------------------------------------
 
 export type ServerEvent =
-    | { type: "hello"; agentProjectId: string | null }
     | { type: "projects.changed" }
-    /** The agent opened or created a project. The browser shows it; it doesn't switch to it. */
-    | { type: "project.focused"; projectId: string }
     | { type: "project.deleted"; projectId: string }
     | { type: "files.changed"; projectId: string; path: string; by: "agent" | "user" }
     | { type: "build.started"; projectId: string }
