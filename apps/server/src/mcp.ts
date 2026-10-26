@@ -1,5 +1,4 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { describeProfile, type EntityDescriptor, type EntityMatch, type ProjectSummary } from "@infill/schemas";
 import type { DisplayOptions, RenderView, ViewName } from "@infill/scene";
@@ -32,7 +31,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer): McpServ
         shape: Shape,
         run: (args: z.infer<z.ZodObject<Shape>>, call: Call) => Promise<string | Content[]> | string | Content[],
     ) => {
-        server.registerTool(name, { description, inputSchema: shape }, (async (args: z.infer<z.ZodObject<Shape>>): Promise<CallToolResult> => {
+        server.registerTool(name, { description, inputSchema: z.object(shape) }, (async (args: z.infer<z.ZodObject<Shape>>): Promise<CallToolResult> => {
             let projectId = null as string | null;
             const call: Call = {
                 project: (ref) => {

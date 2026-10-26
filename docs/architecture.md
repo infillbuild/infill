@@ -79,7 +79,7 @@ One package draws the model, for both the browser viewport and the agent's rende
     - REST API for the browser
     - WebSocket events via `@fastify/websocket`
     - serving the web app: pages through TanStack Start's request handler, the client build via `@fastify/static`
-- **MCP endpoint:** official MCP TypeScript SDK with the Streamable HTTP transport in stateless mode (no `Mcp-Session-Id`; a fresh server per POST, as in the 2026-07-28 spec), mounted as a Fastify route (the transport takes Node's raw request/response, so the route hands over `request.raw` / `reply.raw`).
+- **MCP endpoint:** the official MCP TypeScript SDK v2 (`@modelcontextprotocol/server`). `createMcpHandler` builds a fresh server per request and speaks the 2026-07-28 protocol; 2025-era clients (an `initialize` handshake, as most clients still send) are answered the same way, per request and without a session, so GET and DELETE get a 405. It is mounted as a Fastify route through `toNodeHandler` from `@modelcontextprotocol/node`, which takes Node's raw request/response and the body Fastify already parsed.
 - **Schemas:** Zod, which the MCP SDK already uses for tool inputs. Reuse it for Fastify validation (`fastify-type-provider-zod`) so tools, API and frontend share one set of schemas.
 - **Workspace service:** projects, files, parameters, requirements, references, links and versions. All writes go through it, and each write emits an event to the browser.
 - **Edit tools:** str_replace, insert, etc. are implemented here. They're plain text operations and never need Python.
