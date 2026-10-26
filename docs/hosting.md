@@ -17,7 +17,7 @@ This document says where the code stands (assessed 2026-10-25, updated as steps 
 
 ### Not ready
 
-- **Network access.** An `onRequest` hook in `apps/server/src/app.ts` refuses every request whose Host or Origin isn't localhost. That protects the local server against DNS rebinding, and it blocks any hosted deployment.
+- **Network access.** An `onRequest` hook (`localOnly` in `apps/server/src/http.ts`) refuses every request whose Host or Origin isn't localhost. That protects the local server against DNS rebinding, and it blocks any hosted deployment.
 - **Storage.** `Store` (`apps/server/src/store.ts`) uses Node's synchronous `node:sqlite`, and `Workspace` calls it synchronously everywhere; a Postgres driver is async. File snapshots and meshes are JSON in the database. Exports go to `exports/` in the data folder, named after the project and version, so two users' files could collide.
 - **One server process.** Per-project build locks and undo stacks are in-memory maps in `Workspace`, events go through an in-process bus, and the worker caches the last build. The MCP endpoint keeps no session, but the server as a whole does, so only one instance can run. That is enough for a first launch.
 - **Geometry worker.** One Python process serves the whole server, one job at a time across all projects (`apps/server/src/geometry.ts`), so one user's slow build delays everyone. Model scripts and `query` code run with `exec` (`worker/src/infill_worker/build.py`) with the server user's rights: network, files, and the export files it writes itself. The only limit is time (120 s by default); there is no memory limit.
