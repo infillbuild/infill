@@ -9,8 +9,9 @@
 - **M2** (agent feedback quality: renders, `query`, overhang and thin-wall checks, docs, printer profiles): done
 - **M3** (human side: copy links, parameter sliders, code editing, measure and section in the viewport): done
 - **Next:** M4 (imports, requirements, visual polish)
+- **Hosted:** Infill runs locally today and is headed to be a hosted, multi-user app. Where the code stands and the five steps to get there: [docs/hosting.md](docs/hosting.md)
 
-See [docs/concept-brief.md](docs/concept-brief.md) and [docs/architecture.md](docs/architecture.md). The next model API (parts, instances, joints, plates) is specified in [docs/design-parts-assemblies-plates.md](docs/design-parts-assemblies-plates.md).
+See [docs/concept-brief.md](docs/concept-brief.md) and [docs/architecture.md](docs/architecture.md). The model API (parts, instances, joints, plates) is specified in [docs/design-parts-assemblies-plates.md](docs/design-parts-assemblies-plates.md).
 
 ## Quick start
 
@@ -96,7 +97,7 @@ Browser ◀──WebSocket─────┘ live events, meshes
     - `infill.clearance("sliding")` (also `press`, `snug`, `loose`) returns the per-side gap for the printer and material picked in the browser.
     - Older scripts with `part(shape, name=...)` and no `model()` still build: each part is one instance, printed as modeled. The examples in `examples/` use the new form.
 
-- **Agent code only runs in the Python worker.** The server holds all state.
+- **Agent code only runs in the Python worker.** The server holds all state. The worker isn't sandboxed: model scripts run with your user's rights, like any script you run yourself.
 - **The agent sees what you see.** Its renders come from the same three.js scene package as the browser viewport, run in headless Chrome.
 - **Data** lives in `~/Library/Application Support/Infill` (override with `INFILL_HOME`).
 
