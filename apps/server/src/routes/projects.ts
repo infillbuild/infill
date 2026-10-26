@@ -28,14 +28,14 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
     app.decorateRequest("project", null as never);
     app.addHook("onRequest", app.authenticate);
     app.addHook("onRequest", async (req) => {
-        req.project = workspace.resolveProject(req.user, (req.params as { id: string }).id);
+        req.project = await workspace.resolveProject(req.user, (req.params as { id: string }).id);
     });
 
     app.get("/", async (req) => workspace.detail(req.project.id));
 
     app.patch("/", { schema: { body: z.object({ name: z.string().trim().min(1).max(120) }) } }, async (req) => ({
         ok: true,
-        project: workspace.renameProject(req.user, req.project.id, req.body.name),
+        project: await workspace.renameProject(req.user, req.project.id, req.body.name),
     }));
 
     app.delete("/", async (req) => {
@@ -44,7 +44,7 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
     });
 
     app.get("/versions/:seq/mesh", { schema: { params: z.object({ id: z.string(), seq: Seq }) } }, async (req, reply) => {
-        const data = workspace.meshJson(req.project.id, req.params.seq);
+        const data = await workspace.meshJson(req.project.id, req.params.seq);
         if (!data) return reply.code(404).send({ error: "No mesh for that version" });
         // Versions never change, but they're the owner's: browsers may keep them, shared caches may not.
         return reply.header("content-type", "application/json").header("cache-control", "private, max-age=31536000, immutable").send(data);
@@ -65,7 +65,7 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
 
     app.post("/open-in-slicer", { schema: { body: z.object({ version: Seq.optional(), plate: Seq.optional() }).default({}) } }, async (req) => {
         const { version, plate } = req.body;
-        workspace.activity(req.user, req.project.id, "open_in_slicer", `${config.slicerApp}${plate ? `, plate ${plate}` : ""} (from browser)`);
+        await workspace.activity(req.user, req.project.id, "open_in_slicer", `${config.slicerApp}${plate ? `, plate ${plate}` : ""} (from browser)`);
         const out = await workspace.openInSlicer(req.user, req.project.id, version, undefined, plate);
         return { ok: true, path: out.path, version: out.version, plate: out.plate, plates: out.plates };
     });
@@ -102,7 +102,7 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
     );
 
     app.post("/takeover", async (req) => {
-        workspace.takeOver(req.user, req.project.id);
+        await workspace.takeOver(req.user, req.project.id);
         return { ok: true };
     });
 

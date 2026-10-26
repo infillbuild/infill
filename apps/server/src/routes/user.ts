@@ -9,12 +9,12 @@ export const userRoutes: FastifyPluginAsyncZod = async (app) => {
     app.addHook("onRequest", app.authenticate);
 
     app.get("/api/state", async (req) => ({
-        projects: workspace.listProjectItems(req.user),
+        projects: await workspace.listProjectItems(req.user),
         mcpUrl: `${config.publicUrl}/mcp`,
         slicerApp: config.slicerApp,
     }));
 
-    app.get("/api/profile", async (req) => ({ profile: workspace.profile(req.user), printers: PRINTERS, materials: MATERIALS }));
+    app.get("/api/profile", async (req) => ({ profile: await workspace.profile(req.user), printers: PRINTERS, materials: MATERIALS }));
 
     app.put(
         "/api/profile",
@@ -22,9 +22,9 @@ export const userRoutes: FastifyPluginAsyncZod = async (app) => {
         async (req) => {
             const { printerId, materialId } = req.body;
             // Check the project before changing anything, so a refused request changes nothing.
-            const projectId = req.body.projectId ? workspace.resolveProject(req.user, req.body.projectId).id : null;
-            const before = profileKey(workspace.profile(req.user));
-            const profile = workspace.setProfile(req.user, printerId, materialId);
+            const projectId = req.body.projectId ? (await workspace.resolveProject(req.user, req.body.projectId)).id : null;
+            const before = profileKey(await workspace.profile(req.user));
+            const profile = await workspace.setProfile(req.user, printerId, materialId);
             // The open project follows the selection: its plates and clearances depend on it. The build reports through events.
             if (projectId && profileKey(profile) !== before) {
                 workspace.rebuildForProfile(req.user, projectId).catch((err) => req.log.warn({ err }, "rebuild for the new printer failed"));

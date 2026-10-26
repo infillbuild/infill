@@ -1,8 +1,10 @@
+import fs from "node:fs";
 import Fastify, { LogController, type FastifyInstance } from "fastify";
 import websocket from "@fastify/websocket";
 import { serializerCompiler, validatorCompiler, type ZodTypeProvider } from "fastify-type-provider-zod";
 import { setupAuth, type Auth } from "./auth.ts";
 import { config } from "./config.ts";
+import { migrate, openDatabase } from "./db.ts";
 import { GeometryWorker } from "./geometry.ts";
 import { migrateLegacyData } from "./migrate.ts";
 import { authentication } from "./plugins/authentication.ts";
@@ -52,10 +54,13 @@ export async function createApp(options: { web?: boolean } = {}): Promise<Infill
 
     const migrated = migrateLegacyData();
     if (migrated) app.log.warn(migrated);
-    // Better Auth first: the store's migrations give the local user what existed before owners.
-    const { auth, localUser } = await setupAuth();
+    fs.mkdirSync(config.dataDir, { recursive: true });
+    const db = await openDatabase(config.dbPath);
+    // Better Auth first: our migrations give the local user what existed before owners.
+    const { auth, localUser } = await setupAuth(db);
+    await migrate(db, localUser.id);
     const geometry = new GeometryWorker(app.log);
-    const workspace = new Workspace(new Store(config.dbPath, localUser.id), geometry);
+    const workspace = new Workspace(new Store(db), geometry);
     const renderer = new AgentRenderer((projectId, seq) => workspace.meshJson(projectId, seq), app.log);
 
     await app.register(services, { workspace, betterAuth: auth, localUser, renderer });
@@ -76,6 +81,7 @@ export async function createApp(options: { web?: boolean } = {}): Promise<Infill
         geometry.stop();
         await renderer.close();
         await app.close();
+        await db.destroy();
     };
     return { app, workspace, auth, localUser, geometry, close };
 }

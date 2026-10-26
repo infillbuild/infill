@@ -5,10 +5,10 @@
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { getMigrations } from "better-auth/db/migration";
 import { config } from "./config.ts";
+import type { Db } from "./db.ts";
 import type { User } from "./users.ts";
 
 /**
@@ -17,12 +17,12 @@ import type { User } from "./users.ts";
  */
 const LOCAL_EMAIL = "local@infill.invalid";
 
-function authOptions() {
+function authOptions(db: Db) {
     return {
         baseURL: config.publicUrl,
         secret: process.env.BETTER_AUTH_SECRET ?? storedSecret(),
-        // The same database as the projects: users sit next to what they own.
-        database: new DatabaseSync(config.dbPath),
+        // The store's database and connection: users sit next to what they own.
+        database: { db, type: "sqlite" as const },
         emailAndPassword: { enabled: true },
     } satisfies BetterAuthOptions;
 }
@@ -32,12 +32,11 @@ const createAuth = (options: ReturnType<typeof authOptions>) => betterAuth(optio
 export type Auth = ReturnType<typeof createAuth>;
 
 /**
- * Creates or updates Better Auth's tables in the store's database and finds (or creates) the local user. Runs before
- * the store opens: the store's migrations give the local user what existed before owners.
+ * Creates or updates Better Auth's tables and finds (or creates) the local user. Runs before our own migrations: they
+ * give the local user what existed before owners.
  */
-export async function setupAuth(): Promise<{ auth: Auth; localUser: User }> {
-    fs.mkdirSync(config.dataDir, { recursive: true });
-    const options = authOptions();
+export async function setupAuth(db: Db): Promise<{ auth: Auth; localUser: User }> {
+    const options = authOptions(db);
     // Migrate before the instance exists: it checks its tables when it starts.
     const { runMigrations } = await getMigrations(options);
     await runMigrations();

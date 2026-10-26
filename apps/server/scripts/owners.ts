@@ -68,7 +68,8 @@ const { app, workspace, auth, localUser } = infill;
 {
     const db = new DatabaseSync(path.join(home, "infill.db"), { readOnly: true });
     const one = <T>(sql: string, ...args: (string | number)[]) => db.prepare(sql).get(...args) as T | undefined;
-    check("schema version 1", one<{ user_version: number }>(`PRAGMA user_version`)?.user_version === 1);
+    const applied = (db.prepare(`SELECT name FROM kysely_migration ORDER BY name`).all() as { name: string }[]).map((r) => r.name);
+    check("both migrations are recorded", applied.join() === "0001_initial,0002_owners", applied);
     check("the state table is gone", !one(`SELECT name FROM sqlite_master WHERE name = 'state'`));
     const project = one<{ owner_id: string; last_edit_by: string; last_edit_user_id: string }>(`SELECT * FROM projects WHERE id = ?`, LEGACY);
     check("the project belongs to the local user", project?.owner_id === localUser.id, project);
@@ -85,9 +86,9 @@ const { app, workspace, auth, localUser } = infill;
     db.close();
     check(
         "the local user lists it",
-        workspace.listProjects(localUser).some((p) => p.id === LEGACY),
+        (await workspace.listProjects(localUser)).some((p) => p.id === LEGACY),
     );
-    check("the local user's profile is the migrated one", workspace.profile(localUser).printer.id === "bambu-x1c");
+    check("the local user's profile is the migrated one", (await workspace.profile(localUser)).printer.id === "bambu-x1c");
 }
 
 // -- two users -------------------------------------------------------------------------
@@ -112,7 +113,7 @@ const heard = { alice: 0, bob: 0 };
 events.subscribe(alice.id, () => heard.alice++);
 events.subscribe(bob.id, () => heard.bob++);
 
-const project = workspace.createProject(aliceUser, "Alice bracket");
+const project = await workspace.createProject(aliceUser, "Alice bracket");
 const built = await workspace.build(aliceUser, project.id, "Starter model", "agent");
 check("Alice's project builds", built.result.ok && built.version?.seq === 1, built.result.error);
 check("new project ids can't be guessed", /-[a-z2-9]{10}$/.test(project.id), project.id);
@@ -161,8 +162,9 @@ for (const url of [`/api/links/${link.id}`, `/l/${link.id}`]) {
     const res = await as(bob.cookie, { method: "GET", url });
     check(`Bob: GET ${url.replace(link.id, ":link")}`, res.statusCode === 400 && String(res.json().error).startsWith("No link"), res.body);
 }
-check("Alice's project is untouched", workspace.detail(project.id).name === "Alice bracket" && workspace.files(project.id)["model.py"] !== "x");
-check("a refused request changed nothing: Bob's printer stays", workspace.profile(bobUser).printer.id === "bambu-p1s", workspace.profile(bobUser).printer.id);
+check("Alice's project is untouched", (await workspace.detail(project.id)).name === "Alice bracket" && (await workspace.files(project.id))["model.py"] !== "x");
+const bobPrinterNow = (await workspace.profile(bobUser)).printer.id;
+check("a refused request changed nothing: Bob's printer stays", bobPrinterNow === "bambu-p1s", bobPrinterNow);
 
 for (const url of ["/api/state", `/api/projects/${project.id}`, "/api/profile"]) {
     const res = await as(null, { method: "GET", url });
@@ -213,7 +215,8 @@ check("Bob heard none of Alice's events", heard.bob === 0 && heard.alice > 0, he
 await aliceMcp.callTool({ name: "get_project", arguments: { project: project.id } });
 const bobPrinter = await as(bob.cookie, { method: "PUT", url: "/api/profile", payload: { printerId: "bambu-h2d", materialId: "tpu" } });
 check("Bob changes his printer", bobPrinter.statusCode === 200, bobPrinter.body);
-check("Alice's printer stays", workspace.profile(aliceUser).printer.id === "bambu-p1s", workspace.profile(aliceUser).printer.id);
+const alicePrinterNow = (await workspace.profile(aliceUser)).printer.id;
+check("Alice's printer stays", alicePrinterNow === "bambu-p1s", alicePrinterNow);
 const quiet = text(await aliceMcp.callTool({ name: "get_project", arguments: { project: project.id } }));
 check("Alice's agent doesn't hear about Bob's printer", !quiet.includes("since_last"), quiet.split("\n")[0]);
 await as(alice.cookie, { method: "PUT", url: "/api/profile", payload: { printerId: "bambu-a1", materialId: "pla" } });
@@ -223,6 +226,35 @@ await aliceMcp.close();
 check("Bob still heard nothing", heard.bob === 1, heard); // his own printer change: profile.changed, to him
 
 await infill.close();
+
+// -- a database the first owners code migrated (PRAGMA user_version 1) -------------------------
+
+{
+    const { openDatabase, migrate } = await import("../src/db.ts");
+    const file = path.join(home, "first-owners.db");
+    const raw = new DatabaseSync(file);
+    raw.exec(`
+      CREATE TABLE "user" (id TEXT PRIMARY KEY);
+      INSERT INTO "user" VALUES ('local-user');
+      CREATE TABLE projects (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES "user"(id), name TEXT NOT NULL, created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL, last_edit_by TEXT, last_edit_user_id TEXT, last_edit_at TEXT);
+      INSERT INTO projects (id, owner_id, name, created_at, updated_at) VALUES ('kept-1', 'local-user', 'Kept', '2026-10-25', '2026-10-25');
+      CREATE TABLE user_settings (user_id TEXT PRIMARY KEY, printer TEXT NOT NULL, material TEXT NOT NULL);
+      INSERT INTO user_settings VALUES ('local-user', 'bambu-a1', 'pla');
+      PRAGMA user_version = 1;
+    `);
+    raw.close();
+    const db = await openDatabase(file);
+    await migrate(db, "local-user");
+    await db.destroy();
+    const check1 = new DatabaseSync(file, { readOnly: true });
+    const names = (check1.prepare(`SELECT name FROM kysely_migration ORDER BY name`).all() as { name: string }[]).map((r) => r.name);
+    check("first-owners database: both migrations recorded, neither rerun", names.join() === "0001_initial,0002_owners", names);
+    check("…no state table comes back", !check1.prepare(`SELECT name FROM sqlite_master WHERE name = 'state'`).get());
+    check("…its data is untouched", (check1.prepare(`SELECT name FROM projects`).get() as { name: string }).name === "Kept");
+    check1.close();
+}
+
 fs.rmSync(home, { recursive: true, force: true });
 console.log(failures ? `\n${failures} check(s) failed` : "\nAll owner checks passed.");
 process.exit(failures ? 1 : 0);

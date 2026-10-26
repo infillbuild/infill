@@ -20,7 +20,7 @@ const viewArg = z.enum(["iso", "front", "back", "top", "bottom", "right", "left"
 const projectArg = z.string().describe("Project id (or name), from list_projects, create_project or resolve_link.");
 
 /** What a tool call works on. Resolving the project through it is what puts since_last in front of the result. */
-type Call = { project: (ref: string) => ProjectSummary; touch: (projectId: string) => void };
+type Call = { project: (ref: string) => Promise<ProjectSummary>; touch: (projectId: string) => void };
 
 /** An MCP server for one request, acting for `user`. */
 export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: User, log: FastifyBaseLogger): McpServer {
@@ -36,8 +36,8 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
         server.registerTool(name, { description, inputSchema: z.object(shape) }, async (args): Promise<CallToolResult> => {
             let projectId = null as string | null;
             const call: Call = {
-                project: (ref) => {
-                    const p = ws.resolveProject(user, ref);
+                project: async (ref) => {
+                    const p = await ws.resolveProject(user, ref);
                     projectId = p.id;
                     return p;
                 },
@@ -55,7 +55,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
                 result = { content: [{ type: "text", text: message }], isError: true };
             }
             // A result about a project carries what the human changed there since the agent's previous call on it.
-            const since = projectId ? ws.catchUp(user, projectId) : [];
+            const since = projectId ? await ws.catchUp(user, projectId) : [];
             if (since.length) result.content.unshift({ type: "text", text: formatSinceLast(since) });
             return result;
         });
@@ -63,8 +63,8 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
 
     // -- projects -------------------------------------------------------------
 
-    tool("list_projects", "List all Infill projects with their latest version.", {}, () => {
-        const projects = ws.listProjects(user);
+    tool("list_projects", "List all Infill projects with their latest version.", {}, async () => {
+        const projects = await ws.listProjects(user);
         if (projects.length === 0) return "No projects yet. Create one with create_project.";
         return projects
             .map((p) => `- ${p.name} (id: ${p.id}) · ${p.latestVersion ? `v${p.latestVersion}` : "no build yet"} · updated ${p.updatedAt}`)
@@ -79,9 +79,9 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             model: z.string().optional().describe("Full contents of model.py."),
         },
         async ({ name, model }, call) => {
-            const project = ws.createProject(user, name, model);
+            const project = await ws.createProject(user, name, model);
             call.touch(project.id);
-            ws.activity(user, project.id, "create_project", name);
+            await ws.activity(user, project.id, "create_project", name);
             const outcome = await ws.build(user, project.id, model ? "Initial model" : "Starter model", "agent");
             const text = `Created project "${project.name}" (id: ${project.id}). Viewer: ${viewerUrl(project.id)}\n\n${formatBuild(outcome)}`;
             return withRender(text, project.id, outcome);
@@ -92,11 +92,11 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
         "get_project",
         "A project's viewer link, files, latest version and parts. Call it before working on a project you didn't create in this conversation; give the user the viewer link.",
         { project: projectArg },
-        ({ project }, call) => {
-            const p = call.project(project);
-            ws.activity(user, p.id, "get_project", p.name);
-            const files = Object.keys(ws.files(p.id));
-            const latest = p.latestVersion ? ws.version(p.id) : null;
+        async ({ project }, call) => {
+            const p = await call.project(project);
+            await ws.activity(user, p.id, "get_project", p.name);
+            const files = Object.keys(await ws.files(p.id));
+            const latest = p.latestVersion ? await ws.version(p.id) : null;
             const lines = [`Project "${p.name}" (id: ${p.id}). Viewer: ${viewerUrl(p.id)}`, `Files: ${files.join(", ")}`];
             if (latest) {
                 lines.push(`Latest version: v${latest.seq} "${latest.summary}"`);
@@ -116,10 +116,10 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             view_range: z.tuple([z.number().int(), z.number().int()]).optional(),
             project: projectArg,
         },
-        ({ path, view_range, project }, call) => {
-            const p = call.project(project);
-            if (path === "/" || path === "." || path === "") return Object.keys(ws.files(p.id)).join("\n") || "(no files)";
-            const content = ws.readFile(p.id, path);
+        async ({ path, view_range, project }, call) => {
+            const p = await call.project(project);
+            if (path === "/" || path === "." || path === "") return Object.keys(await ws.files(p.id)).join("\n") || "(no files)";
+            const content = await ws.readFile(p.id, path);
             if (!view_range) return numbered(content);
             const [start, end] = view_range;
             return numbered(content, start, end === -1 ? undefined : end);
@@ -135,10 +135,10 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             new_str: z.string(),
             project: projectArg,
         },
-        ({ path, old_str, new_str, project }, call) => {
-            const p = call.project(project);
-            const { content, line } = ws.strReplace(user, p.id, path, old_str, new_str, "agent");
-            ws.activity(user, p.id, "str_replace", `${path}:${line}`);
+        async ({ path, old_str, new_str, project }, call) => {
+            const p = await call.project(project);
+            const { content, line } = await ws.strReplace(user, p.id, path, old_str, new_str, "agent");
+            await ws.activity(user, p.id, "str_replace", `${path}:${line}`);
             const end = line + new_str.split("\n").length - 1;
             return `Edited ${path}. Snippet:\n${numbered(content, Math.max(1, line - 3), end + 3)}`;
         },
@@ -153,10 +153,10 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             new_str: z.string(),
             project: projectArg,
         },
-        ({ path, insert_line, new_str, project }, call) => {
-            const p = call.project(project);
-            const { content, line } = ws.insert(user, p.id, path, insert_line, new_str, "agent");
-            ws.activity(user, p.id, "insert", `${path}:${line}`);
+        async ({ path, insert_line, new_str, project }, call) => {
+            const p = await call.project(project);
+            const { content, line } = await ws.insert(user, p.id, path, insert_line, new_str, "agent");
+            await ws.activity(user, p.id, "insert", `${path}:${line}`);
             const end = line + new_str.split("\n").length - 1;
             return `Inserted into ${path}. Snippet:\n${numbered(content, Math.max(1, line - 3), end + 3)}`;
         },
@@ -170,20 +170,25 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             file_text: z.string(),
             project: projectArg,
         },
-        ({ path, file_text, project }, call) => {
-            const p = call.project(project);
-            ws.writeFile(user, p.id, path, file_text, "agent");
-            ws.activity(user, p.id, "create", path);
+        async ({ path, file_text, project }, call) => {
+            const p = await call.project(project);
+            await ws.writeFile(user, p.id, path, file_text, "agent");
+            await ws.activity(user, p.id, "create", path);
             return `Wrote ${path} (${file_text.split("\n").length} lines).`;
         },
     );
 
-    tool("undo_edit", "Revert the last edit to a project file.", { path: z.string().default("model.py"), project: projectArg }, ({ path, project }, call) => {
-        const p = call.project(project);
-        ws.undoEdit(user, p.id, path, "agent");
-        ws.activity(user, p.id, "undo_edit", path);
-        return `Reverted the last edit to ${path}.`;
-    });
+    tool(
+        "undo_edit",
+        "Revert the last edit to a project file.",
+        { path: z.string().default("model.py"), project: projectArg },
+        async ({ path, project }, call) => {
+            const p = await call.project(project);
+            await ws.undoEdit(user, p.id, path, "agent");
+            await ws.activity(user, p.id, "undo_edit", path);
+            return `Reverted the last edit to ${path}.`;
+        },
+    );
 
     // -- build and versions ---------------------------------------------------
 
@@ -198,8 +203,8 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             project: projectArg,
         },
         async ({ summary, render, project }, call) => {
-            const p = call.project(project);
-            ws.activity(user, p.id, "build", summary);
+            const p = await call.project(project);
+            await ws.activity(user, p.id, "build", summary);
             const outcome = await ws.build(user, p.id, summary, "agent");
             return render ? withRender(formatBuild(outcome), p.id, outcome) : formatBuild(outcome);
         },
@@ -253,18 +258,18 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             if (link) {
                 const resolved = await ws.resolveLink(user, parseLinkId(link));
                 call.touch(resolved.link.projectId);
-                ws.activity(user, resolved.link.projectId, "render", `link ${resolved.link.id}`);
+                await ws.activity(user, resolved.link.projectId, "render", `link ${resolved.link.id}`);
                 return [await renderLink(resolved), { type: "text", text: `v${resolved.latest.seq} from the link's view, ${resolved.link.label} highlighted` }];
             }
             if (!project) throw new UserFacingError("Pass project (or link).");
-            const p = call.project(project);
-            const v = ws.version(p.id, version);
+            const p = await call.project(project);
+            const v = await ws.version(p.id, version);
             const plates = Math.max(1, v.plates.length);
             const onPlate = layout === "plates" || plate !== undefined;
             const index = plate ?? 1;
             if (onPlate && index > plates) throw new UserFacingError(`There is no plate ${index}; v${v.seq} has ${plates} plate${plates === 1 ? "" : "s"}.`);
-            ws.activity(user, p.id, "render", [onPlate ? `plate ${index}` : "", ...(views ?? ["all views"])].filter(Boolean).join(", "));
-            const display: DisplayOptions = { section: section ?? null, overhangs, highlight, labels, overhangDeg: ws.profile(user).maxOverhangDeg };
+            await ws.activity(user, p.id, "render", [onPlate ? `plate ${index}` : "", ...(views ?? ["all views"])].filter(Boolean).join(", "));
+            const display: DisplayOptions = { section: section ?? null, overhangs, highlight, labels, overhangDeg: (await ws.profile(user)).maxOverhangDeg };
             const chosen = (views ?? (overhangs ? ["iso", "front", "bottom", "right"] : undefined)) as ViewName[] | undefined;
             const single = chosen?.length === 1;
             const png = await renderer.render({
@@ -298,15 +303,15 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             project: projectArg,
         },
         async ({ code, version, project }, call) => {
-            const p = call.project(project);
-            ws.activity(user, p.id, "query", code.split("\n")[0]!.slice(0, 60));
+            const p = await call.project(project);
+            await ws.activity(user, p.id, "query", code.split("\n")[0]!.slice(0, 60));
             return ws.query(user, p.id, code, version);
         },
     );
 
-    tool("list_versions", "List saved versions of the project, newest first.", { project: projectArg }, ({ project }, call) => {
-        const p = call.project(project);
-        const versions = ws.versions(p.id);
+    tool("list_versions", "List saved versions of the project, newest first.", { project: projectArg }, async ({ project }, call) => {
+        const p = await call.project(project);
+        const versions = await ws.versions(p.id);
         if (versions.length === 0) return "No versions yet. Call build.";
         return versions.map((v) => `v${v.seq} · ${v.author} · ${v.createdAt} · ${v.summary}`).join("\n");
     });
@@ -316,8 +321,8 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
         "Restore the files of an earlier version and build them as a new version.",
         { version: z.number().int().describe("Version number, e.g. 3 for v3."), project: projectArg },
         async ({ version, project }, call) => {
-            const p = call.project(project);
-            ws.activity(user, p.id, "revert", `v${version}`);
+            const p = await call.project(project);
+            await ws.activity(user, p.id, "revert", `v${version}`);
             return formatBuild(await ws.revert(user, p.id, version, "agent"));
         },
     );
@@ -332,7 +337,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             const resolved = await ws.resolveLink(user, parseLinkId(url));
             const { link } = resolved;
             call.touch(link.projectId);
-            ws.activity(user, link.projectId, "resolve_link", link.label);
+            await ws.activity(user, link.projectId, "resolve_link", link.label);
             const text = formatLink(resolved);
             try {
                 return [{ type: "text", text }, await renderLink(resolved)];
@@ -367,11 +372,11 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
         "docs",
         "Reference material: build123d cheat sheet, the infill helpers, FDM printing design rules, silent pitfalls, and how to inspect models. Call without a topic for the index.",
         { topic: z.enum(DOC_TOPICS).optional() },
-        ({ topic }) => (topic ? DOCS[topic] : docsIndex()),
+        async ({ topic }) => (topic ? DOCS[topic] : docsIndex()),
     );
 
-    tool("get_printer_profile", "The active printer, nozzle, material and fit clearances. The user picks these in the browser.", {}, () =>
-        describeProfile(ws.profile(user)),
+    tool("get_printer_profile", "The active printer, nozzle, material and fit clearances. The user picks these in the browser.", {}, async () =>
+        describeProfile(await ws.profile(user)),
     );
 
     // -- output ---------------------------------------------------------------
@@ -387,8 +392,8 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             project: projectArg,
         },
         async ({ format, plate, version, parts, project }, call) => {
-            const p = call.project(project);
-            ws.activity(user, p.id, "export", plate ? `${format}, plate ${plate}` : format);
+            const p = await call.project(project);
+            await ws.activity(user, p.id, "export", plate ? `${format}, plate ${plate}` : format);
             const out = await ws.export(user, p.id, format, version, parts, plate);
             return `Exported v${out.version} ${exportScope(out)} (${out.parts.join(", ")}) to ${out.path} (${Math.round(out.bytes / 1024)} KB).${presetNote(out)}`;
         },
@@ -404,8 +409,8 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             project: projectArg,
         },
         async ({ plate, version, parts, project }, call) => {
-            const p = call.project(project);
-            ws.activity(user, p.id, "open_in_slicer", plate ? `${config.slicerApp}, plate ${plate}` : config.slicerApp);
+            const p = await call.project(project);
+            await ws.activity(user, p.id, "open_in_slicer", plate ? `${config.slicerApp}, plate ${plate}` : config.slicerApp);
             const out = await ws.openInSlicer(user, p.id, version, parts, plate);
             return `Opened v${out.version} ${exportScope(out)} in ${config.slicerApp} (${out.path}).${presetNote(out)}`;
         },
