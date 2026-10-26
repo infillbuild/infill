@@ -1,25 +1,26 @@
-import { EventEmitter } from "node:events";
 import type { ServerEvent } from "@infill/schemas";
 
-/** In-process event bus. Every workspace change goes through here to reach the browser. */
+type Listener = (event: ServerEvent) => void;
+
+/**
+ * In-process event bus. Every workspace change goes through here to reach the browser, addressed to the users who may
+ * see it; a browser's socket subscribes as its user.
+ */
 class EventBus {
-    private emitter = new EventEmitter();
+    private listeners = new Map<string, Set<Listener>>();
 
-    constructor() {
-        this.emitter.setMaxListeners(100);
+    emit(event: ServerEvent, to: readonly string[]): void {
+        for (const userId of new Set(to)) for (const listener of this.listeners.get(userId) ?? []) listener(event);
     }
 
-    emit(event: ServerEvent): void {
-        this.emitter.emit("event", event);
-    }
-
-    subscribe(listener: (event: ServerEvent) => void): () => void {
-        this.emitter.on("event", listener);
-        return () => this.emitter.off("event", listener);
-    }
-
-    activity(projectId: string | null, tool: string, detail: string): void {
-        this.emit({ type: "activity", projectId, tool, detail, at: new Date().toISOString() });
+    subscribe(userId: string, listener: Listener): () => void {
+        const set = this.listeners.get(userId) ?? new Set();
+        set.add(listener);
+        this.listeners.set(userId, set);
+        return () => {
+            set.delete(listener);
+            if (set.size === 0) this.listeners.delete(userId);
+        };
     }
 }
 

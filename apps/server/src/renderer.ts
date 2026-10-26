@@ -20,6 +20,8 @@ export type RenderRequest = {
 
 export class RenderUnavailable extends Error {}
 
+const MESH_PATH = /\/api\/projects\/([^/]+)\/versions\/(\d+)\/mesh$/;
+
 /**
  * Renders model images for the agent with the same scene code as the browser viewport,
  * by driving a warm headless Chrome page (the web app's /render route, apps/web/src/routes/render.tsx).
@@ -29,6 +31,9 @@ export class AgentRenderer {
     private page: Promise<Page> | null = null;
     private queue: Promise<unknown> = Promise.resolve();
     private gpuInfo: string | null = null;
+
+    /** `meshFor` is the stored mesh of a version (JSON), or null; the render page's mesh requests are answered from it. */
+    constructor(private readonly meshFor: (projectId: string, seq: number) => string | null) {}
 
     async render(req: RenderRequest): Promise<Buffer> {
         const run = this.queue.then(() => this.renderNow(req));
@@ -85,6 +90,15 @@ export class AgentRenderer {
             });
             const page = await this.browser.newPage({ viewport: { width: 1024, height: 768 } });
             page.on("pageerror", (err) => console.warn("[renderer] page error:", err.message));
+            // The page asks for meshes by their API URL; they come straight from the store instead, so these requests never
+            // reach the server's access-checked route (the renderer isn't anyone signed in).
+            await page.route(MESH_PATH, async (route) => {
+                const [, projectId = "", seq = ""] = new URL(route.request().url()).pathname.match(MESH_PATH) ?? [];
+                const mesh = this.meshFor(decodeURIComponent(projectId), Number(seq));
+                await (mesh
+                    ? route.fulfill({ contentType: "application/json", body: mesh })
+                    : route.fulfill({ status: 404, contentType: "application/json", body: '{"error":"No mesh for that version"}' }));
+            });
             await page.goto(`http://localhost:${config.port}/render`);
             await page.waitForFunction(() => Boolean((window as unknown as { infill?: { ready: boolean } }).infill?.ready), null, {
                 timeout: 15_000,
