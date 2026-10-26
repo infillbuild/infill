@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import type { FastifyBaseLogger } from "fastify";
 import { chromium, type Browser, type Page } from "playwright-core";
 import type { CameraSpec, Layout } from "@infill/schemas";
 import type { DisplayOptions, RenderView } from "@infill/scene";
@@ -33,7 +34,10 @@ export class AgentRenderer {
     private gpuInfo: string | null = null;
 
     /** `meshFor` is the stored mesh of a version (JSON), or null; the render page's mesh requests are answered from it. */
-    constructor(private readonly meshFor: (projectId: string, seq: number) => string | null) {}
+    constructor(
+        private readonly meshFor: (projectId: string, seq: number) => string | null,
+        private readonly log: FastifyBaseLogger,
+    ) {}
 
     async render(req: RenderRequest): Promise<Buffer> {
         const run = this.queue.then(() => this.renderNow(req));
@@ -89,7 +93,7 @@ export class AgentRenderer {
                 this.page = null;
             });
             const page = await this.browser.newPage({ viewport: { width: 1024, height: 768 } });
-            page.on("pageerror", (err) => console.warn("[renderer] page error:", err.message));
+            page.on("pageerror", (err) => this.log.warn(`[renderer] page error: ${err.message}`));
             // The page asks for meshes by their API URL; they come straight from the store instead, so these requests never
             // reach the server's access-checked route (the renderer isn't anyone signed in).
             await page.route(MESH_PATH, async (route) => {
@@ -105,7 +109,7 @@ export class AgentRenderer {
             });
             const info = await page.evaluate(() => (window as unknown as { infill: { info: { renderer: string } } }).infill.info.renderer);
             this.gpuInfo = info;
-            console.log(`[renderer] ready (${info})`);
+            this.log.info(`[renderer] ready (${info})`);
             return page;
         })();
         this.page.catch(() => {

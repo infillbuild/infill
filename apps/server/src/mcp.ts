@@ -1,3 +1,4 @@
+import type { FastifyBaseLogger } from "fastify";
 import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { describeProfile, type EntityDescriptor, type EntityMatch, type ProjectSummary } from "@infill/schemas";
@@ -22,7 +23,7 @@ const projectArg = z.string().describe("Project id (or name), from list_projects
 type Call = { project: (ref: string) => ProjectSummary; touch: (projectId: string) => void };
 
 /** An MCP server for one request, acting for `user`. */
-export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: User): McpServer {
+export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: User, log: FastifyBaseLogger): McpServer {
     const server = new McpServer({ name: "infill", version: "0.1.0" }, { instructions: MCP_INSTRUCTIONS });
 
     /** Tools return text, or text plus images. */
@@ -50,7 +51,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
                 result = { content: typeof out === "string" ? [{ type: "text", text: out }] : out };
             } catch (err) {
                 const message = err instanceof UserFacingError ? err.message : `Internal error: ${err instanceof Error ? err.message : String(err)}`;
-                if (!(err instanceof UserFacingError)) console.error(`[mcp] ${name} failed`, err);
+                if (!(err instanceof UserFacingError)) log.error({ err }, `[mcp] ${name} failed`);
                 result = { content: [{ type: "text", text: message }], isError: true };
             }
             // A result about a project carries what the human changed there since the agent's previous call on it.

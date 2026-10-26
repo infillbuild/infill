@@ -2,9 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
-import { EntityRefSchema } from "@infill/schemas";
+import { EntityRefSchema, type ProjectSummary } from "@infill/schemas";
 import { config } from "../config.ts";
-import { authenticate, type Deps } from "../http.ts";
 
 const Vec3 = z.tuple([z.number(), z.number(), z.number()]);
 const Camera = z.object({ position: Vec3, target: Vec3, up: Vec3, fov: z.number().min(1).max(170) });
@@ -13,14 +12,22 @@ const Entities = z.object({ version: z.number().int().positive(), entities: z.ar
 /** A version number in the URL or query string. */
 const Seq = z.coerce.number().int().positive();
 
+declare module "fastify" {
+    interface FastifyRequest {
+        /** The project an /api/projects/:id route names, already checked against the caller. */
+        project: ProjectSummary;
+    }
+}
+
 /**
  * One project's routes, registered under /api/projects/:id. Every request resolves the caller and the project first,
  * so a handler only sees `req.project` once the caller may see it; anyone else's project is answered "No project".
  */
-export const projectRoutes: FastifyPluginAsyncZod<Deps> = async (app, deps) => {
-    const { workspace } = deps;
-    app.addHook("preHandler", authenticate(deps));
-    app.addHook("preHandler", async (req) => {
+export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
+    const { workspace } = app;
+    app.decorateRequest("project", null as never);
+    app.addHook("onRequest", app.authenticate);
+    app.addHook("onRequest", async (req) => {
         req.project = workspace.resolveProject(req.user, (req.params as { id: string }).id);
     });
 

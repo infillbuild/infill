@@ -2,7 +2,6 @@ import type { FastifyPluginAsync } from "fastify";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { config } from "../config.ts";
-import type { Deps } from "../http.ts";
 import { createMcpServer } from "../mcp.ts";
 
 /**
@@ -14,8 +13,8 @@ import { createMcpServer } from "../mcp.ts";
  * MCP clients act for the local user. With sign-in required they're refused until they can sign in (OAuth, step 4 in
  * docs/hosting.md).
  */
-export const mcpRoutes: FastifyPluginAsync<Deps> = async (app, { workspace, renderer, localUser }) => {
-    const mcp = createMcpHandler(() => createMcpServer(workspace, renderer, localUser), {
+export const mcpRoutes: FastifyPluginAsync = async (app) => {
+    const mcp = createMcpHandler(() => createMcpServer(app.workspace, app.renderer, app.localUser, app.log), {
         onerror: (err) => app.log.warn(`[mcp] ${err.message}`),
     });
     const handle = toNodeHandler(mcp);

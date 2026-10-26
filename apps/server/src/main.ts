@@ -4,6 +4,7 @@ import { config } from "./config.ts";
 const { app, geometry, close } = await createApp();
 
 await app.listen({ port: config.port, host: config.host });
+// The banner is for whoever started the server, not a log line.
 console.log(`
   Infill is running at ${config.publicUrl}${config.signIn ? " (sign-in required)" : ""}
 
@@ -15,8 +16,8 @@ console.log(`
 
 geometry
     .warmUp()
-    .then(() => console.log("  Geometry worker ready."))
-    .catch((err) => console.error("  Geometry worker failed to start:", err.message));
+    .then(() => app.log.info("Geometry worker ready."))
+    .catch((err) => app.log.error({ err }, "Geometry worker failed to start"));
 
 const shutdown = async () => {
     await close();

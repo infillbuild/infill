@@ -1,6 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import path from "node:path";
 import readline from "node:readline";
+import type { FastifyBaseLogger } from "fastify";
 import { z } from "zod";
 import {
     EntityDescriptorSchema,
@@ -50,6 +51,8 @@ export class GeometryWorker {
     private nextId = 1;
     private stderrTail: string[] = [];
     private queue: Promise<unknown> = Promise.resolve();
+
+    constructor(private readonly log: FastifyBaseLogger) {}
 
     /** Start eagerly so the first build doesn't pay for interpreter + OCCT startup. */
     warmUp(): Promise<void> {
@@ -158,12 +161,12 @@ export class GeometryWorker {
                 try {
                     msg = JSON.parse(line);
                 } catch {
-                    console.warn("[worker] non-protocol output:", line);
+                    this.log.warn(`[worker] non-protocol output: ${line}`);
                     return;
                 }
                 if (msg.event === "ready") {
                     started = true;
-                    console.log("[worker] ready");
+                    this.log.debug("[worker] ready");
                     resolve();
                     return;
                 }
@@ -179,7 +182,8 @@ export class GeometryWorker {
             readline.createInterface({ input: proc.stderr }).on("line", (line) => {
                 this.stderrTail.push(line);
                 if (this.stderrTail.length > 50) this.stderrTail.shift();
-                if (process.env.INFILL_DEBUG_WORKER || !started) console.log("[worker]", line);
+                // Startup output (the first start downloads the Python stack) shows; later output only with INFILL_DEBUG_WORKER.
+                if (process.env.INFILL_DEBUG_WORKER || !started) this.log.info(`[worker] ${line}`);
             });
 
             proc.on("error", (err) => {

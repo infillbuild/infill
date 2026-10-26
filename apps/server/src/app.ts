@@ -1,11 +1,14 @@
-import Fastify, { type FastifyInstance } from "fastify";
+import Fastify, { LogController, type FastifyInstance } from "fastify";
 import websocket from "@fastify/websocket";
 import { serializerCompiler, validatorCompiler, type ZodTypeProvider } from "fastify-type-provider-zod";
 import { setupAuth, type Auth } from "./auth.ts";
 import { config } from "./config.ts";
 import { GeometryWorker } from "./geometry.ts";
-import { handleErrors, localOnly, type Deps } from "./http.ts";
 import { migrateLegacyData } from "./migrate.ts";
+import { authentication } from "./plugins/authentication.ts";
+import { errors } from "./plugins/errors.ts";
+import { localOnly } from "./plugins/guard.ts";
+import { services } from "./plugins/services.ts";
 import { AgentRenderer } from "./renderer.ts";
 import { authRoutes } from "./routes/auth.ts";
 import { linkRoutes } from "./routes/links.ts";
@@ -33,32 +36,41 @@ export type InfillApp = {
  * events and (unless `web` is false) the web app. main.ts listens; tests use `app.inject()`.
  */
 export async function createApp(options: { web?: boolean } = {}): Promise<InfillApp> {
-    const migrated = migrateLegacyData();
-    if (migrated) console.log(`  ${migrated}`);
-    // Better Auth first: the store's migrations give the local user what existed before owners.
-    const { auth, localUser } = await setupAuth();
-    const geometry = new GeometryWorker();
-    const workspace = new Workspace(new Store(config.dbPath, localUser.id), geometry);
-    const renderer = new AgentRenderer((projectId, seq) => workspace.meshJson(projectId, seq));
-    const deps: Deps = { workspace, auth, localUser, renderer };
-
-    const app = Fastify({ logger: { level: process.env.INFILL_LOG ?? "warn" }, bodyLimit: 20 * 1024 * 1024 }).withTypeProvider<ZodTypeProvider>();
+    // Logs are readable lines in a terminal and JSON otherwise. Requests aren't logged one by one (INFILL_LOG=debug shows
+    // Fastify's own detail).
+    const app = Fastify({
+        logger: {
+            level: process.env.INFILL_LOG ?? "info",
+            transport: process.stdout.isTTY ? { target: "pino-pretty", options: { translateTime: "SYS:HH:MM:ss", ignore: "pid,hostname" } } : undefined,
+        },
+        logController: new LogController({ disableRequestLogging: true }),
+        bodyLimit: 20 * 1024 * 1024,
+    }).withTypeProvider<ZodTypeProvider>();
     // Routes declare their params, query and body as zod schemas: validated before the handler, typed inside it.
     app.setValidatorCompiler(validatorCompiler);
     app.setSerializerCompiler(serializerCompiler);
-    app.decorateRequest("user", null as never);
-    app.decorateRequest("project", null as never);
-    localOnly(app);
-    handleErrors(app);
+
+    const migrated = migrateLegacyData();
+    if (migrated) app.log.warn(migrated);
+    // Better Auth first: the store's migrations give the local user what existed before owners.
+    const { auth, localUser } = await setupAuth();
+    const geometry = new GeometryWorker(app.log);
+    const workspace = new Workspace(new Store(config.dbPath, localUser.id), geometry);
+    const renderer = new AgentRenderer((projectId, seq) => workspace.meshJson(projectId, seq), app.log);
+
+    await app.register(services, { workspace, betterAuth: auth, localUser, renderer });
+    await app.register(localOnly);
+    await app.register(errors);
+    await app.register(authentication);
     await app.register(websocket);
 
-    await app.register(mcpRoutes, deps);
-    if (config.signIn) await app.register(authRoutes, deps);
-    await app.register(userRoutes, deps);
-    await app.register(projectRoutes, { ...deps, prefix: "/api/projects/:id" });
-    await app.register(liveRoutes, deps);
+    await app.register(mcpRoutes);
+    if (config.signIn) await app.register(authRoutes);
+    await app.register(userRoutes);
+    await app.register(projectRoutes, { prefix: "/api/projects/:id" });
+    await app.register(liveRoutes);
     const servePage = await serveWebApp(app, options.web ?? true);
-    await app.register(linkRoutes, { ...deps, servePage });
+    await app.register(linkRoutes, { servePage });
 
     const close = async () => {
         geometry.stop();
