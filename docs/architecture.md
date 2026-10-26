@@ -242,7 +242,7 @@ image:         4-view composite PNG (iso, front, top, right)
 
 ### Pushing context through tool results
 
-MCP clients can't receive pushes from the server. Instead, every tool result carries a `since_last` block listing changes the human made to the project since the agent's previous call: parameter changes, code edits, reverts. The agent is editing those same files, so it has to know about them. Selections are deliberately left out (see §6).
+An MCP server can't put anything into the agent's context unasked: its notifications (in 2026-07-28 on a `subscriptions/listen` stream the client opens) tell the client that a list or a resource changed, not the model what the user did. Instead, every tool result carries a `since_last` block listing changes the human made to the project since the agent's previous call: parameter changes, code edits, reverts. The agent is editing those same files, so it has to know about them. Selections are deliberately left out (see §6).
 
 ### Server instructions
 

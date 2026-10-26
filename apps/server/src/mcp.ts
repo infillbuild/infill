@@ -31,7 +31,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer): McpServ
         shape: Shape,
         run: (args: z.infer<z.ZodObject<Shape>>, call: Call) => Promise<string | Content[]> | string | Content[],
     ) => {
-        server.registerTool(name, { description, inputSchema: z.object(shape) }, (async (args: z.infer<z.ZodObject<Shape>>): Promise<CallToolResult> => {
+        server.registerTool(name, { description, inputSchema: z.object(shape) }, async (args): Promise<CallToolResult> => {
             let projectId = null as string | null;
             const call: Call = {
                 project: (ref) => {
@@ -56,7 +56,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer): McpServ
             const since = projectId ? ws.catchUp(projectId) : [];
             if (since.length) result.content.unshift({ type: "text", text: formatSinceLast(since) });
             return result;
-        }) as never);
+        });
     };
 
     // -- projects -------------------------------------------------------------
