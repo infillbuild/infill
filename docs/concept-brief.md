@@ -1,6 +1,6 @@
 # Agent-Driven CAD Workbench for 3D Printing: Concept Brief (v0.2)
 
-A browser-based environment where a human and an AI agent design 3D-printable models together. The agent makes geometry changes; the human directs, points, reviews, and can drop into the code. It runs locally first; a hosted multi-user version is a possible product later.
+A browser-based environment where a human and an AI agent design 3D-printable models together. The agent makes geometry changes; the human directs, points, reviews, and can drop into the code. It runs locally today and is headed to be a hosted, multi-user app: accounts, then sharing and a community of models with public pages ([hosting.md](hosting.md)).
 
 ## Core architecture principle
 
@@ -58,7 +58,7 @@ A browser-based environment where a human and an AI agent design 3D-printable mo
 - **Links, not implicit selection:**
     - Clicking only selects things on screen.
     - To point the agent at something, you copy a link (⌘L) and paste it into the chat; the agent resolves it with a tool. Figma's remote MCP server works the same way.
-    - The UI may follow the agent, but the agent never follows the UI implicitly.
+    - Neither follows the other: the agent never acts on what's selected, and the browser never switches project for the agent. What's on screen is the user's.
     - The built-in agent (later) adds selections to the message as chips automatically.
 - **Link storage:** geometry in a link is stored as descriptions, not raw IDs, because IDs change when the model rebuilds.
 - **Human changes are reported to the agent:** direct changes (slider, code edit) go into the agent's next context. The agent never silently overwrites them.
@@ -73,7 +73,7 @@ A browser-based environment where a human and an AI agent design 3D-printable mo
 - **Versioning:** every change is a version, with variants and visual diffs. Stored in the app's own store, not git.
 - **Layout:** large 3D viewport with collapsible side panels: code, parameters, features, requirements, version timeline, printability report, agent activity.
 - **Style:** modern minimal (Figma / Linear).
-- **Delivery:** one command starts it on localhost.
+- **Delivery:** one command starts it on localhost; hosted later.
 - **Platform:** macOS first.
 - **Dependencies:** reuse open-source pieces freely.
 
@@ -114,7 +114,10 @@ See [architecture.md](architecture.md) for the architecture sketch and MVP cut.
 
 ## Later (hosted)
 
+The order to get there is in [hosting.md](hosting.md).
+
 - sandboxed build workers (isolated, no network, resource limits)
 - warm sessions for fast slider rebuilds
 - accounts, sharing and remixing
+- a community of shared models, with public pages rendered on the server so search engines index them
 - cost controls (quick vs thorough mode, credits)

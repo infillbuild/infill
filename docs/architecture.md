@@ -13,17 +13,18 @@ Companion to [concept-brief.md](concept-brief.md). The helper library imported b
 │  MCP endpoint · REST API · WebSocket events                                     │
 │  Workspace service: projects, files, params, requirements, references,          │
 │                     links, versions                                             │
-│  Store: SQLite + blobs            (hosted: Postgres + object storage)           │
-│  Geometry client: worker pool, job routing, restarts                            │
+│  Store: SQLite                    (hosted: Postgres + object storage)           │
+│  Geometry client: one worker, a job queue, restarts (hosted: a pool)            │
 │  Agent renderer: headless Chromium + shared scene package → PNG                 │
 └────────────────────────────────────┬────────────────────────────────────────────┘
-                                     │  RPC (JSON + binary mesh buffers)
+                                     │  RPC: JSON lines over stdin/stdout
                                      ▼
-┌────────────── Geometry workers (Python sandbox, one per active project) ────────┐
-│  build123d + infill   · runs model.py · keeps the last build in memory        │
+┌────────────── Geometry worker (Python; hosted: a sandboxed pool) ───────────────┐
+│  build123d + infill   · runs model.py · keeps the last build in memory          │
 │  tessellate · measure / query · printability · requirements ·                   │
 │  link descriptors · export 3MF/STEP/STL                                         │
-│  No access to the store or network: files go in, results come out.              │
+│  No access to the store: files go in, results come out.                         │
+│  Not sandboxed yet: it runs with the server user's rights (see hosting.md).     │
 └─────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -32,7 +33,7 @@ Companion to [concept-brief.md](concept-brief.md). The helper library imported b
 - **TypeScript server (trusted).** It owns all state and never runs agent-written code.
 - **Python workers (untrusted).** They run the model scripts and do everything that needs real B-rep geometry, but hold no state worth protecting.
 
-That boundary is the same one the hosted version needs for sandboxing, so local and hosted differ only in how strongly the workers are isolated.
+That boundary is the same one the hosted version needs for sandboxing, so local and hosted differ only in how strongly the workers are isolated. Today it is a process boundary only: the worker runs model scripts with the server user's rights, network and files included, and writes export files itself. [hosting.md](hosting.md) has what changes for the hosted version.
 
 **Who draws what:** Python computes geometry (meshes, measurements, checks). TypeScript draws everything, for you and for the agent, with the same code (see _Shared scene package_ below).
 
@@ -42,7 +43,7 @@ That boundary is the same one the hosted version needs for sandboxing, so local 
 
 - **Stack:** TanStack Start (TanStack Router with file-based, typed routes, on Vite), TanStack Query for server data, Zustand for live and per-project UI state, React Hook Form with Zod for forms, the React Compiler. Code is split into `api/` (the only place that calls the server), `features/` (projects, profile, workbench) and `routes/` composing them.
 - **Rendering:** the workbench routes (`/projects`, `/p/$projectId`, `/l/$linkId`) are client-only (`ssr: false`): three.js, Monaco and the WebSocket need the browser. Fastify serves the pages through Start's request handler (in development inside Vite's middleware stack, otherwise from the build), so public pages can be server-rendered later on the same origin.
-- **Two levels:** `/projects` lists every project as a card (a client-rendered iso view of its latest version, its status, the agent marker); `/p/$projectId` is the full-screen editor. `/` opens the projects page.
+- **Two levels:** `/projects` lists every project as a card (a client-rendered iso view of its latest version, its status, who made it: the agent or you); `/p/$projectId` is the full-screen editor. `/` opens the projects page.
 - **URL state:** the version viewed (`?v=`) and the inspector tab (`?tab=inspect|history`) are in the URL.
 - **Viewport:** a React wrapper around the shared scene package (below) that adds orbit controls, picking and the copy-link action.
 - **Editor layout:** docked side panels with the stage between them, so what the camera frames is what is visible; only the tools float over it.
@@ -51,7 +52,7 @@ That boundary is the same one the hosted version needs for sandboxing, so local 
     - Stage: the Model | Print switch (assembled or plates), the tool bar (select, measure, section, overhangs, code, hide panels) and the view gizmo
     - Right, Inspect: what is selected (part details, picked entities with copy link), or with nothing selected the parameters, the print check and the printer
     - Right, History: what the agent is doing now (live tool calls) and every version; the tab shows the version on screen
-    - Right, top and bottom: the agent when it works here and Share (copies a link to the project); Export ("Open in Bambu Studio", 3MF, STL, STEP) at the bottom
+    - Right, top and bottom: Share (copies a link to the project) on top; Export ("Open in Bambu Studio", 3MF, STL, STEP) at the bottom
 - **Live updates:** events come over a WebSocket and invalidate the matching queries (data is otherwise never refetched); after a reconnect everything is refetched. When the agent builds, the viewport updates on its own. The browser never switches project for the agent: what's on screen is the user's, and the agent gives the user the viewer link.
 - **Styling:** Tailwind CSS with shadcn/ui components, or a component layer modeled on shadcn where it doesn't fit (e.g. viewport overlays). Modern minimal, keyboard-first, dark and light themes.
 - **Shared types:** shares TypeScript types and Zod schemas with the server (tool schemas, build results, events).
@@ -83,33 +84,34 @@ One package draws the model, for both the browser viewport and the agent's rende
 - **Workspace service:** projects, files, parameters, requirements, references, links and versions. All writes go through it, and each write emits an event to the browser.
 - **Edit tools:** str_replace, insert, etc. are implemented here. They're plain text operations and never need Python.
 - **Geometry client:**
-    - starts and stops one Python worker per active project
-    - sends it jobs and restarts it after crashes or timeouts (it rebuilds from the stored files)
-    - applies time and memory limits
-- **Store:** SQLite (e.g. better-sqlite3 or Drizzle) plus content-addressed blobs for file snapshots, meshes and thumbnails.
-    - Local location: `~/Library/Application Support/<app>/`
-    - Hosted later: Postgres + object storage behind the same interface
+    - runs one Python worker for the whole server and sends it one job at a time, across all projects
+    - restarts it after crashes or timeouts (it rebuilds from the stored files)
+    - applies a time limit per job (`INFILL_BUILD_TIMEOUT_MS`, 120 s by default); there is no memory limit yet
+- **Store:** SQLite through Node's built-in `node:sqlite`, which is synchronous, and so is the `Store` interface. File snapshots and meshes are JSON in the database; there are no blobs and no stored thumbnails (the project cards render theirs in the browser). Exports are written to an `exports` folder.
+    - Local location: `~/Library/Application Support/Infill/` on macOS, `$XDG_DATA_HOME/infill` elsewhere (`INFILL_HOME` overrides)
+    - Hosted later: Postgres + object storage behind the same interface, which has to become async first
 - **Agent renderer:** a headless Chromium (via Playwright), kept warm, that loads a minimal render page built from the shared scene package. It receives the cached meshes and view options, renders, and returns a PNG. It only ever loads this app's own page.
     - **Why a browser:** there's no mature browser-free option today. headless-gl only supports WebGL 1, which three.js dropped in r163. Running three.js's WebGPU renderer on Node's WebGPU bindings (Dawn) is experimental.
     - **Kept lightweight:** uses Playwright's headless shell build, or an installed Chrome.
     - **Swappable:** sits behind a small interface (`render(options) → PNG`), so a browser-free renderer can replace it later without touching the scene package.
-- **Slicer handoff:** `open -a "Bambu Studio" file.3mf` locally.
+- **Slicer handoff:** `open -a "Bambu Studio" file.3mf` on the machine the server runs on (macOS only).
 
-### Geometry workers (Python sandbox)
+### Geometry worker (Python)
 
-A long-lived Python process per active project. build123d is already imported, so builds start fast, and the last build's shapes stay in memory so `query` and `check` don't rebuild. RPC methods:
+One long-lived Python process for the whole server (the plan was one per active project; hosted, it becomes a pool). build123d is already imported, so builds start fast, and the last build's shapes stay in memory, so `query`, `describe`, `match` and `export` on the same files don't rebuild. Only one build is kept, so switching projects rebuilds. Every method gets the files, the param overrides and the printer profile. RPC methods:
 
-| Method                                        | Does                                                                                                                          |
-| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `build(files, param_overrides?)`              | Runs `model.py`. Returns parts, tessellated meshes with per-face/edge IDs, declared params, metrics, errors with line numbers |
-| `query(code)`                                 | Runs read-only Python against the last build's parts and returns text                                                         |
-| `check(profile, requirements)`                | Printability checks and requirement evaluation                                                                                |
-| `describe(entity_ids)` / `match(descriptors)` | Turns picked faces and edges into stable descriptions for links, and finds them again after a rebuild                         |
-| `set_param_default(name, value)`              | Rewrites the `param()` default in `model.py` with Python's own parser, so it's safe; returns the new file text                |
-| `export(format, parts?)`                      | 3MF / STEP / STL bytes                                                                                                        |
+| Method                                       | Does                                                                                                                                                                 |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `build(files, overrides, profile, preview?)` | Runs `model.py`. Returns parts, instances, joints, plates, tessellated meshes with per-face/edge IDs, declared params, printability checks, errors with line numbers |
+| `query(code)`                                | Runs Python against the last build's parts and returns text                                                                                                          |
+| `describe(entities)` / `match(descriptors)`  | Turns picked faces and edges into stable descriptions for links, and finds them again after a rebuild                                                                |
+| `set_param_default(name, value)`             | Rewrites the `param()` default in `model.py` with Python's own parser, so it's safe; returns the new file text                                                       |
+| `export(format, path, parts?, plate?)`       | Writes a 3MF / STEP / STL file to the path the server gives it                                                                                                       |
 
-- **Locally,** a worker is a subprocess with a timeout and a memory cap.
-- **Hosted,** a worker is an isolated sandbox (container or microVM) with no network.
+Requirements aren't checked yet (M4), so there is no `check` method; printability checks run as part of `build`.
+
+- **Locally,** the worker is a subprocess started with uv, with a time limit per job. It runs model scripts and `query` code with `exec`, with the server user's rights (network and files included) and no memory limit.
+- **Hosted,** a worker is an isolated sandbox (container or microVM) with no network, and files go in and out over the protocol only. See [hosting.md](hosting.md).
 
 ### Helper library `infill` (imported by model scripts, lives in the worker)
 
@@ -123,10 +125,12 @@ A long-lived Python process per active project. build123d is already imported, s
     - text emboss and engrave
 - **Re-exports:** bd_warehouse threads and fasteners.
 
+The print-friendly helpers and the bd_warehouse re-exports aren't built yet. What exists besides the metadata layer: `clearance()`, `profile()`, `interference(a, b)` and `distance(a, b)`.
+
 ### Repository layout (monorepo)
 
 ```
-apps/server       Fastify server: MCP, API, WebSocket, store, worker pool, agent renderer
+apps/server       Fastify server: MCP, API, WebSocket, store, geometry worker, agent renderer
 apps/web          TanStack Start app (React, TanStack Router + Query, Tailwind, shadcn/ui)
 packages/scene    shared three.js scene, used by apps/web and the agent renderer
 packages/schemas  Zod schemas: tool inputs, build results, events
@@ -136,6 +140,8 @@ worker/           Python geometry worker + infill helper library
 ### One-command start
 
 `npx <app>` starts the Node server. On first run it uses [uv](https://docs.astral.sh/uv/) to set up a pinned Python environment for the workers (uv can download Python itself), and Playwright to download Chromium for the agent renderer. It then serves the UI, opens the browser, and prints the `claude mcp add` line.
+
+Not built yet: today it is `npm install`, `npm run build` and `npm start` from a checkout. The README lists what has to be installed first.
 
 ## 3. Project model
 
@@ -189,7 +195,8 @@ Each requirement is text plus an optional check expression evaluated against the
 - **Each version stores:**
     - a file snapshot
     - the summary
-    - author, parent, thumbnail and metrics
+    - author, the printer profile it was built with, the build result (parts, params, checks, plates) and the mesh
+    - later: parent (for variants) and a thumbnail
 - **Failed builds** appear in the activity feed, not the timeline.
 
 ## 4. MCP tool API (MVP)
@@ -309,42 +316,46 @@ Entities are stored as descriptions, not raw IDs, because IDs change on every re
 
 Selecting something adds it to the message input as a chip automatically, because there the UI and the chat are the same surface. The chip is the same link record.
 
-## 7. Local MVP vs hosted later
+## 7. Local today vs hosted later
 
-| Concern          | Local MVP                                       | Hosted later                                                          |
-| ---------------- | ----------------------------------------------- | --------------------------------------------------------------------- |
-| App server       | TypeScript, single user on localhost            | same code, multi-tenant, accounts                                     |
-| Storage          | SQLite + local blobs                            | Postgres + object storage                                             |
-| Geometry workers | local Python subprocesses (timeout, memory cap) | isolated sandboxes, no network, autoscaled                            |
-| Agent renderer   | local headless Chromium                         | headless Chromium in containers, software rendering                   |
-| Agent            | external via MCP                                | built-in agent (Claude API, text editor tool) + remote MCP with OAuth |
-| Slicer handoff   | `open -a "Bambu Studio"`                        | deep link or download                                                 |
-| Links            | `http://localhost:PORT/l/<id>`                  | shareable URL with access control                                     |
+Infill is headed to be a hosted, multi-user app. [hosting.md](hosting.md) has where the code stands and the steps to get there.
+
+| Concern          | Local today                                                                    | Hosted later                                                          |
+| ---------------- | ------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| App server       | TypeScript, one user, no accounts; refuses requests not addressed to localhost | same code, multi-tenant, accounts                                     |
+| Storage          | SQLite (synchronous), meshes and file snapshots as JSON in it, exports on disk | Postgres + object storage                                             |
+| Geometry workers | one Python subprocess for all projects, one job at a time, time limit only     | isolated sandboxes, no network, CPU and memory limits, autoscaled     |
+| Agent renderer   | local headless Chrome                                                          | headless Chromium in containers, software rendering                   |
+| Agent            | external via MCP (stateless, no auth)                                          | built-in agent (Claude API, text editor tool) + remote MCP with OAuth |
+| Slicer handoff   | `open -a "Bambu Studio"`, presets from the installed Bambu Studio              | deep link or download, presets shipped with the server                |
+| Links            | `INFILL_PUBLIC_URL/l/<id>`, no access control                                  | shareable URL with access control                                     |
 
 ## 8. MVP feature cut
 
 ### MVP: a few weeks of evenings
 
+Ticked as of 2026-10-25.
+
 - **Run it:**
-    - [ ] One-command start (`npx <app>`, Python env via uv)
+    - [ ] One-command start (`npx <app>`, Python env via uv). Today: `npm install`, `npm run build`, `npm start`; the Python env comes from uv
 - **Projects and versions:**
-    - [ ] Projects, workspace store, linear version timeline with revert
+    - [x] Projects, workspace store, linear version timeline with revert
 - **Agent loop:**
-    - [ ] MCP tools from §4, including `since_last` and server instructions
-    - [ ] Python workers: warm process per project, timeouts, restart, kernel error explanations
-    - [ ] Shared scene package; agent renders via headless Chromium: multi-view, highlight, face labels, section
-    - [ ] `docs` tool with build123d cheat sheet and printing design rules
+    - [x] MCP tools from §4, including `since_last` and server instructions. Missing: `list_references`, `view_reference`, `set_requirements` (M4)
+    - [ ] Python workers: warm process per project, timeouts, restart, kernel error explanations. Done except one process per project: one warm process serves all projects
+    - [x] Shared scene package; agent renders via headless Chromium: multi-view, highlight, face labels, section
+    - [x] `docs` tool with build123d cheat sheet and printing design rules
 - **Helper library and printing:**
-    - [ ] `infill` helpers: `param`, `part`, `clearance`, `profile` + 4–5 print helpers + bd_warehouse
-    - [ ] Printability checks: build-plate fit, overhang map, thin-wall warnings
+    - [ ] `infill` helpers: `param`, `part`, `clearance`, `profile` + 4–5 print helpers + bd_warehouse. The first four exist; the print helpers and bd_warehouse don't
+    - [x] Printability checks: build-plate fit, overhang map, thin-wall warnings
     - [ ] Requirements checklist with automated checks
-    - [ ] Printer profile: one Bambu printer, PLA + PETG clearances
+    - [x] Printer profile: one Bambu printer, PLA + PETG clearances (five printers and four materials)
 - **Browser:**
-    - [ ] Viewport: orbit, pick face/edge/vertex, copy link (⌘L), section plane, measure, overhang overlay
-    - [ ] Panels: parameters (live preview), code (Monaco, take-over lock), requirements, printability, timeline, activity feed
+    - [x] Viewport: orbit, pick face/edge/vertex, copy link (⌘L), section plane, measure, overhang overlay
+    - [ ] Panels: parameters (live preview), code (Monaco, take-over lock), requirements, printability, timeline, activity feed. All but requirements
 - **Imports and output:**
     - [ ] Imports: STEP, STL/3MF as reference geometry, photos as references
-    - [ ] Export 3MF/STEP/STL, open in Bambu Studio
+    - [x] Export 3MF/STEP/STL, open in Bambu Studio
 
 ### Next (v1.1)
 
@@ -356,7 +367,7 @@ Selecting something adds it to the message input as a chip automatically, becaus
 ### Later
 
 - [ ] Built-in agent
-- [ ] Hosted version
+- [ ] Hosted version ([hosting.md](hosting.md))
 - [ ] Memory across projects
 - [ ] Post-print feedback loop
 - [ ] Multi-color 3MF
@@ -455,3 +466,4 @@ How [the design](design-parts-assemblies-plates.md) was built, and where it diff
 4. **Build latency and transfer size:** warm-worker build times plus sending meshes from Python to Node to the browser. This decides whether sliders feel live.
 5. **Install footprint:** a reliable one-command start with Node, a uv-managed Python environment and Playwright's Chromium.
 6. **MCP client limits:** image content in tool results and output size limits in Claude Code. _M2: renders are 100–150 KB PNGs (1024 × 768), checked with the MCP SDK client; not yet tried in Claude Code itself._
+7. **Sandboxing model scripts (hosted):** every build and `query` runs code an agent wrote. Isolating it per user with no network and with CPU and memory limits, while keeping slider previews fast, decides where Infill can be hosted and what a build costs. Step 3 in [hosting.md](hosting.md).
