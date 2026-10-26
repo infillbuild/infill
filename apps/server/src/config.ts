@@ -41,4 +41,6 @@ export const config = {
     /** Optional Chrome/Chromium binary for agent renders (default: installed Google Chrome). */
     chromePath: process.env.INFILL_CHROME ?? null,
     buildTimeoutMs: Number(process.env.INFILL_BUILD_TIMEOUT_MS ?? 120_000),
+    /** Sign-in required (INFILL_SIGN_IN=1): people and agents sign in. Off, every request is the built-in local user. */
+    signIn: process.env.INFILL_SIGN_IN === "1",
 };

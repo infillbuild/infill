@@ -18,6 +18,7 @@
         "format:check": "prettier --check .",
         "smoke": "tsx apps/server/scripts/smoke.ts",
         "ui-smoke": "tsx apps/server/scripts/ui-smoke.ts",
+        "owners": "tsx apps/server/scripts/owners.ts",
         "examples": "tsx apps/server/scripts/examples.ts",
         "check-docs": "tsx apps/server/scripts/check-docs.ts"
     },

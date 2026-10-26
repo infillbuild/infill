@@ -26,6 +26,7 @@ import { events } from "./events.ts";
 import { GeometryWorker, WorkerError } from "./geometry.ts";
 import { Store, type ChangeRecord, type StoredLink, type VersionRecord } from "./store.ts";
 import { STARTER_MODEL } from "./templates.ts";
+import type { User } from "./users.ts";
 
 export class UserFacingError extends Error {}
 
@@ -60,11 +61,14 @@ export type BuildOutcome = {
 type Author = "agent" | "user";
 
 const MAX_UNDO = 50;
-const LINK_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789";
+const ID_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789";
 
 /**
  * The workspace service: the one place that reads and writes projects.
  * MCP tools and the browser API are both thin layers on top of this.
+ *
+ * Methods that act for someone take the user first. Methods that take only a project id expect a project the caller
+ * has already resolved with resolveProject, which is the access check.
  */
 export class Workspace {
     private undo = new Map<string, string[]>();
@@ -77,33 +81,53 @@ export class Workspace {
 
     // -- projects -------------------------------------------------------------
 
-    listProjects(): ProjectSummary[] {
-        return this.store.listProjects();
+    listProjects(user: User): ProjectSummary[] {
+        return this.store.listProjects(user.id);
     }
 
-    /** The projects with their latest build summarized, for the browser's project cards. */
-    listProjectItems(): ProjectListItem[] {
-        const latest = this.store.latestBuilds();
-        return this.store.listProjects().map((p) => ({ ...p, latest: latest.get(p.id) ?? null }));
+    /** The user's projects with their latest build summarized, for the browser's project cards. */
+    listProjectItems(user: User): ProjectListItem[] {
+        const latest = this.store.latestBuilds(user.id);
+        return this.store.listProjects(user.id).map((p) => ({ ...p, latest: latest.get(p.id) ?? null }));
     }
 
-    /** Accepts a project id or an exact (case-insensitive) name. */
-    resolveProject(ref: string): ProjectSummary {
+    /**
+     * The access check: a project id or an exact (case-insensitive) name, among the projects the user may see. A project
+     * that exists but isn't theirs gets the same answer as one that doesn't exist.
+     */
+    resolveProject(user: User, ref: string): ProjectSummary {
         const byId = this.store.getProject(ref);
-        if (byId) return byId;
-        const matches = this.store.listProjects().filter((p) => p.name.toLowerCase() === ref.toLowerCase());
+        if (byId && this.canAccess(user, byId.id)) return byId;
+        const matches = this.store.listProjects(user.id).filter((p) => p.name.toLowerCase() === ref.toLowerCase());
         if (matches.length === 1) return matches[0]!;
         if (matches.length > 1) throw new UserFacingError(`Several projects are named "${ref}". Use the id: ${matches.map((m) => m.id).join(", ")}`);
         throw new UserFacingError(`No project "${ref}". Use list_projects to see what exists.`);
     }
 
-    createProject(name: string, model?: string): ProjectSummary {
+    /** Whether the user may see and change the project: its owner may. Sharing extends this. */
+    private canAccess(user: User, projectId: string): boolean {
+        return this.store.projectOwner(projectId) === user.id;
+    }
+
+    /** Who hears about changes to a project: its owner. */
+    private audience(projectId: string): string[] {
+        const owner = this.store.projectOwner(projectId);
+        return owner ? [owner] : [];
+    }
+
+    /** An agent's tool call, for the History tab of whoever sees the project (or the caller's screen, without one). */
+    activity(user: User, projectId: string | null, tool: string, detail: string): void {
+        events.emit({ type: "activity", projectId, tool, detail, at: new Date().toISOString() }, projectId ? this.audience(projectId) : [user.id]);
+    }
+
+    createProject(user: User, name: string, model?: string): ProjectSummary {
         const trimmed = name.trim();
         if (!trimmed) throw new UserFacingError("Project name must not be empty.");
-        const id = `${slugify(trimmed)}-${randomBytes(2).toString("hex")}`;
-        const project = this.store.createProject(id, trimmed);
+        // Ids are in every URL and link: long enough that they can't be guessed.
+        const id = `${slugify(trimmed)}-${randomId(10)}`;
+        const project = this.store.createProject(id, user.id, trimmed);
         this.store.putFile(id, "model.py", model ?? STARTER_MODEL);
-        events.emit({ type: "projects.changed" });
+        events.emit({ type: "projects.changed" }, [user.id]);
         return project;
     }
 
@@ -115,14 +139,15 @@ export class Workspace {
     }
 
     /** The user renames a project. The agent hears about it in since_last; the id (and so every URL) stays. */
-    renameProject(projectId: string, name: string): ProjectSummary {
+    renameProject(user: User, projectId: string, name: string): ProjectSummary {
         const project = this.store.getProject(projectId);
         if (!project) throw new UserFacingError(`No project "${projectId}".`);
         if (name === project.name) return project;
         this.store.renameProject(projectId, name);
-        this.store.addChange(projectId, "rename", `renamed the project from "${project.name}" to "${name}"`);
-        events.emit({ type: "projects.changed" });
-        events.emit({ type: "project.changed", projectId });
+        this.store.addChange(projectId, user.id, "rename", `renamed the project from "${project.name}" to "${name}"`);
+        const to = this.audience(projectId);
+        events.emit({ type: "projects.changed" }, to);
+        events.emit({ type: "project.changed", projectId }, to);
         return this.store.getProject(projectId)!;
     }
 
@@ -135,36 +160,39 @@ export class Workspace {
         return this.withLock(projectId, async () => {
             const project = this.store.getProject(projectId);
             if (!project) throw new UserFacingError(`No project "${projectId}".`);
+            const to = this.audience(projectId);
             this.store.deleteProject(projectId);
             for (const key of [...this.undo.keys()]) if (key.startsWith(`${projectId}:`)) this.undo.delete(key);
-            events.emit({ type: "project.deleted", projectId });
-            events.emit({ type: "projects.changed" });
+            events.emit({ type: "project.deleted", projectId }, to);
+            events.emit({ type: "projects.changed" }, to);
             return project;
         });
     }
 
     // -- printer profile --------------------------------------------------------
 
-    profile(): PrinterProfile {
-        return makeProfile(this.store.getState("printer") ?? "bambu-p1s", this.store.getState("material") ?? "pla");
+    /** The printer and material the user picked; builds and checks for them use it. */
+    profile(user: User): PrinterProfile {
+        const settings = this.store.getSettings(user.id);
+        return makeProfile(settings?.printer ?? "bambu-p1s", settings?.material ?? "pla");
     }
 
-    setProfile(printerId: string, materialId: string): PrinterProfile {
+    setProfile(user: User, printerId: string, materialId: string): PrinterProfile {
         if (!PRINTERS.some((p) => p.id === printerId)) throw new UserFacingError(`Unknown printer "${printerId}".`);
         if (!MATERIALS.some((m) => m.id === materialId)) throw new UserFacingError(`Unknown material "${materialId}".`);
-        const before = this.profile();
-        this.store.setState("printer", printerId);
-        this.store.setState("material", materialId);
-        const profile = this.profile();
+        const before = this.profile(user);
+        this.store.setSettings(user.id, { printer: printerId, material: materialId });
+        const profile = this.profile(user);
         if (profileKey(before) !== profileKey(profile)) {
             const c = profile.material.clearances;
             this.store.addChange(
                 null,
+                user.id,
                 "profile",
                 `changed the printer profile to ${profile.printer.name} · ${profile.material.name} (clearance per side: press ${c.press}, snug ${c.snug}, sliding ${c.sliding}, loose ${c.loose} mm; build volume ${profile.printer.buildVolume.join(" × ")} mm). The next build uses it.`,
             );
         }
-        events.emit({ type: "profile.changed", profile });
+        events.emit({ type: "profile.changed", profile }, [user.id]);
         return profile;
     }
 
@@ -172,12 +200,13 @@ export class Workspace {
      * After the user picks another printer or material in the browser: rebuild the open project, so its plates and
      * clearances match what is selected. Skipped while the agent has unbuilt edits (its next build uses the profile).
      */
-    rebuildForProfile(projectId: string): Promise<BuildOutcome | null> {
+    rebuildForProfile(user: User, projectId: string): Promise<BuildOutcome | null> {
         return this.withLock(projectId, async () => {
             if (!this.store.getProject(projectId) || !this.store.latestSeq(projectId) || this.editLock(projectId)) return null;
-            const p = this.profile();
-            const outcome = await this.buildNow(projectId, `Rebuilt for ${p.printer.name} · ${p.material.name}`, "user");
-            if (!outcome.unchanged) this.recordHumanBuild(projectId, "profile", `rebuilt the project for ${p.printer.name} · ${p.material.name}`, outcome);
+            const p = this.profile(user);
+            const outcome = await this.buildNow(user, projectId, `Rebuilt for ${p.printer.name} · ${p.material.name}`, "user");
+            if (!outcome.unchanged)
+                this.recordHumanBuild(user, projectId, "profile", `rebuilt the project for ${p.printer.name} · ${p.material.name}`, outcome);
             return outcome;
         });
     }
@@ -195,16 +224,16 @@ export class Workspace {
         return files[p]!;
     }
 
-    writeFile(projectId: string, filePath: string, content: string, by: Author): void {
+    writeFile(user: User, projectId: string, filePath: string, content: string, by: Author): void {
         const p = normalizePath(filePath);
         const files = this.store.getFiles(projectId);
         if (p in files) this.pushUndo(projectId, p, files[p]!);
         this.store.putFile(projectId, p, content);
-        this.noteEdit(projectId, by);
-        events.emit({ type: "files.changed", projectId, path: p, by });
+        this.noteEdit(user, projectId, by);
+        events.emit({ type: "files.changed", projectId, path: p, by }, this.audience(projectId));
     }
 
-    strReplace(projectId: string, filePath: string, oldStr: string, newStr: string, by: Author): { content: string; line: number } {
+    strReplace(user: User, projectId: string, filePath: string, oldStr: string, newStr: string, by: Author): { content: string; line: number } {
         const p = normalizePath(filePath);
         const content = this.readFile(projectId, p);
         if (oldStr.length === 0) throw new UserFacingError("old_str must not be empty.");
@@ -222,11 +251,11 @@ export class Workspace {
             );
         }
         const updated = content.slice(0, first) + newStr + content.slice(first + oldStr.length);
-        this.writeFile(projectId, p, updated, by);
+        this.writeFile(user, projectId, p, updated, by);
         return { content: updated, line: content.slice(0, first).split("\n").length };
     }
 
-    insert(projectId: string, filePath: string, insertLine: number, text: string, by: Author): { content: string; line: number } {
+    insert(user: User, projectId: string, filePath: string, insertLine: number, text: string, by: Author): { content: string; line: number } {
         const p = normalizePath(filePath);
         const content = this.readFile(projectId, p);
         const lines = content.split("\n");
@@ -235,18 +264,18 @@ export class Workspace {
         }
         lines.splice(insertLine, 0, ...text.split("\n"));
         const updated = lines.join("\n");
-        this.writeFile(projectId, p, updated, by);
+        this.writeFile(user, projectId, p, updated, by);
         return { content: updated, line: insertLine + 1 };
     }
 
-    undoEdit(projectId: string, filePath: string, by: Author): string {
+    undoEdit(user: User, projectId: string, filePath: string, by: Author): string {
         const p = normalizePath(filePath);
         const stack = this.undo.get(`${projectId}:${p}`);
         const previous = stack?.pop();
         if (previous === undefined) throw new UserFacingError(`No edits to undo for ${p}.`);
         this.store.putFile(projectId, p, previous);
-        this.noteEdit(projectId, by);
-        events.emit({ type: "files.changed", projectId, path: p, by });
+        this.noteEdit(user, projectId, by);
+        events.emit({ type: "files.changed", projectId, path: p, by }, this.audience(projectId));
         return previous;
     }
 
@@ -263,33 +292,30 @@ export class Workspace {
     // editor and sliders are read-only then, until the agent builds or the user takes over.
 
     editLock(projectId: string): EditLock | null {
-        const last = this.lastEdit(projectId);
+        const last = this.store.lastEdit(projectId);
         if (!last || last.by !== "agent" || !this.hasUnbuiltEdits(projectId)) return null;
         return { by: "agent", since: last.at };
     }
 
     /** The user takes over editing from the agent. Its unbuilt edits stay in the files. */
-    takeOver(projectId: string): void {
+    takeOver(user: User, projectId: string): void {
         if (!this.editLock(projectId)) return;
         const changed = this.unbuiltPaths(projectId);
-        this.store.setState(`edit:${projectId}`, JSON.stringify({ by: "user", at: new Date().toISOString() }));
+        this.store.setLastEdit(projectId, "user", user.id);
         this.store.addChange(
             projectId,
+            user.id,
             "takeover",
             `took over editing while you had unbuilt edits${changed.length ? ` (${changed.join(", ")})` : ""}. Your edits are still in the files, but the user may change or build them; view the files before editing again.`,
         );
-        events.emit({ type: "project.changed", projectId });
+        events.emit({ type: "project.changed", projectId }, this.audience(projectId));
     }
 
-    private noteEdit(projectId: string, by: Author): void {
+    /** Records who edited: the agent or a person, for which user. */
+    private noteEdit(user: User, projectId: string, by: Author): void {
         const before = this.editLock(projectId);
-        this.store.setState(`edit:${projectId}`, JSON.stringify({ by, at: new Date().toISOString() }));
-        if (Boolean(before) !== Boolean(this.editLock(projectId))) events.emit({ type: "project.changed", projectId });
-    }
-
-    private lastEdit(projectId: string): { by: Author; at: string } | null {
-        const raw = this.store.getState(`edit:${projectId}`);
-        return raw ? (JSON.parse(raw) as { by: Author; at: string }) : null;
+        this.store.setLastEdit(projectId, by, user.id);
+        if (Boolean(before) !== Boolean(this.editLock(projectId))) events.emit({ type: "project.changed", projectId }, this.audience(projectId));
     }
 
     private hasUnbuiltEdits(projectId: string): boolean {
@@ -310,10 +336,10 @@ export class Workspace {
     // -- human changes: sliders, code edits, reverts ------------------------------
 
     /** A temporary build with parameter overrides, for live slider previews. Nothing is saved. */
-    async preview(projectId: string, overrides: Record<string, unknown>): Promise<WorkerBuildResult> {
+    async preview(user: User, projectId: string, overrides: Record<string, unknown>): Promise<WorkerBuildResult> {
         const files = this.store.getFiles(projectId);
         try {
-            return await this.geometry.build(files, overrides, this.profile(), true);
+            return await this.geometry.build(files, overrides, this.profile(user), true);
         } catch (err) {
             const e = workerFailure(err);
             throw new UserFacingError(`${e.type}: ${e.message}`);
@@ -321,7 +347,7 @@ export class Workspace {
     }
 
     /** Slider release: rewrite the param() default in the code and build a version authored by the user. */
-    setParam(projectId: string, name: string, value: unknown): Promise<BuildOutcome & { old: unknown }> {
+    setParam(user: User, projectId: string, name: string, value: unknown): Promise<BuildOutcome & { old: unknown }> {
         return this.withLock(projectId, async () => {
             this.assertUnlocked(projectId);
             const files = this.store.getFiles(projectId);
@@ -332,12 +358,12 @@ export class Workspace {
                 throw new UserFacingError(err instanceof Error ? err.message : String(err));
             }
             if (edit.content === files[edit.path]) {
-                return { ...(await this.buildNow(projectId, `Set ${name} to ${edit.newText}`, "user")), old: edit.old };
+                return { ...(await this.buildNow(user, projectId, `Set ${name} to ${edit.newText}`, "user")), old: edit.old };
             }
-            this.writeFile(projectId, edit.path, edit.content, "user");
+            this.writeFile(user, projectId, edit.path, edit.content, "user");
             const change = `${name} ${edit.oldText} → ${edit.newText}${this.paramUnit(projectId, name)}`;
-            const outcome = await this.buildNow(projectId, `Set ${change}`, "user");
-            this.recordHumanBuild(projectId, "param", `set param ${change} (${edit.path} line ${edit.line})`, outcome);
+            const outcome = await this.buildNow(user, projectId, `Set ${change}`, "user");
+            this.recordHumanBuild(user, projectId, "param", `set param ${change} (${edit.path} line ${edit.line})`, outcome);
             return { ...outcome, old: edit.old };
         });
     }
@@ -346,7 +372,7 @@ export class Workspace {
      * Code saved in the browser. Each file carries the text the editor started from (base); if the file
      * changed since, the save is refused unless forced, so nobody's edits are silently lost.
      */
-    saveFiles(projectId: string, edits: { path: string; content: string; base: string | null }[], force = false): Promise<BuildOutcome> {
+    saveFiles(user: User, projectId: string, edits: { path: string; content: string; base: string | null }[], force = false): Promise<BuildOutcome> {
         return this.withLock(projectId, async () => {
             this.assertUnlocked(projectId);
             const current = this.store.getFiles(projectId);
@@ -366,7 +392,7 @@ export class Workspace {
                 changes.push(now === null ? `created ${p}` : `edited ${p} ${changedRanges(hunks)}`);
                 const d = now === null ? null : compactDiff(hunks);
                 if (d) diffs.push(edits.length > 1 ? `${p}\n${d}` : d);
-                this.writeFile(projectId, p, e.content, "user");
+                this.writeFile(user, projectId, p, e.content, "user");
             }
             if (changes.length === 0) {
                 const latest = this.store.getVersion(projectId, this.store.latestSeq(projectId));
@@ -375,13 +401,13 @@ export class Workspace {
                 }
             }
             const summary = changes.length ? capitalize(changes.join(", ")) : "Rebuilt";
-            const outcome = await this.buildNow(projectId, summary, "user");
-            if (changes.length) this.recordHumanBuild(projectId, "code", changes.join(", "), outcome, diffs.join("\n"));
+            const outcome = await this.buildNow(user, projectId, summary, "user");
+            if (changes.length) this.recordHumanBuild(user, projectId, "code", changes.join(", "), outcome, diffs.join("\n"));
             return outcome;
         });
     }
 
-    private recordHumanBuild(projectId: string, kind: ChangeRecord["kind"], what: string, outcome: BuildOutcome, detail = ""): void {
+    private recordHumanBuild(user: User, projectId: string, kind: ChangeRecord["kind"], what: string, outcome: BuildOutcome, detail = ""): void {
         let result: string;
         if (outcome.version && !outcome.unchanged) result = ` → v${outcome.version.seq}`;
         else if (outcome.version) result = ` (no geometry change, still v${outcome.version.seq})`;
@@ -389,7 +415,7 @@ export class Workspace {
             const e = outcome.result.error;
             result = `; the build FAILED${e ? ` (${e.type}: ${e.message}${e.line ? `, ${e.file ?? "model.py"} line ${e.line}` : ""})` : ""}, so no version was saved and the files contain the broken edit`;
         }
-        this.store.addChange(projectId, kind, `${what}${result}${detail ? `:\n${detail}` : ""}`);
+        this.store.addChange(projectId, user.id, kind, `${what}${result}${detail ? `:\n${detail}` : ""}`);
     }
 
     private paramUnit(projectId: string, name: string): string {
@@ -398,25 +424,24 @@ export class Workspace {
         return unit ? ` ${unit}` : "";
     }
 
-    /** Human changes since an agent's cursor, for since_last. */
     /**
-     * What the user changed in a project, plus global changes such as the printer, since the agent's previous call on
-     * it; marks them as told. The cursor is per project, so it needs no connection state. The first call starts from now.
+     * For since_last: what people changed in a project, plus the user's own printer changes, since the previous call on it
+     * by an agent acting for this user; marks them as told. The cursor is per user and project, so it needs no
+     * connection state. The first call starts from now.
      */
-    catchUp(projectId: string): ChangeRecord[] {
-        const key = `seen:${projectId}`;
-        const seen = this.store.getState(key);
-        const changes = seen === null ? [] : this.store.changesSince(Number(seen), projectId);
-        this.store.setState(key, String(this.store.latestChangeId()));
+    catchUp(user: User, projectId: string): ChangeRecord[] {
+        const seen = this.store.cursor(user.id, projectId);
+        const changes = seen === null ? [] : this.store.changesSince(seen, projectId, user.id);
+        this.store.setCursor(user.id, projectId, this.store.latestChangeId());
         return changes;
     }
 
     // -- links ----------------------------------------------------------------------
 
-    async describe(projectId: string, seq: number, entities: EntityRef[]): Promise<EntityDescriptor[]> {
+    async describe(user: User, projectId: string, seq: number, entities: EntityRef[]): Promise<EntityDescriptor[]> {
         const v = this.version(projectId, seq);
         try {
-            return await this.geometry.describe(v.files, v.overrides, v.profile ?? this.profile(), entities);
+            return await this.geometry.describe(v.files, v.overrides, v.profile ?? this.profile(user), entities);
         } catch (err) {
             const e = workerFailure(err);
             throw new UserFacingError(`Could not describe the selection: ${e.message}`);
@@ -424,30 +449,31 @@ export class Workspace {
     }
 
     /** Store an immutable link to picked entities of a version. */
-    async createLink(projectId: string, seq: number, entities: EntityRef[], camera: CameraSpec | null): Promise<LinkRecord> {
+    async createLink(user: User, projectId: string, seq: number, entities: EntityRef[], camera: CameraSpec | null): Promise<LinkRecord> {
         if (entities.length === 0) throw new UserFacingError("Select at least one face, edge or vertex.");
         if (entities.length > 50) throw new UserFacingError("A link can hold at most 50 entities.");
-        const descriptors = await this.describe(projectId, seq, entities);
-        let id = linkId();
-        while (this.store.getLink(id)) id = linkId();
+        const descriptors = await this.describe(user, projectId, seq, entities);
+        let id = randomId(6);
+        while (this.store.getLink(id)) id = randomId(6);
         const stored: StoredLink = { id, projectId, seq, createdAt: new Date().toISOString(), label: linkLabel(descriptors), entities: descriptors, camera };
         this.store.addLink(stored);
         return this.toLinkRecord(stored);
     }
 
-    link(id: string): LinkRecord {
+    /** A link on a project the user may see; any other link is answered as if it didn't exist. */
+    link(user: User, id: string): LinkRecord {
         const stored = this.store.getLink(id);
-        if (!stored) throw new UserFacingError(`No link "${id}". Links look like ${config.publicUrl}/l/k3f9x2.`);
+        if (!stored || !this.canAccess(user, stored.projectId)) throw new UserFacingError(`No link "${id}". Links look like ${config.publicUrl}/l/k3f9x2.`);
         return this.toLinkRecord(stored);
     }
 
     /** A link plus where its entities are in the latest version, re-matched geometrically if the model changed. */
-    async resolveLink(id: string): Promise<ResolvedLink> {
-        const link = this.link(id);
+    async resolveLink(user: User, id: string): Promise<ResolvedLink> {
+        const link = this.link(user, id);
         const latest = this.version(link.projectId);
         if (latest.seq === link.seq) return { link, latest, matches: null };
         try {
-            const matches = await this.geometry.match(latest.files, latest.overrides, latest.profile ?? this.profile(), link.entities);
+            const matches = await this.geometry.match(latest.files, latest.overrides, latest.profile ?? this.profile(user), link.entities);
             return { link, latest, matches };
         } catch (err) {
             const e = workerFailure(err);
@@ -462,36 +488,37 @@ export class Workspace {
 
     // -- builds and versions --------------------------------------------------
 
-    build(projectId: string, summary: string, author: Author): Promise<BuildOutcome> {
+    build(user: User, projectId: string, summary: string, author: Author): Promise<BuildOutcome> {
         return this.withLock(projectId, () => {
             // A build queued behind a delete must not recreate the project's data.
             if (!this.store.getProject(projectId)) throw new UserFacingError(`No project "${projectId}". It may have been deleted.`);
-            return this.buildNow(projectId, summary, author);
+            return this.buildNow(user, projectId, summary, author);
         });
     }
 
-    /** Build the working files. Callers hold the project lock. */
-    private async buildNow(projectId: string, summary: string, author: Author): Promise<BuildOutcome> {
+    /** Build the working files with the user's printer profile. Callers hold the project lock. */
+    private async buildNow(user: User, projectId: string, summary: string, author: Author): Promise<BuildOutcome> {
         const files = this.store.getFiles(projectId);
-        const profile = this.profile();
-        events.emit({ type: "build.started", projectId });
+        const profile = this.profile(user);
+        const to = this.audience(projectId);
+        events.emit({ type: "build.started", projectId }, to);
         let result: WorkerBuildResult;
         try {
             result = await this.geometry.build(files, {}, profile);
         } catch (err) {
             const error = workerFailure(err);
-            events.emit({ type: "build.finished", projectId, ok: false, version: null, error });
+            events.emit({ type: "build.finished", projectId, ok: false, version: null, error }, to);
             throw new UserFacingError(`${error.type}: ${error.message}`);
         }
 
         if (!result.ok || !result.mesh) {
-            events.emit({ type: "build.finished", projectId, ok: false, version: null, error: result.error });
+            events.emit({ type: "build.finished", projectId, ok: false, version: null, error: result.error }, to);
             return { result, version: null, unchanged: false };
         }
 
         const latest = this.store.getVersion(projectId, this.store.latestSeq(projectId));
         if (latest && sameFiles(latest.files, files) && latest.profileKey === profileKey(profile)) {
-            events.emit({ type: "build.finished", projectId, ok: true, version: latest.seq, error: null });
+            events.emit({ type: "build.finished", projectId, ok: true, version: latest.seq, error: null }, to);
             return { result, version: latest, unchanged: true };
         }
 
@@ -513,8 +540,8 @@ export class Workspace {
             profile,
             mesh: result.mesh,
         });
-        events.emit({ type: "build.finished", projectId, ok: true, version: version.seq, error: null });
-        events.emit({ type: "projects.changed" });
+        events.emit({ type: "build.finished", projectId, ok: true, version: version.seq, error: null }, to);
+        events.emit({ type: "projects.changed" }, to);
         return { result, version, unchanged: false };
     }
 
@@ -529,19 +556,20 @@ export class Workspace {
         return v;
     }
 
-    revert(projectId: string, seq: number, author: Author): Promise<BuildOutcome> {
+    revert(user: User, projectId: string, seq: number, author: Author): Promise<BuildOutcome> {
         return this.withLock(projectId, async () => {
             if (author === "user") this.assertUnlocked(projectId);
             const v = this.version(projectId, seq);
             const current = this.store.getFiles(projectId);
             for (const [p, c] of Object.entries(current)) this.pushUndo(projectId, p, c);
             this.store.replaceFiles(projectId, v.files);
-            this.noteEdit(projectId, author);
+            this.noteEdit(user, projectId, author);
+            const to = this.audience(projectId);
             for (const p of new Set([...Object.keys(current), ...Object.keys(v.files)])) {
-                events.emit({ type: "files.changed", projectId, path: p, by: author });
+                events.emit({ type: "files.changed", projectId, path: p, by: author }, to);
             }
-            const outcome = await this.buildNow(projectId, `Reverted to v${seq}`, author);
-            if (author === "user") this.recordHumanBuild(projectId, "revert", `reverted the files to v${seq}`, outcome);
+            const outcome = await this.buildNow(user, projectId, `Reverted to v${seq}`, author);
+            if (author === "user") this.recordHumanBuild(user, projectId, "revert", `reverted the files to v${seq}`, outcome);
             return outcome;
         });
     }
@@ -550,7 +578,7 @@ export class Workspace {
      * 3MF and STL hold one plate laid out for printing (default: plate 1); STEP holds the assembly as placed,
      * or one plate when plate is given. parts limits the export to one copy of each named part.
      */
-    async export(projectId: string, format: "3mf" | "stl" | "step", seq?: number, parts?: string[], plate?: number) {
+    async export(user: User, projectId: string, format: "3mf" | "stl" | "step", seq?: number, parts?: string[], plate?: number) {
         const v = this.version(projectId, seq);
         const project = this.store.getProject(projectId)!;
         const plateCount = v.plates.length;
@@ -560,7 +588,7 @@ export class Workspace {
         const outPath = path.join(config.exportDir, `${slugify(project.name)}-v${v.seq}${suffix}.${format}`);
         fs.mkdirSync(config.exportDir, { recursive: true });
         try {
-            const out = await this.geometry.export(v.files, v.overrides, v.profile ?? this.profile(), format, outPath, parts, plate);
+            const out = await this.geometry.export(v.files, v.overrides, v.profile ?? this.profile(user), format, outPath, parts, plate);
             return { ...out, version: v.seq };
         } catch (err) {
             const e = workerFailure(err);
@@ -568,8 +596,8 @@ export class Workspace {
         }
     }
 
-    async openInSlicer(projectId: string, seq?: number, parts?: string[], plate?: number) {
-        const out = await this.export(projectId, "3mf", seq, parts, plate);
+    async openInSlicer(user: User, projectId: string, seq?: number, parts?: string[], plate?: number) {
+        const out = await this.export(user, projectId, "3mf", seq, parts, plate);
         await new Promise<void>((resolve, reject) => {
             const child = spawn("open", ["-a", config.slicerApp, out.path], { stdio: "ignore" });
             child.on("error", (err) => reject(new UserFacingError(`Could not open ${config.slicerApp}: ${err.message}`)));
@@ -581,11 +609,11 @@ export class Workspace {
     }
 
     /** Run inspection code against a version's parts (default: latest). Returns text for the agent. */
-    async query(projectId: string, code: string, seq?: number): Promise<string> {
+    async query(user: User, projectId: string, code: string, seq?: number): Promise<string> {
         const v = this.version(projectId, seq);
         const working = this.store.getFiles(projectId);
         try {
-            const out = await this.geometry.query(v.files, v.overrides, v.profile ?? this.profile(), code);
+            const out = await this.geometry.query(v.files, v.overrides, v.profile ?? this.profile(user), code);
             const lines: string[] = [];
             if (!seq && !sameFiles(working, v.files))
                 lines.push(`(Ran against v${v.seq}. The working files have unbuilt edits; call build first to query them.)`);
@@ -668,9 +696,10 @@ function capitalize(s: string): string {
     return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
-function linkId(): string {
-    const bytes = randomBytes(6);
-    return Array.from(bytes, (b) => LINK_ALPHABET[b % LINK_ALPHABET.length]).join("");
+/** Random lowercase letters and digits, without look-alikes (32 symbols: 5 bits each). */
+function randomId(length: number): string {
+    const bytes = randomBytes(length);
+    return Array.from(bytes, (b) => ID_ALPHABET[b % ID_ALPHABET.length]).join("");
 }
 
 /** "Body · top face (planar, +Z, 60 × 40 mm)", or a count for several entities. */
