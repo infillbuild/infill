@@ -11,7 +11,7 @@ This document says where the code stands (assessed 2026-10-25) and the five step
 ### Ready
 
 - **Web app.** TanStack Start, with the workbench routes client-only (`ssr: false` on the `_workbench` layout), so public pages can be server-rendered beside them on the same origin. Every API call goes to the same origin with `credentials: "include"`, so a session cookie works as soon as there is sign-in. The WebSocket switches to `wss` over https, and server-side loaders get an absolute API URL (`INFILL_API_URL`). The `_workbench` layout is where the sign-in guard goes.
-- **MCP.** Streamable HTTP in stateless mode: no session, every tool takes the project, and the `since_last` cursor lives in the store. Links, viewer URLs and the MCP URL come from `INFILL_PUBLIC_URL`.
+- **MCP.** MCP TypeScript SDK v2, speaking the 2026-07-28 protocol and answering 2025-era clients too. No session: a fresh server per request, every tool takes the project, and the `since_last` cursor lives in the store. Links, viewer URLs and the MCP URL come from `INFILL_PUBLIC_URL`.
 - **The trust boundary.** The server never runs agent-written code; the worker gets files in, sends results out and holds no state. Hosting changes how strongly the worker is isolated, not where the boundary is.
 
 ### Not ready
@@ -38,7 +38,9 @@ The order puts the changes that touch the most code first, while they are still 
 
 **Why first:** it touches the store, the workspace, every API route, every MCP tool and the events, and it gets more expensive with every feature. Done with one built-in local user, it changes nothing for local use.
 
-- a `users` table, and an owner on every project; versions, files, meshes, links and changes belong to their project
+**Before it:** decide how people sign in (§4). Scoping doesn't depend on it, but where users live does: a sign-in library such as Better Auth keeps its own user tables in our database, while a hosted provider keeps users on its side and we store only our settings under its user id.
+
+- users as the sign-in choice defines them, and an owner on every project; versions, files, meshes, links and changes belong to their project
 - the printer and material per user instead of global
 - the `since_last` cursor per user and project
 - events only to the sockets of users who may see the project
@@ -99,6 +101,6 @@ The order puts the changes that touch the most code first, while they are still 
 
 ## 4. Not decided yet
 
-- sign-in provider
+- sign-in: needed before step 1. The constraint that matters most is MCP: Claude Code signs in through OAuth, and the 2026-07-28 spec prefers client ID metadata documents over dynamic client registration. Better Auth (users in our database, self-hostable, an MCP plugin that makes our server the OAuth server) is the front runner, pending a test of Claude Code signing in through it; a hosted provider (Clerk, Auth0, WorkOS) is the alternative.
 - hosting provider and sandbox technology (step 3 informs both)
 - how the community and sharing work

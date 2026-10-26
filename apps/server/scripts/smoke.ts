@@ -4,8 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { Client, StreamableHTTPClientTransport, type VersionNegotiationMode } from "@modelcontextprotocol/client";
 
 const args = process.argv.slice(2);
 const imagesFlag = args.indexOf("--images");
@@ -15,8 +14,15 @@ const base = new URL(url).origin;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 if (imageDir) fs.mkdirSync(imageDir, { recursive: true });
 
-const client = new Client({ name: "infill-smoke", version: "0.0.0" });
-await client.connect(new StreamableHTTPClientTransport(new URL(url)));
+/** "legacy" is the 2025-era initialize handshake; { pin: "2026-07-28" } speaks only the current protocol. */
+async function connect(mode: VersionNegotiationMode): Promise<Client> {
+    const c = new Client({ name: "infill-smoke", version: "0.0.0" }, { versionNegotiation: { mode } });
+    await c.connect(new StreamableHTTPClientTransport(new URL(url)));
+    return c;
+}
+
+// Most of the run is a 2025-era client, which is what most MCP clients still speak; a 2026-07-28 pass is at the end.
+const client = await connect("legacy");
 
 const instructions = client.getInstructions() ?? "";
 console.log(`instructions: ${instructions.length} chars`);
@@ -33,9 +39,9 @@ type Expect = { error?: boolean; images?: number; includes?: string[]; excludes?
 const takesProject = new Set(tools.filter((t) => "project" in (t.inputSchema.properties ?? {})).map((t) => t.name));
 let project = "";
 
-async function call(name: string, callArgs: Record<string, unknown>, expect: Expect = {}): Promise<string> {
+async function call(name: string, callArgs: Record<string, unknown>, expect: Expect = {}, via = client): Promise<string> {
     const args = takesProject.has(name) && !("project" in callArgs) ? { project, ...callArgs } : callArgs;
-    const res = await client.callTool({ name, arguments: args });
+    const res = await via.callTool({ name, arguments: args });
     const content = res.content as ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[];
     const text = content.flatMap((c) => (c.type === "text" ? [c.text] : [])).join("\n");
     const images = content.filter((c) => c.type === "image") as { data: string }[];
@@ -84,6 +90,8 @@ await call("get_printer_profile", {}, { includes: ["Clearance per side"] });
 await call("docs", {}, { includes: ["pitfalls"] });
 await call("docs", { topic: "printing" }, { includes: ["Overhangs"] });
 await call("docs", { topic: "joints" }, { includes: ["hinge", "right-hand rule"] });
+check("2025-era handshake", client.getNegotiatedProtocolVersion()?.startsWith("2025-") ?? false, client.getNegotiatedProtocolVersion() ?? "none");
+check("instructions reach a 2025-era client", instructions.length > 0);
 check("instructions drop the z = 0 rule", !instructions.includes("sit on z = 0") && instructions.includes("print_down"));
 
 // M1 flow
@@ -304,6 +312,18 @@ check("deleted project is gone from list_projects", !(await call("list_projects"
 await call("build", { project: doomedId, summary: "After delete" }, { error: true, includes: ["No project"] });
 const gone = await rest("GET", `/api/projects/${doomedId}`);
 check("its detail endpoint is gone", gone.status === 400, gone);
+
+// The same server for a 2026-07-28 client: no initialize handshake, a fresh server per request.
+const modern = await connect({ pin: "2026-07-28" });
+check("2026-07-28 negotiated", modern.getNegotiatedProtocolVersion() === "2026-07-28", modern.getNegotiatedProtocolVersion() ?? "none");
+check("instructions reach a 2026-07-28 client", modern.getInstructions() === instructions);
+const modernTools = (await modern.listTools()).tools.map((t) => t.name);
+check("the same tools for a 2026-07-28 client", modernTools.join() === tools.map((t) => t.name).join(), modernTools);
+await call("list_projects", {}, { includes: ["Smoke test bracket"] }, modern);
+await call("get_project", { project: projectId }, { includes: ["Smoke test bracket", "Viewer:", "model.py"] }, modern);
+await call("view", { project: projectId, view_range: [1, 3] }, {}, modern);
+await call("render", { project: projectId, views: ["iso"] }, { images: 1 }, modern);
+await modern.close();
 
 await client.close();
 console.log(`\n${imageCount} image(s)${imageDir ? ` saved to ${imageDir}` : ""}`);

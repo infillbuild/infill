@@ -4,7 +4,8 @@ import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import { pathToFileURL } from "node:url";
 import fastifyStatic from "@fastify/static";
 import websocket from "@fastify/websocket";
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { toNodeHandler } from "@modelcontextprotocol/node";
+import { createMcpHandler } from "@modelcontextprotocol/server";
 import { NodeRequest, sendNodeResponse } from "srvx/node";
 import { z } from "zod";
 import { config } from "./config.ts";
@@ -92,31 +93,21 @@ app.setErrorHandler((err, _req, reply) => {
 });
 
 // ---------------------------------------------------------------------------
-// MCP (Streamable HTTP, stateless: a fresh McpServer per request)
+// MCP (2026-07-28, stateless: a fresh McpServer per request)
 // ---------------------------------------------------------------------------
 
-// Nothing lives in the connection, so any server process can answer any request and a restart drops nothing. Tools take
-// the project as an argument; since_last keeps its cursor per project in the store.
-app.post("/mcp", async (req, reply) => {
-    const server = createMcpServer(workspace, renderer);
-    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-    reply.raw.on("close", () => {
-        void transport.close();
-        void server.close();
-    });
-    await server.connect(transport);
-    reply.hijack();
-    await transport.handleRequest(req.raw, reply.raw, req.body);
+// Nothing lives in the connection: tools take the project as an argument, and since_last keeps its cursor per project in
+// the store. 2025-era clients are answered the same way, per request without a session (the SDK's "stateless" legacy
+// mode), so GET and DELETE, their session operations, get a 405 from the SDK.
+const mcp = createMcpHandler(() => createMcpServer(workspace, renderer), {
+    onerror: (err) => app.log.warn(`[mcp] ${err.message}`),
 });
+const mcpNode = toNodeHandler(mcp);
 
-// No server-to-client stream and no session to end.
-const mcpNotAllowed = async (_req: FastifyRequest, reply: FastifyReply) =>
-    reply
-        .code(405)
-        .header("allow", "POST")
-        .send({ jsonrpc: "2.0", error: { code: -32000, message: "Method not allowed." }, id: null });
-app.get("/mcp", mcpNotAllowed);
-app.delete("/mcp", mcpNotAllowed);
+app.all("/mcp", async (req, reply) => {
+    reply.hijack();
+    await mcpNode(req.raw, reply.raw, req.body);
+});
 
 // ---------------------------------------------------------------------------
 // Browser API
@@ -308,6 +299,7 @@ geometry
     .catch((err) => console.error("  Geometry worker failed to start:", err.message));
 
 const shutdown = async () => {
+    await mcp.close();
     geometry.stop();
     await renderer.close();
     await vite?.close();
