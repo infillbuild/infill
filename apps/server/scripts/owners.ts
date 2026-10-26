@@ -174,10 +174,7 @@ const anonymousMcp = await app.inject({
     headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
     payload: { jsonrpc: "2.0", id: 1, method: "tools/list" },
 });
-check(
-    "no token: /mcp is 401 with where to sign in",
-    anonymousMcp.statusCode === 401 && String(anonymousMcp.headers["www-authenticate"]).includes("resource_metadata"),
-);
+check("with sign-in required, /mcp is refused (MCP clients can't sign in yet)", anonymousMcp.statusCode === 401, anonymousMcp.statusCode);
 
 // -- MCP as Bob and as Alice -------------------------------------------------------------
 

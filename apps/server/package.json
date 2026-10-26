@@ -8,8 +8,6 @@
         "start": "tsx src/main.ts"
     },
     "dependencies": {
-        "@better-auth/cimd": "~1.7.10",
-        "@better-auth/mcp": "~1.7.10",
         "@fastify/static": "^10.1.6",
         "@fastify/websocket": "^11.3.4",
         "@infill/scene": "*",

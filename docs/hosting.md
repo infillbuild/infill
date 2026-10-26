@@ -13,7 +13,7 @@ This document says where the code stands (assessed 2026-10-25, updated as steps 
 - **Web app.** TanStack Start, with the workbench routes client-only (`ssr: false` on the `_workbench` layout), so public pages can be server-rendered beside them on the same origin. Every API call goes to the same origin with `credentials: "include"`, so a session cookie works as soon as there is sign-in. The WebSocket switches to `wss` over https, and server-side loaders get an absolute API URL (`INFILL_API_URL`). The `_workbench` layout is where the sign-in guard goes.
 - **MCP.** MCP TypeScript SDK v2, speaking the 2026-07-28 protocol and answering 2025-era clients too. No session: a fresh server per request, every tool takes the project, and the `since_last` cursor lives in the store. Links, viewer URLs and the MCP URL come from `INFILL_PUBLIC_URL`.
 - **The trust boundary.** The server never runs agent-written code; the worker gets files in, sends results out and holds no state. Hosting changes how strongly the worker is isolated, not where the boundary is.
-- **Users and owners (step 1).** Users are Better Auth's, in the same database; every project has an owner, and every API route, MCP tool and event is scoped to who may see it. Locally a built-in user owns everything and nobody signs in; with `INFILL_SIGN_IN=1`, the browser API and WebSocket need a Better Auth session and `/mcp` an OAuth access token.
+- **Users and owners (step 1).** Users are Better Auth's, in the same database; every project has an owner, and every API route, MCP tool and event is scoped to who may see it. Locally a built-in user owns everything and nobody signs in; with `INFILL_SIGN_IN=1`, the browser API and WebSocket need a Better Auth session (MCP clients can't sign in until step 4).
 
 ### Not ready
 
@@ -39,11 +39,11 @@ The order puts the changes that touch the most code first, while they are still 
 - **Every project has an owner** (`projects.owner_id`); versions, files, meshes, links and changes belong to their project. `Workspace.resolveProject(user, ref)` is the access check, and a project that isn't the caller's gets the same "No project" answer as one that doesn't exist. Links check their project the same way.
 - **The key/value `state` table is gone:** the printer and material are per user (`user_settings`), the edit lock is columns on `projects`, and the `since_last` cursor is per user and project (`agent_cursors`). Schema migrations run through `PRAGMA user_version`; version 1 moves what existed before to the local user.
 - **Events** are addressed to the users who may see them, and each WebSocket subscribes as its user.
-- **Who is calling:** the local user while sign-in is off; with `INFILL_SIGN_IN=1`, the Better Auth session for the browser API and WebSocket (401 without one), and the OAuth access token's user on `/mcp`, through `requireMcpAuth` (the flow from the sign-in test below, with the minimal sign-in and consent pages from it).
+- **Who is calling:** the local user while sign-in is off; with `INFILL_SIGN_IN=1`, the Better Auth session for the browser API and WebSocket (401 without one). `/mcp` acts for the local user and, with sign-in required, refuses every request until MCP clients can sign in (step 4).
 - **Project ids** are the name plus 10 random characters; older ids keep working.
 - **Mesh responses** are cached privately; the agent renderer serves its page's mesh requests itself, so they never reach the access-checked route.
 
-**Checked by** `npm run owners`: the whole server in-process with sign-in required, a database from before owners (migrated to the local user, `state` gone), and two users who can't see each other's projects through any API route, MCP tool or event, or change each other's printer or `since_last`. Plus the smoke tests with sign-in off, and Claude Code signing in end to end.
+**Checked by** `npm run owners`: the whole server in-process with sign-in required, a database from before owners (migrated to the local user, `state` gone), and two users who can't see each other's projects through any API route, MCP tool or event, or change each other's printer or `since_last`. Plus the smoke tests with sign-in off.
 
 ### Step 2: Make the store async
 
@@ -70,7 +70,7 @@ The order puts the changes that touch the most code first, while they are still 
 ### Step 4: Sign-in and the hosted edge
 
 - sign-in for people: the methods (social or magic link rather than passwords; email and password sign-up is open while sign-in is required, for now), real sign-in and consent pages, and the guard in the `_workbench` layout. The API and WebSocket already check the session (step 1).
-- remote MCP with OAuth already works behind `INFILL_SIGN_IN=1` (step 1); left is choosing whether to keep answering 2025-era clients
+- remote MCP with OAuth, so Claude Code connects as the user: the setup from the sign-in test (§4) with real sign-in and consent pages, and a choice about whether to keep answering 2025-era clients
 - the localhost-only check becomes a list of allowed hosts and origins from the configuration (still localhost for local use)
 - `export` returns a download URL instead of a server path
 - "Open in Bambu Studio" becomes a deep link or a download
@@ -108,7 +108,7 @@ The order puts the changes that touch the most code first, while they are still 
 
 ### Sign-in test: Better Auth and Claude Code (2026-10-25)
 
-Better Auth 1.7.11 with `jwt()`, `mcp()` and `cimd()` (metadata profile `mcp-2026-07-28`), on the store's SQLite database through `node:sqlite`, as a spike behind a flag. Result: Claude Code 2.1.309 signed in and used the tools. Step 1 kept this setup; the flag is now `INFILL_SIGN_IN=1`.
+Better Auth 1.7.11 with `jwt()`, `mcp()` and `cimd()` (metadata profile `mcp-2026-07-28`), on the store's SQLite database through `node:sqlite`, as a spike behind a flag. Result: Claude Code 2.1.309 signed in and used the tools. Step 1 kept Better Auth as the user model and its sessions; MCP sign-in (`jwt()`, `mcp()`, `cimd()`, `requireMcpAuth`) comes back in step 4 together with real sign-in and consent pages, which the test only had as placeholders.
 
 - **Discovery:** `/mcp` without a token answers 401 with `WWW-Authenticate: Bearer resource_metadata=…`; the protected resource metadata names `…/api/auth` as the authorization server, whose metadata advertises CIMD and no registration endpoint. Better Auth answers these documents itself once Fastify forwards `/.well-known/oauth-*` and `/api/auth/*` to it.
 - **Registration:** Claude Code identified itself by CIMD (`https://claude.ai/oauth/claude-code-client-metadata`, PKCE S256, `resource=…/mcp`). Better Auth fetched the document and stored it as a public client named "Claude Code" with loopback redirect URIs. No dynamic client registration needed.

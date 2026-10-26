@@ -4,13 +4,12 @@ import { pathToFileURL } from "node:url";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import fastifyStatic from "@fastify/static";
 import websocket from "@fastify/websocket";
-import { requireMcpAuth } from "@better-auth/mcp";
 import { toNodeHandler } from "@modelcontextprotocol/node";
-import { createMcpHandler, type AuthInfo } from "@modelcontextprotocol/server";
+import { createMcpHandler } from "@modelcontextprotocol/server";
 import { NodeRequest, sendNodeResponse } from "srvx/node";
 import { z } from "zod";
 import { EntityRefSchema, MATERIALS, PRINTERS, profileKey } from "@infill/schemas";
-import { consentPage, mcpResource, sessionUser, setupAuth, signInPage, type Auth } from "./auth.ts";
+import { sessionUser, setupAuth, type Auth } from "./auth.ts";
 import { config } from "./config.ts";
 import { events } from "./events.ts";
 import { GeometryWorker } from "./geometry.ts";
@@ -149,63 +148,39 @@ export async function createApp(options: { web?: boolean } = {}): Promise<Infill
 
     // Nothing lives in the connection: tools take the project as an argument, and since_last keeps its cursor per user
     // and project in the store. 2025-era clients are answered the same way, per request without a session (the SDK's
-    // "stateless" legacy mode), so GET and DELETE, their session operations, get a 405 from the SDK. Each request's
-    // server acts for the user the route put into its authInfo.
-    const mcp = createMcpHandler((ctx) => createMcpServer(workspace, renderer, mcpUser(ctx.authInfo)), {
+    // "stateless" legacy mode), so GET and DELETE, their session operations, get a 405 from the SDK.
+    // MCP clients act for the local user. With sign-in required they're refused until they can sign in (OAuth, step 4
+    // in docs/hosting.md).
+    const mcp = createMcpHandler(() => createMcpServer(workspace, renderer, localUser), {
         onerror: (err) => app.log.warn(`[mcp] ${err.message}`),
     });
     const mcpNode = toNodeHandler(mcp);
-    const localAuthInfo: AuthInfo = { token: "", clientId: "local", scopes: [], extra: { userId: localUser.id } };
-    const signedIn = new Set<string>();
 
     app.all("/mcp", async (req, reply) => {
+        if (config.signIn) {
+            return reply
+                .code(401)
+                .send({ jsonrpc: "2.0", error: { code: -32001, message: "This Infill requires sign-in, and MCP clients can't sign in yet." }, id: null });
+        }
         reply.hijack();
-        if (!config.signIn) return mcpNode(Object.assign(req.raw, { auth: localAuthInfo }), reply.raw, req.body);
-        // With sign-in, Better Auth checks the bearer token (signature, issuer, audience = this endpoint, expiry) and
-        // answers 401 with where to sign in; the MCP handler then gets the body Fastify already parsed.
-        const handle = requireMcpAuth(
-            auth,
-            (request, claims) => {
-                if (typeof claims.sub !== "string") return Response.json({ error: "The access token names no user." }, { status: 401 });
-                const clientId = [claims.azp, claims.client_id].find((c): c is string => typeof c === "string") ?? "";
-                if (!signedIn.has(claims.sub)) {
-                    signedIn.add(claims.sub);
-                    console.log(`  [auth] MCP client ${clientId} signed in as user ${claims.sub}`);
-                }
-                const token = request.headers.get("authorization")?.replace(/^(Bearer|DPoP)\s+/i, "") ?? "";
-                const scopes = typeof claims.scope === "string" ? claims.scope.split(" ") : [];
-                return mcp.fetch(request, {
-                    parsedBody: req.body,
-                    authInfo: { token, clientId, scopes, expiresAt: claims.exp, extra: { userId: claims.sub } },
-                });
-            },
-            { resource: mcpResource },
-        );
-        await sendNodeResponse(reply.raw, await handle(webRequest(req)));
+        await mcpNode(req.raw, reply.raw, req.body);
     });
 
     // ---------------------------------------------------------------------------
-    // Sign-in (INFILL_SIGN_IN=1, see auth.ts): Better Auth's endpoints and the OAuth discovery documents
+    // Sign-in (INFILL_SIGN_IN=1, see auth.ts): Better Auth's endpoints, for sessions
     // ---------------------------------------------------------------------------
 
     if (config.signIn) {
         await app.register(async (scope) => {
-            // Better Auth parses bodies itself (JSON from the pages, form-encoded token requests): hand them over untouched.
+            // Better Auth parses bodies itself: hand them over untouched.
             scope.removeAllContentTypeParsers();
             scope.addContentTypeParser("*", { parseAs: "buffer" }, (_req, body, done) => done(null, body));
-            const forward = async (req: FastifyRequest, reply: FastifyReply) => {
+            scope.all("/api/auth/*", async (req, reply) => {
                 reply.hijack();
                 const body = Buffer.isBuffer(req.body) && req.body.length ? new Uint8Array(req.body) : undefined;
                 await sendNodeResponse(reply.raw, await auth.handler(webRequest(req, body)));
-            };
-            for (const doc of ["oauth-protected-resource", "oauth-authorization-server", "openid-configuration"]) {
-                scope.all(`/.well-known/${doc}`, forward);
-                scope.all(`/.well-known/${doc}/*`, forward);
-            }
-            scope.all("/api/auth/*", forward);
+            });
         });
-        app.get("/auth/sign-in", (_req, reply) => reply.type("text/html").send(signInPage));
-        app.get("/auth/consent", (_req, reply) => reply.type("text/html").send(consentPage));
     }
 
     // ---------------------------------------------------------------------------
@@ -407,13 +382,6 @@ export async function createApp(options: { web?: boolean } = {}): Promise<Infill
         await app.close();
     };
     return { app, workspace, auth, localUser, geometry, close };
-}
-
-/** The user an MCP request acts for, which the /mcp route always puts into its authInfo. */
-function mcpUser(authInfo: AuthInfo | undefined): User {
-    const id = authInfo?.extra?.userId;
-    if (typeof id !== "string") throw new Error("MCP request without a user");
-    return { id };
 }
 
 function webHeaders(req: FastifyRequest): Headers {

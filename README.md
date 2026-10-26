@@ -100,7 +100,7 @@ Browser ◀──WebSocket─────┘ live events, meshes
 - **Agent code only runs in the Python worker.** The server holds all state. The worker isn't sandboxed: model scripts run with your user's rights, like any script you run yourself.
 - **The agent sees what you see.** Its renders come from the same three.js scene package as the browser viewport, run in headless Chrome.
 - **Data** lives in `~/Library/Application Support/Infill` (override with `INFILL_HOME`).
-- **Users.** Every project has an owner. Locally a built-in user owns everything and nobody signs in. `INFILL_SIGN_IN=1` requires sign-in: the browser needs a session, and MCP clients such as Claude Code sign in through OAuth ([Better Auth](https://better-auth.com); see [docs/hosting.md](docs/hosting.md)).
+- **Users.** Every project has an owner. Locally a built-in user owns everything and nobody signs in. `INFILL_SIGN_IN=1` requires sign-in: the browser API needs a [Better Auth](https://better-auth.com) session. Sign-in pages and MCP sign-in come later ([docs/hosting.md](docs/hosting.md), step 4).
 
 ## Repository layout
 

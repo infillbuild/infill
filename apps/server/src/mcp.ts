@@ -21,7 +21,7 @@ const projectArg = z.string().describe("Project id (or name), from list_projects
 /** What a tool call works on. Resolving the project through it is what puts since_last in front of the result. */
 type Call = { project: (ref: string) => ProjectSummary; touch: (projectId: string) => void };
 
-/** An MCP server for one request, acting for `user` (the signed-in user, or the local user while sign-in is off). */
+/** An MCP server for one request, acting for `user`. */
 export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: User): McpServer {
     const server = new McpServer({ name: "infill", version: "0.1.0" }, { instructions: MCP_INSTRUCTIONS });
 
