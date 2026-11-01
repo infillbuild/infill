@@ -7,6 +7,7 @@ import {
     CameraSpecSchema,
     DescribeReplySchema,
     EntityRefSchema,
+    ExportReplySchema,
     LinkRecordSchema,
     MeshPayloadSchema,
     PreviewReplySchema,
@@ -94,13 +95,15 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
         },
     );
 
+    const Format = z.enum(["3mf", "stl", "step"]).default("3mf");
+
     app.get(
         "/download",
         {
             schema: {
                 tags,
                 summary: "Export a version as a file: 3MF or STL (one plate) or STEP (the assembly, or one plate)",
-                querystring: z.object({ format: z.enum(["3mf", "stl", "step"]).default("3mf"), version: Seq.optional(), plate: Seq.optional() }),
+                querystring: z.object({ format: Format, version: Seq.optional(), plate: Seq.optional() }),
             },
         },
         async (req, reply) => {
@@ -114,22 +117,46 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
     );
 
     app.post(
-        "/open-in-slicer",
+        "/exports",
         {
             schema: {
                 tags,
-                summary: "Export a plate as 3MF and open it in the slicer on the server's machine",
-                body: z.object({ version: Seq.optional(), plate: Seq.optional() }).default({}),
-                response: replies({ 200: SlicerReplySchema }),
+                summary: "Export a version to a link that works without a session for a day (what Bambu Studio downloads from)",
+                body: z.object({ format: Format, version: Seq.optional(), plate: Seq.optional() }).default({ format: "3mf" }),
+                response: replies({ 201: ExportReplySchema }),
             },
         },
-        async (req) => {
-            const { version, plate } = req.body;
-            await workspace.activity(req.user, req.project.id, "open_in_slicer", `${config.slicerApp}${plate ? `, plate ${plate}` : ""} (from browser)`);
-            const out = await workspace.openInSlicer(req.user, req.project.id, version, undefined, plate);
-            return { path: out.path, version: out.version, plate: out.plate, plates: out.plates };
+        async (req, reply) => {
+            const { format, version, plate } = req.body;
+            const out = await workspace.export(req.user, req.project.id, format, version, undefined, plate);
+            const name = path.basename(out.path);
+            return reply
+                .code(201)
+                .header("location", out.url)
+                .send({ url: out.url, name, bytes: out.bytes, version: out.version, plate: out.plate, plates: out.plates, parts: out.parts });
         },
     );
+
+    // Opening the slicer is something only a server on the user's own machine can do; hosted, the browser opens a link.
+    if (config.opensSlicer) {
+        app.post(
+            "/open-in-slicer",
+            {
+                schema: {
+                    tags,
+                    summary: "Export a plate as 3MF and open it in the slicer on this machine (only while Infill runs on it)",
+                    body: z.object({ version: Seq.optional(), plate: Seq.optional() }).default({}),
+                    response: replies({ 200: SlicerReplySchema }),
+                },
+            },
+            async (req) => {
+                const { version, plate } = req.body;
+                await workspace.activity(req.user, req.project.id, "open_in_slicer", `${config.slicerApp}${plate ? `, plate ${plate}` : ""} (from browser)`);
+                const out = await workspace.openInSlicer(req.user, req.project.id, version, undefined, plate);
+                return { version: out.version, plate: out.plate, plates: out.plates };
+            },
+        );
+    }
 
     // -- human edits: parameters, code, reverts -------------------------------------------
 

@@ -18,15 +18,36 @@ function sandboxMode(): "off" | "macos" | "docker" {
     return mode;
 }
 
+/** Names of this machine. */
+const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "::1", "[::1]"];
+const hostList = (value: string | undefined) =>
+    (value ?? "")
+        .split(",")
+        .map((h) => h.trim().toLowerCase())
+        .filter(Boolean);
+
 const port = Number(process.env.INFILL_PORT ?? 7777);
 const host = process.env.INFILL_HOST ?? "127.0.0.1";
+const publicUrl = (process.env.INFILL_PUBLIC_URL ?? `http://localhost:${port}`).replace(/\/+$/, "");
+const publicHost = new URL(publicUrl).hostname;
+const local = LOOPBACK_HOSTS.includes(publicHost);
+const extraHosts = hostList(process.env.INFILL_ALLOWED_HOSTS);
 const dataDir = process.env.INFILL_HOME ?? defaultDataDir("Infill");
 const webDist = process.env.INFILL_WEB_DIST ?? path.join(repoRoot, "apps", "web", "dist");
 
 export const config = {
     port,
     host,
-    publicUrl: process.env.INFILL_PUBLIC_URL ?? `http://localhost:${port}`,
+    publicUrl,
+    /**
+     * Whether Infill is used on the machine it runs on (its public URL is localhost). Then it opens the slicer itself and
+     * tells a local agent where an export is; otherwise exports are links.
+     */
+    local,
+    /** Host names a request's Host header may carry: the public URL's, this machine's (the agent renderer), and INFILL_ALLOWED_HOSTS. */
+    allowedHosts: new Set([publicHost, ...LOOPBACK_HOSTS, ...extraHosts]),
+    /** The origin a request's Origin may name besides its own Host's (for a proxy that passes another Host). */
+    publicOrigin: new URL(publicUrl).origin,
     dataDir,
     dbPath: path.join(dataDir, "infill.db"),
     exportDir: path.join(dataDir, "exports"),
@@ -44,6 +65,8 @@ export const config = {
     uv: process.env.INFILL_UV ?? "uv",
     python: process.env.INFILL_PYTHON ?? "3.12",
     slicerApp: process.env.INFILL_SLICER ?? "BambuStudio",
+    /** Whether "Open in slicer" opens the app itself (`open -a`, on a Mac Infill is used on); otherwise the browser opens a link. */
+    opensSlicer: local && process.platform === "darwin",
     /** Optional Chrome/Chromium binary for agent renders (default: installed Google Chrome). */
     chromePath: process.env.INFILL_CHROME ?? null,
     buildTimeoutMs: Number(process.env.INFILL_BUILD_TIMEOUT_MS ?? 120_000),
