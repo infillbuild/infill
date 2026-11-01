@@ -33,7 +33,7 @@ Companion to [concept-brief.md](concept-brief.md). The helper library imported b
 - **TypeScript server (trusted).** It owns all state and never runs agent-written code.
 - **Python workers (untrusted).** They run the model scripts and do everything that needs real B-rep geometry, but hold no state worth protecting.
 
-That boundary is the same one the hosted version needs for sandboxing, so local and hosted differ only in how strongly the workers are isolated. Today it is a process boundary only: the worker runs model scripts with the server user's rights, network and files included, and writes export files itself. [hosting.md](hosting.md) has what changes for the hosted version.
+That boundary is the same one the hosted version needs, so local and hosted differ only in how strongly the workers are isolated: every worker starts in a sandbox (macOS's locally, a container for hosting) with no network, no files beyond its own scratch folder, and memory and time limits; export files come back over the protocol (see the geometry client below, and [hosting.md](hosting.md), step 3).
 
 **Who draws what:** Python computes geometry (meshes, measurements, checks). TypeScript draws everything, for you and for the agent, with the same code (see _Shared scene package_ below).
 
@@ -106,7 +106,7 @@ One package draws the model, for both the browser viewport and the agent's rende
 
 ### Geometry worker (Python)
 
-One long-lived Python process for the whole server (the plan was one per active project; hosted, it becomes a pool). build123d is already imported, so builds start fast, and the last build's shapes stay in memory, so `query`, `describe`, `match` and `export` on the same files don't rebuild. Only one build is kept, so switching projects rebuilds. Every method gets the files, the param overrides and the printer profile. RPC methods:
+A pool of long-lived Python processes (`INFILL_WORKERS`), each sandboxed and running one job at a time. build123d is already imported, so builds start fast, and each worker keeps its last build's shapes in memory, so `query`, `describe`, `match` and `export` on the same files don't rebuild; a project goes back to the worker that has its last build while that one is free. Every method gets the files, the param overrides and the printer profile. RPC methods:
 
 | Method                                       | Does                                                                                                                                                                 |
 | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -114,12 +114,12 @@ One long-lived Python process for the whole server (the plan was one per active 
 | `query(code)`                                | Runs Python against the last build's parts and returns text                                                                                                          |
 | `describe(entities)` / `match(descriptors)`  | Turns picked faces and edges into stable descriptions for links, and finds them again after a rebuild                                                                |
 | `set_param_default(name, value)`             | Rewrites the `param()` default in `model.py` with Python's own parser, so it's safe; returns the new file text                                                       |
-| `export(format, path, parts?, plate?)`       | Writes a 3MF / STEP / STL file to the path the server gives it                                                                                                       |
+| `export(format, parts?, plate?)`             | Writes a 3MF / STEP / STL file in the worker's scratch folder and sends it back (base64); the server stores it                                                       |
 
 Requirements aren't checked yet (M4), so there is no `check` method; printability checks run as part of `build`.
 
-- **Locally,** the worker is a subprocess started with uv, with a time limit per job. It runs model scripts and `query` code with `exec`, with the server user's rights (network and files included) and no memory limit.
-- **Hosted,** a worker is an isolated sandbox (container or microVM) with no network, and files go in and out over the protocol only. See [hosting.md](hosting.md).
+- **Locally,** a worker is the uv-managed Python started in macOS's sandbox (`INFILL_SANDBOX=macos`, the default on a Mac): no network, no other programs, writes only in its scratch folder, and memory and time limits per job. It runs model scripts and `query` code with `exec`.
+- **Hosted,** a worker is a container from `worker/Dockerfile` (`INFILL_SANDBOX=docker`, gVisor recommended) with no network and a read-only file system; files go in and out over the protocol only. See [hosting.md](hosting.md), step 3.
 
 ### Helper library `infill` (imported by model scripts, lives in the worker)
 
