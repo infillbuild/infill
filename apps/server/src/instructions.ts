@@ -22,6 +22,7 @@ MODELING CONVENTIONS (docs topics "model", "orientation", "joints")
 - print_down is the part's own axis that faces the build plate: "-Z" as modeled, "+Z" upside down, "-X"/"+X"/"-Y"/"+Y" on a side. Choose it for overhangs, a flat face on the plate and strength.
 - Declare an infill.Joint for parts that touch: "press" | "snug" | "sliding" | "loose" fits (size holes and slots with infill.clearance(kind); it follows the user's printer and material), "glue", "screw", "rest", or "hinge" with axis= and range=. Fix joints the build reports as wrong.
 - Declare dimensions the user may tune with infill.param("wall", 2.4, unit="mm", min=1.2, max=6, doc="...").
+- Scripts and query code run in a sandbox: no network, no other programs, no files beyond the project's own (put data in project files), and a memory and time limit per build.
 
 BUILD123D PITFALLS (these fail silently)
 - Prefer the algebra style (body = Box(...); body -= extrude(profile, amount=..., both=True)) for anything built off the XY plane. In builder mode keep BuildSketch inline inside BuildPart; never return a sketch from a helper function and add()/insert() it, because extrude then uses the part's XY workplane and cuts nothing.

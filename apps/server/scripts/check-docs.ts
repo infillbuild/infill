@@ -22,7 +22,7 @@ for (const topic of DOC_TOPICS) {
             if (code.includes("def model(")) {
                 // A complete model: needs the standard imports (the first block shows them on their own).
                 const model = code.includes("from build123d import") ? code : `from build123d import *\nimport infill\n${code}`;
-                const res = await worker.build({ "model.py": model }, {}, DEFAULT_PROFILE);
+                const res = await worker.build("docs", { "model.py": model }, {}, DEFAULT_PROFILE);
                 if (!res.ok) throw new Error(`${res.error?.type}: ${res.error?.message} (line ${res.error?.line})`);
                 // Examples teach by example: they must come out clean.
                 const bad = [...res.problems, ...res.joints.filter((j) => !j.ok).map((j) => `${j.a} ↔ ${j.b} (${j.kind}): ${j.state}`)];
@@ -33,10 +33,10 @@ for (const topic of DOC_TOPICS) {
             } else if (code.includes("parts[") || code.includes("instances[")) {
                 // An inspection snippet: run it against the sliding-lid box example.
                 const model = fs.readFileSync(path.join(root, "examples/slide_box.py"), "utf8");
-                const out = await worker.query({ "model.py": model }, {}, DEFAULT_PROFILE, code);
+                const out = await worker.query("docs", { "model.py": model }, {}, DEFAULT_PROFILE, code);
                 console.log(`✓ ${label}: ${(out.stdout + (out.result ?? "")).trim().replace(/\n/g, " | ")}`);
             } else {
-                const out = await worker.query({ "model.py": TRIVIAL }, {}, DEFAULT_PROFILE, code);
+                const out = await worker.query("docs", { "model.py": TRIVIAL }, {}, DEFAULT_PROFILE, code);
                 console.log(`✓ ${label}: ran${out.result ? ` → ${out.result}` : ""}`);
             }
         } catch (err) {
@@ -54,7 +54,7 @@ bb = r.bounding_box()
 print("Plane.XZ * Rectangle(10, 5) spans x", round(bb.size.X, 2), "z", round(bb.size.Z, 2))
 `;
 try {
-    const out = await worker.query({ "model.py": TRIVIAL }, {}, DEFAULT_PROFILE, claims);
+    const out = await worker.query("docs", { "model.py": TRIVIAL }, {}, DEFAULT_PROFILE, claims);
     console.log(`✓ claims: ${out.stdout.trim().replace(/\n/g, " | ")}`);
 } catch (err) {
     failures++;
@@ -75,7 +75,7 @@ def model():
     ])
 `;
 try {
-    const res = await worker.build({ "model.py": hinge }, {}, DEFAULT_PROFILE);
+    const res = await worker.build("docs", { "model.py": hinge }, {}, DEFAULT_PROFILE);
     const state = res.joints.find((j) => j.kind === "hinge")?.state ?? res.error?.message ?? "no hinge";
     if (!state.includes("+Z (up)") || res.problems.length) throw new Error(state);
     console.log(`✓ lid hinge claim: ${state}`);

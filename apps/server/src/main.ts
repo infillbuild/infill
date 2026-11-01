@@ -16,7 +16,7 @@ console.log(`
 
 geometry
     .warmUp()
-    .then(() => app.log.info("Geometry worker ready."))
+    .then(() => app.log.info(`Geometry workers ready (${geometry.description}).`))
     .catch((err) => app.log.error({ err }, "Geometry worker failed to start"));
 
 const shutdown = async () => {

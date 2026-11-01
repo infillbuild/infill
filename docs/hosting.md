@@ -15,13 +15,14 @@ This document says where the code stands (assessed 2026-10-25, updated as steps 
 - **The trust boundary.** The server never runs agent-written code; the worker gets files in, sends results out and holds no state. Hosting changes how strongly the worker is isolated, not where the boundary is.
 - **Users and owners (step 1).** Users are Better Auth's, in the same database; every project has an owner, and every API route, MCP tool and event is scoped to who may see it. Locally a built-in user owns everything and nobody signs in; with `INFILL_SIGN_IN=1`, the browser API and WebSocket need a Better Auth session (MCP clients can't sign in until step 4).
 - **Async store (step 2).** Kysely over `node:sqlite`: typed queries, one connection shared with Better Auth, Kysely's migrator. Postgres is a dialect behind the same instance.
+- **Worker isolation (step 3, prototype).** A pool of geometry workers, each in a sandbox (macOS's locally, a container for hosting) with no network, no files outside its scratch folder, and memory and time limits; exports come back over the protocol.
 
 ### Not ready
 
 - **Network access.** An `onRequest` hook (`localOnly` in `apps/server/src/plugins/guard.ts`) refuses every request whose Host or Origin isn't localhost. That protects the local server against DNS rebinding, and it blocks any hosted deployment.
 - **Storage.** File snapshots and meshes are JSON in the database, and the Postgres dialect hasn't been tried. Exports go to `exports/` in the data folder, named after the project and version, so two users' files could collide.
 - **One server process.** Per-project build locks and undo stacks are in-memory maps in `Workspace`, events go through an in-process bus, and the worker caches the last build. The MCP endpoint keeps no session, but the server as a whole does, so only one instance can run. That is enough for a first launch.
-- **Geometry worker.** One Python process serves the whole server, one job at a time across all projects (`apps/server/src/geometry.ts`), so one user's slow build delays everyone. Model scripts and `query` code run with `exec` (`worker/src/infill_worker/build.py`) with the server user's rights: network, files, and the export files it writes itself. The only limit is time (120 s by default); there is no memory limit.
+- **Geometry worker in production.** The prototype (step 3) sandboxes workers locally (macOS's sandbox) and in containers; gVisor hasn't been tried on a Linux host yet, and the app server starts containers through a local Docker CLI.
 - **Agent renders.** Headless Chrome through `playwright-core`, with a SwiftShader fallback for machines without a GPU. The fallback is untested, and hosted containers have no GPU.
 - **Output.** The `export` tool returns a file path on the server, which a remote agent can't open. `open_in_slicer` and the browser's "Open in Bambu Studio" run `open -a` on the server's machine. Bambu Studio presets are read from the local Bambu Studio install (or `INFILL_BAMBU_PROFILES`).
 - **Deployment.** No container image, CI or deploy configuration. The README assumes uv and Google Chrome are installed on the machine.
@@ -60,17 +61,51 @@ The order puts the changes that touch the most code first, while they are still 
 
 **Done when:** Postgres is a dialect behind the same instance, not a second store.
 
-### Step 3: Prototype isolating the worker
+### Step 3: Isolate the worker (prototype done 2026-11-01)
 
 **Why early:** every build and `query` runs code an agent wrote. How it is isolated decides the hosting provider and the cost of a build, and it is the part most likely to surprise.
 
-- a pool of workers behind the `GeometryWorker` interface, so one build doesn't wait for another user's
-- each worker in a sandbox: no network, no files outside its own scratch folder, CPU, memory and time limits
-- files and exports travel over the protocol, not through a shared filesystem
-- warm workers per active project or user, so slider previews stay fast
-- options to compare: containers with gVisor, Firecracker microVMs, a hosted sandbox service
+**What landed:**
 
-**Done when:** a script that opens a socket, reads outside its scratch folder or allocates too much memory fails with a clear error; one user's slow build doesn't delay another's; build and preview times are measured against today's.
+- **A pool of workers** behind the `GeometryWorker` interface (`INFILL_WORKERS`, 2 by default), each running one job at a time. Every call names its project; a project goes back to the worker that last ran it while that worker is free (it keeps the last build for the export, query or describe that follows), else to any free worker, else to the shortest queue. Workers start with the server, so they are warm; one user's slow build no longer delays another's.
+- **A sandbox per worker** (`apps/server/src/sandbox.ts`, `INFILL_SANDBOX`):
+    - `macos`, the default on a Mac: Seatbelt through `sandbox-exec`. No network, no other programs (Python only), writes only in the worker's own scratch folder, and no file contents from the home folder, `/private/tmp` and `/private/var/folders` beyond the Python environment, the worker's source and the Bambu presets. The rest of the system (libraries, fonts) stays readable, as on any Mac. `sandbox-exec` is deprecated by Apple but works on macOS 26.
+    - `docker`: a container per worker from `worker/Dockerfile` (`npm run worker:image`): `--network none`, a read-only file system with a 1 GB tmpfs as scratch, `--memory` (no swap), `--cpus 1`, `--pids-limit 64`, no capabilities, `no-new-privileges`, a non-root user. `INFILL_WORKER_RUNTIME=runsc` runs it in gVisor.
+    - `off`: no sandbox, for comparison.
+    - In every mode the worker gets a minimal environment (none of the server's variables, so no secrets) and its own scratch folder as `TMPDIR`.
+- **Clear errors from inside the worker:** an audit hook (`worker/src/infill_worker/guard.py`), active only while model and query code run, refuses the network, starting programs, writes outside scratch and reads outside scratch and the Python environment, with a message the agent can act on ("Model scripts can't use the network …"). It is not the boundary: a script can switch it off, so the sandbox has to hold on its own, and the isolation test checks exactly that.
+- **Limits:** memory per worker (`INFILL_WORKER_MEMORY_MB`, 2048): watched here every 250 ms (`ps`), or the container's own limit; time per job (`INFILL_BUILD_TIMEOUT_MS`, 120 s), as before. Over either, the worker is stopped, the job fails saying which limit, and the worker restarts for the next job. CPU is limited only in containers.
+- **Exports over the protocol:** the worker writes the file in its scratch folder and sends it back (base64); the server writes it to `exports/`. The worker shares no folder with the server.
+- **The agent is told** in the server instructions that scripts run in a sandbox.
+
+**Checked by** `npm run isolation` (every sandbox available on the machine, or `--sandbox <mode>`): network, reading a file in the home and the temporary folder, listing the home folder, writing outside scratch and starting a program each fail with the guard's message, and again with the guard switched off from the script, where the sandbox blocks them (in a container, a program can still run, inside the container's limits). More than the memory limit and past the time limit stop the job, and the next build works. A quick build beside another project's 4 s build finishes in under 2 s (37 ms measured). Plus `check-docs`, `owners`, `smoke` and `ui-smoke` through the macOS sandbox, and `smoke` through containers.
+
+**Measured** (MacBook, M-series, 18 cores; the hinged box from the smoke test; build: the worker's own time, median of 3; preview: a slider drag's round trip, median of 5; start: two workers until ready):
+
+| Sandbox                 | Start | Build  | Preview |
+| ----------------------- | ----- | ------ | ------- |
+| off                     | 1.5 s | 384 ms | 175 ms  |
+| macos                   | 1.7 s | 409 ms | 171 ms  |
+| docker, 1 CPU (default) | 3.1 s | 714 ms | 229 ms  |
+| docker, 4 CPUs          | 2.9 s | 430 ms | 126 ms  |
+
+Before this step (one worker started through `uv run`, no sandbox) builds and previews took the same as `off`: the job runs the same code. The sandbox costs little once a worker runs; what costs is starting one, which the warm pool hides. Containers ran in Docker Desktop's Linux VM (arm64): with one CPU a build takes almost twice as long, since OpenCascade meshes on several threads; with four it is as fast as the Mac, and previews faster. `INFILL_WORKER_CPUS` is a sizing choice for step 5 (more CPUs per worker, or more workers).
+
+**The options for hosting:**
+
+- **Containers on the app's host** (the `docker` launcher, Docker's default seccomp profile): what the prototype runs. Cheap and fast, the same image everywhere, but every worker shares the host kernel, so a kernel bug is an escape.
+- **Containers with gVisor** (`runsc` as the container runtime, or `runsc do` without Docker): a kernel in user space between the worker and the host, the same image and launcher (`INFILL_WORKER_RUNTIME=runsc`). Syscall- and I/O-heavy work gets slower; our workers mostly compute. Not measured here (Docker Desktop doesn't ship `runsc`); it needs a Linux host where gVisor can be installed, or a platform that runs on it.
+- **Firecracker microVMs:** a kernel per worker, the strongest isolation of the three; a VM boots in a fraction of a second, but each worker then pays Python and OCCT's start (about 1.5 s here) and its own memory, so they have to stay warm per active user. Needs KVM (bare metal or nested virtualization) or a platform built on it.
+- **A hosted sandbox service:** someone else runs the VMs, billed per second, but every call crosses the network, and a preview's mesh is a few hundred KB to MBs, which a slider drag (about 170 ms now) would feel.
+
+**Recommendation:** containers with gVisor for the first hosted version: the worker image and the `docker` launcher as tested, `runsc` as the runtime, a warm pool per app server, and cgroup limits for memory and CPU. It keeps previews local and fast and puts a kernel between agent code and the host. Firecracker is the step up if Infill ever runs untrusted code for many users on shared hosts. The choice of provider follows: a host where gVisor runs (a VM we manage, or a platform that sandboxes containers with it).
+
+**Left:**
+
+- try gVisor on a Linux host and measure it against these numbers
+- in production the app server starts workers through the host's container runtime (the Docker socket, or a pod API), not a local Docker CLI; that is part of step 5
+- the memory watch polls, so a very fast allocation can overshoot before it is stopped; containers enforce theirs exactly
+- warm workers per active user (today: per server), when there are enough users that two workers aren't enough
 
 ### Step 4: Sign-in and the hosted edge
 
@@ -108,7 +143,7 @@ The order puts the changes that touch the most code first, while they are still 
 **Not decided yet:**
 
 - how people sign in (social, magic link, passwords) and what the sign-in pages look like
-- hosting provider and sandbox technology (step 3 informs both)
+- hosting provider: step 3 recommends containers with gVisor, so a host where gVisor runs
 - how the community and sharing work
 
 ### Sign-in test: Better Auth and Claude Code (2026-10-25)

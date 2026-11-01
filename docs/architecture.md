@@ -14,17 +14,17 @@ Companion to [concept-brief.md](concept-brief.md). The helper library imported b
 │  Workspace service: projects, files, params, requirements, references,          │
 │                     links, versions                                             │
 │  Store: SQLite                    (hosted: Postgres + object storage)           │
-│  Geometry client: one worker, a job queue, restarts (hosted: a pool)            │
+│  Geometry client: a pool of workers, each in a sandbox, limits, restarts        │
 │  Agent renderer: headless Chromium + shared scene package → PNG                 │
 └────────────────────────────────────┬────────────────────────────────────────────┘
                                      │  RPC: JSON lines over stdin/stdout
                                      ▼
-┌────────────── Geometry worker (Python; hosted: a sandboxed pool) ───────────────┐
+┌─────────────── Geometry workers (Python; one job at a time each) ───────────────┐
 │  build123d + infill   · runs model.py · keeps the last build in memory          │
 │  tessellate · measure / query · printability · requirements ·                   │
 │  link descriptors · export 3MF/STEP/STL                                         │
-│  No access to the store: files go in, results come out.                         │
-│  Not sandboxed yet: it runs with the server user's rights (see hosting.md).     │
+│  No access to the store: files go in, results (and export files) come out.      │
+│  Sandboxed: no network, no files outside scratch, memory and time limits.       │
 └─────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -87,10 +87,12 @@ One package draws the model, for both the browser viewport and the agent's rende
 - **API conventions:** status codes say what happened: 201 with a `Location` for a new link, 204 with no body for a delete or a takeover, 404 for anything that doesn't exist or isn't the caller's (a `NotFoundError`, also for unknown `/api` routes). Replies carry the thing itself, without `ok` wrappers; the `ok` in build replies says whether the build succeeded, since a change that builds badly is still saved. Errors are RFC 9457 problem details (`application/problem+json`): `title` the status phrase, `detail` the message to show, `code` a stable name for programs (`bad_request` and `invalid_request` 400, `sign_in_required` 401, `forbidden` 403, `not_found` 404, `conflict` 409 with the file as it is now, `locked` 423, `internal` 500). `GET /api/openapi.json` describes the browser API as OpenAPI 3.1, generated from the route schemas by `@fastify/swagger` (`openapi.ts`); MCP, the WebSocket, Better Auth and the pages are left out.
 - **Workspace service:** projects, files, parameters, requirements, references, links and versions. All writes go through it, and each write emits an event to the browser.
 - **Edit tools:** str_replace, insert, etc. are implemented here. They're plain text operations and never need Python.
-- **Geometry client:**
-    - runs one Python worker for the whole server and sends it one job at a time, across all projects
-    - restarts it after crashes or timeouts (it rebuilds from the stored files)
-    - applies a time limit per job (`INFILL_BUILD_TIMEOUT_MS`, 120 s by default); there is no memory limit yet
+- **Geometry client** (`geometry.ts`, `sandbox.ts`):
+    - a pool of Python workers (`INFILL_WORKERS`, 2 by default), each running one job at a time; a project goes back to the worker that last ran it while that one is free (it keeps the last build for the export, query or describe after it), else to any free worker, so one project's slow build doesn't hold up another's
+    - each worker starts in a sandbox (`INFILL_SANDBOX`): `macos` (the default on a Mac: Seatbelt through `sandbox-exec`; no network, no other programs, writes only in the worker's scratch folder, no file contents from the home and temporary folders beyond Python's own), `docker` (a container per worker from `worker/Dockerfile`: no network, read-only file system with a tmpfs as scratch, memory, CPU and process limits, optionally gVisor with `INFILL_WORKER_RUNTIME=runsc`) or `off`. The worker gets a minimal environment, none of the server's variables.
+    - inside the worker, an audit hook (`guard.py`) turns what the sandbox blocks into errors the agent can act on ("Model scripts can't use the network"), while model and query code run. It is not the boundary: scripts can switch it off; the sandbox still holds then (`npm run isolation` checks both).
+    - limits per job: time (`INFILL_BUILD_TIMEOUT_MS`, 120 s) and memory (`INFILL_WORKER_MEMORY_MB`, 2048; watched here, or the container's own limit). Over a limit, the worker is stopped and the job fails with a message saying which; it restarts on the next job and rebuilds from the stored files.
+    - exports come back over the protocol and are written here: the worker shares no folder with the server
 - **Store:** SQLite through Kysely (`db.ts`): one Kysely instance over Node's built-in `node:sqlite` (Better Auth's `NodeSqliteDialect`), shared with Better Auth, so both use one connection. Our tables are typed (`Database` in `db.ts`) and every query goes through the query builder; the `Store` is async, so another dialect (Postgres) can go underneath. File snapshots and meshes are JSON in the database; there are no blobs and no stored thumbnails (the project cards render theirs in the browser). Exports are written to an `exports` folder.
     - Every project has an owner (`projects.owner_id`, a Better Auth user id); per-user data has its own tables: `user_settings` (printer and material) and `agent_cursors` (the `since_last` cursor per user and project). The edit lock is columns on `projects`.
     - Schema migrations: Kysely's migrator records them by name (`kysely_migration`); they're append-only, and the ones with several steps run in a transaction of their own (Kysely doesn't wrap DDL on SQLite). `0001_initial` creates today's schema. Better Auth migrates its own tables first, because ours reference its `user` table.
