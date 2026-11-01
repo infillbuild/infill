@@ -1,12 +1,17 @@
 // Users and sessions, through Better Auth. Its `user` table, in the store's database, is Infill's user model.
 // It always runs: locally a built-in user owns everything and nobody signs in. With sign-in required
-// (INFILL_SIGN_IN=1) the browser API needs a Better Auth session. Sign-in pages and MCP sign-in come later
-// (docs/hosting.md, step 4).
+// (INFILL_SIGN_IN=1) people sign in on the web app's /sign-in page (email and password, or GitHub and Google where
+// configured), and MCP clients sign in as a person through OAuth 2.1, with Better Auth as the authorization server.
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { cimd } from "@better-auth/cimd";
+import { fetchClientMetadataResource } from "@better-auth/cimd/node";
+import { mcp } from "@better-auth/mcp";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { getMigrations } from "better-auth/db/migration";
+import { jwt } from "better-auth/plugins";
+import type { SignInProvider } from "@infill/schemas";
 import { config } from "./config.ts";
 import type { Db } from "./db.ts";
 import type { User } from "./users.ts";
@@ -17,6 +22,22 @@ import type { User } from "./users.ts";
  */
 const LOCAL_EMAIL = "local@infill.invalid";
 
+/** The MCP endpoint as an OAuth protected resource: access tokens are bound to it. */
+export const mcpResource = `${config.publicUrl}/mcp`;
+
+/** A social provider's OAuth app (INFILL_GITHUB_CLIENT_ID and INFILL_GITHUB_CLIENT_SECRET, likewise Google), if configured. */
+function oauthApp(provider: SignInProvider) {
+    const prefix = `INFILL_${provider.toUpperCase()}`;
+    const clientId = process.env[`${prefix}_CLIENT_ID`];
+    const clientSecret = process.env[`${prefix}_CLIENT_SECRET`];
+    return clientId && clientSecret ? { clientId, clientSecret } : undefined;
+}
+const github = oauthApp("github");
+const google = oauthApp("google");
+
+/** The social providers people can sign in with, besides email and password. */
+export const signInProviders: SignInProvider[] = [...(github ? ["github" as const] : []), ...(google ? ["google" as const] : [])];
+
 function authOptions(db: Db) {
     return {
         baseURL: config.publicUrl,
@@ -24,6 +45,16 @@ function authOptions(db: Db) {
         // The store's database and connection: users sit next to what they own.
         database: { db, type: "sqlite" as const },
         emailAndPassword: { enabled: true },
+        socialProviders: { ...(github && { github }), ...(google && { google }) },
+        plugins: [
+            // Access tokens are JWTs, checked against Better Auth's keys (requireMcpAuth), so they aren't stored.
+            jwt(),
+            // The authorization server for MCP clients; its sign-in and consent pages are the web app's, and the sign-in page
+            // may ask for the client's name before anyone has signed in.
+            mcp({ resource: mcpResource, loginPage: "/sign-in", consentPage: "/consent", allowPublicClientPrelogin: true }),
+            // MCP 2026-07-28 clients identify themselves by a client ID metadata document instead of registering.
+            cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28" }),
+        ],
     } satisfies BetterAuthOptions;
 }
 
