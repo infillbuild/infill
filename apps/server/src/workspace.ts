@@ -362,7 +362,7 @@ export class Workspace {
     async preview(user: User, projectId: string, overrides: Record<string, unknown>): Promise<WorkerBuildResult> {
         const [files, profile] = await Promise.all([this.store.getFiles(projectId), this.profile(user)]);
         try {
-            return await this.geometry.build(files, overrides, profile, true);
+            return await this.geometry.build(projectId, files, overrides, profile, true);
         } catch (err) {
             const e = workerFailure(err);
             throw new UserFacingError(`${e.type}: ${e.message}`);
@@ -377,7 +377,7 @@ export class Workspace {
                 const files = await this.store.getFiles(projectId);
                 let edit;
                 try {
-                    edit = await this.geometry.setParamDefault(files, name, value);
+                    edit = await this.geometry.setParamDefault(projectId, files, name, value);
                 } catch (err) {
                     throw new UserFacingError(err instanceof Error ? err.message : String(err));
                 }
@@ -468,7 +468,7 @@ export class Workspace {
     async describe(user: User, projectId: string, seq: number, entities: EntityRef[]): Promise<EntityDescriptor[]> {
         const v = await this.version(projectId, seq);
         try {
-            return await this.geometry.describe(v.files, v.overrides, v.profile, entities);
+            return await this.geometry.describe(projectId, v.files, v.overrides, v.profile, entities);
         } catch (err) {
             const e = workerFailure(err);
             throw new UserFacingError(`Could not describe the selection: ${e.message}`);
@@ -502,7 +502,7 @@ export class Workspace {
         const latest = await this.version(link.projectId);
         if (latest.seq === link.seq) return { link, latest, matches: null };
         try {
-            const matches = await this.geometry.match(latest.files, latest.overrides, latest.profile, link.entities);
+            const matches = await this.geometry.match(link.projectId, latest.files, latest.overrides, latest.profile, link.entities);
             return { link, latest, matches };
         } catch (err) {
             const e = workerFailure(err);
@@ -531,7 +531,7 @@ export class Workspace {
         events.emit({ type: "build.started", projectId }, to);
         let result: WorkerBuildResult;
         try {
-            result = await this.geometry.build(files, {}, profile);
+            result = await this.geometry.build(projectId, files, {}, profile);
         } catch (err) {
             const error = workerFailure(err);
             events.emit({ type: "build.finished", projectId, ok: false, version: null, error }, to);
@@ -622,7 +622,7 @@ export class Workspace {
         const outPath = path.join(config.exportDir, `${slugify(project.name)}-v${v.seq}${suffix}.${format}`);
         fs.mkdirSync(config.exportDir, { recursive: true });
         try {
-            const out = await this.geometry.export(v.files, v.overrides, v.profile, format, outPath, parts, plate);
+            const out = await this.geometry.export(projectId, v.files, v.overrides, v.profile, format, outPath, parts, plate);
             return { ...out, version: v.seq };
         } catch (err) {
             const e = workerFailure(err);
@@ -646,7 +646,7 @@ export class Workspace {
     async query(user: User, projectId: string, code: string, seq?: number): Promise<string> {
         const [v, working] = await Promise.all([this.version(projectId, seq), this.store.getFiles(projectId)]);
         try {
-            const out = await this.geometry.query(v.files, v.overrides, v.profile, code);
+            const out = await this.geometry.query(projectId, v.files, v.overrides, v.profile, code);
             const lines: string[] = [];
             if (!seq && !sameFiles(working, v.files))
                 lines.push(`(Ran against v${v.seq}. The working files have unbuilt edits; call build first to query them.)`);

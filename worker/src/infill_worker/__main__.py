@@ -25,8 +25,11 @@ def main() -> None:
 
     # Import after the redirect: OCCT can print during import.
     from infill_worker import build as builder
+    from infill_worker import guard
     from infill_worker.export import export
     from infill_worker.params import ParamEditError, set_param_default
+
+    guard.install()
 
     def send(msg: dict[str, Any]) -> None:
         out.write(json.dumps(msg, separators=(",", ":")) + "\n")
@@ -73,7 +76,6 @@ def main() -> None:
                     params.get("overrides", {}),
                     params.get("profile"),
                     params["format"],
-                    params["path"],
                     params.get("parts"),
                     params.get("plate"),
                 )

@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 import infill
+from infill_worker import guard
 from infill_worker.assembly import check_assembly
 from infill_worker.design import BuiltPart, Design, DesignError, from_model
 from infill_worker.entities import describe, match
@@ -160,11 +161,14 @@ def execute(files: dict[str, str], overrides: dict[str, Any], profile: dict[str,
         code = compile(files[ENTRY], str(entry_path), "exec")
         with contextlib.redirect_stdout(captured), pywarnings.catch_warnings(record=True) as caught:
             pywarnings.simplefilter("always")
-            exec(code, module_globals)
+            with guard.user_code():
+                exec(code, module_globals)
             model_fn = module_globals.get("model")
             if isinstance(model_fn, types.FunctionType):
                 try:
-                    design = from_model(model_fn(), ctx)
+                    with guard.user_code():
+                        returned = model_fn()
+                    design = from_model(returned, ctx)
                 except DesignError as exc:
                     exc.where = exc.where or (model_fn.__code__.co_filename, model_fn.__code__.co_firstlineno)
                     raise
@@ -420,9 +424,10 @@ def run_query(files: dict[str, str], overrides: dict[str, Any], profile: dict[st
     try:
         with contextlib.redirect_stdout(captured), pywarnings.catch_warnings():
             pywarnings.simplefilter("ignore")
-            exec(compile(tree, "<query>", "exec"), ns)
-            if trailing is not None:
-                value = eval(compile(trailing, "<query>", "eval"), ns)
+            with guard.user_code():
+                exec(compile(tree, "<query>", "exec"), ns)
+                if trailing is not None:
+                    value = eval(compile(trailing, "<query>", "eval"), ns)
     except Exception as exc:  # noqa: BLE001
         tbe = traceback.TracebackException.from_exception(exc)
         first = next((i for i, fr in enumerate(tbe.stack) if fr.filename == "<query>"), 0)
