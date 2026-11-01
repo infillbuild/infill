@@ -11,7 +11,9 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as WorkbenchRouteImport } from './routes/_workbench'
+import { Route as ConsentRouteImport } from './routes/consent'
 import { Route as RenderRouteImport } from './routes/render'
+import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as WorkbenchProjectsRouteImport } from './routes/_workbench/projects'
 import { Route as WorkbenchLLinkIdRouteImport } from './routes/_workbench/l.$linkId'
 import { Route as WorkbenchPProjectIdRouteImport } from './routes/_workbench/p.$projectId'
@@ -25,9 +27,19 @@ const WorkbenchRoute = WorkbenchRouteImport.update({
   id: '/_workbench',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ConsentRoute = ConsentRouteImport.update({
+  id: '/consent',
+  path: '/consent',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const RenderRoute = RenderRouteImport.update({
   id: '/render',
   path: '/render',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SignInRoute = SignInRouteImport.update({
+  id: '/sign-in',
+  path: '/sign-in',
   getParentRoute: () => rootRouteImport,
 } as any)
 const WorkbenchProjectsRoute = WorkbenchProjectsRouteImport.update({
@@ -48,14 +60,18 @@ const WorkbenchPProjectIdRoute = WorkbenchPProjectIdRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/consent': typeof ConsentRoute
   '/render': typeof RenderRoute
+  '/sign-in': typeof SignInRoute
   '/projects': typeof WorkbenchProjectsRoute
   '/l/$linkId': typeof WorkbenchLLinkIdRoute
   '/p/$projectId': typeof WorkbenchPProjectIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/consent': typeof ConsentRoute
   '/render': typeof RenderRoute
+  '/sign-in': typeof SignInRoute
   '/projects': typeof WorkbenchProjectsRoute
   '/l/$linkId': typeof WorkbenchLLinkIdRoute
   '/p/$projectId': typeof WorkbenchPProjectIdRoute
@@ -64,21 +80,39 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/_workbench': typeof WorkbenchRouteWithChildren
+  '/consent': typeof ConsentRoute
   '/render': typeof RenderRoute
+  '/sign-in': typeof SignInRoute
   '/_workbench/projects': typeof WorkbenchProjectsRoute
   '/_workbench/l/$linkId': typeof WorkbenchLLinkIdRoute
   '/_workbench/p/$projectId': typeof WorkbenchPProjectIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/render' | '/projects' | '/l/$linkId' | '/p/$projectId'
+  fullPaths:
+    | '/'
+    | '/consent'
+    | '/render'
+    | '/sign-in'
+    | '/projects'
+    | '/l/$linkId'
+    | '/p/$projectId'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/render' | '/projects' | '/l/$linkId' | '/p/$projectId'
+  to:
+    | '/'
+    | '/consent'
+    | '/render'
+    | '/sign-in'
+    | '/projects'
+    | '/l/$linkId'
+    | '/p/$projectId'
   id:
     | '__root__'
     | '/'
     | '/_workbench'
+    | '/consent'
     | '/render'
+    | '/sign-in'
     | '/_workbench/projects'
     | '/_workbench/l/$linkId'
     | '/_workbench/p/$projectId'
@@ -87,7 +121,9 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   WorkbenchRoute: typeof WorkbenchRouteWithChildren
+  ConsentRoute: typeof ConsentRoute
   RenderRoute: typeof RenderRoute
+  SignInRoute: typeof SignInRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -106,11 +142,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WorkbenchRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/consent': {
+      id: '/consent'
+      path: '/consent'
+      fullPath: '/consent'
+      preLoaderRoute: typeof ConsentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/render': {
       id: '/render'
       path: '/render'
       fullPath: '/render'
       preLoaderRoute: typeof RenderRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sign-in': {
+      id: '/sign-in'
+      path: '/sign-in'
+      fullPath: '/sign-in'
+      preLoaderRoute: typeof SignInRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_workbench/projects': {
@@ -156,7 +206,9 @@ const WorkbenchRouteWithChildren = WorkbenchRoute._addFileChildren(
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   WorkbenchRoute: WorkbenchRouteWithChildren,
+  ConsentRoute: ConsentRoute,
   RenderRoute: RenderRoute,
+  SignInRoute: SignInRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

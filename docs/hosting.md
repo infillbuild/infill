@@ -13,10 +13,10 @@ This document says where the code stands (assessed 2026-10-25, updated as steps 
 - **Web app.** TanStack Start, with the workbench routes client-only (`ssr: false` on the `_workbench` layout), so public pages can be server-rendered beside them on the same origin. Every API call goes to the same origin with `credentials: "include"`, so a session cookie works as soon as there is sign-in. The WebSocket switches to `wss` over https, and server-side loaders get an absolute API URL (`INFILL_API_URL`). The `_workbench` layout is where the sign-in guard goes.
 - **MCP.** MCP TypeScript SDK v2, speaking the 2026-07-28 protocol and answering 2025-era clients too. No session: a fresh server per request, every tool takes the project, and the `since_last` cursor lives in the store. Links, viewer URLs and the MCP URL come from `INFILL_PUBLIC_URL`.
 - **The trust boundary.** The server never runs agent-written code; the worker gets files in, sends results out and holds no state. Hosting changes how strongly the worker is isolated, not where the boundary is.
-- **Users and owners (step 1).** Users are Better Auth's, in the same database; every project has an owner, and every API route, MCP tool and event is scoped to who may see it. Locally a built-in user owns everything and nobody signs in; with `INFILL_SIGN_IN=1`, the browser API and WebSocket need a Better Auth session (MCP clients can't sign in until step 4).
+- **Users and owners (step 1).** Users are Better Auth's, in the same database; every project has an owner, and every API route, MCP tool and event is scoped to who may see it. Locally a built-in user owns everything and nobody signs in; with `INFILL_SIGN_IN=1`, people sign in on the web app and MCP clients sign in as them over OAuth (step 4).
 - **Async store (step 2).** Kysely over `node:sqlite`: typed queries, one connection shared with Better Auth, Kysely's migrator. Postgres is a dialect behind the same instance.
 - **Worker isolation (step 3, prototype).** A pool of geometry workers, each in a sandbox (macOS's locally, a container for hosting) with no network, no files outside its scratch folder, and memory and time limits; exports come back over the protocol.
-- **The edge (step 4, first part).** The server answers to the hosts its configuration names (the public URL's, localhost, `INFILL_ALLOWED_HOSTS`) and only same-origin or public-URL pages. Exports are links that need no session and last a day, so a remote agent or Bambu Studio can download them; a server elsewhere opens Bambu Studio through its link instead of `open -a`, and the worker image carries Bambu Studio's presets.
+- **Sign-in and the edge (step 4).** People sign in on the web app (email and password, GitHub and Google where configured), and MCP clients sign in as them over OAuth. The server answers to the hosts its configuration names (the public URL's, localhost, `INFILL_ALLOWED_HOSTS`) and only same-origin or public-URL pages. Exports are links that need no session and last a day, so a remote agent or Bambu Studio can download them; a server elsewhere opens Bambu Studio through its link instead of `open -a`, and the worker image carries Bambu Studio's presets.
 
 ### Not ready
 
@@ -40,7 +40,7 @@ The order puts the changes that touch the most code first, while they are still 
 - **Every project has an owner** (`projects.owner_id`); versions, files, meshes, links and changes belong to their project. `Workspace.resolveProject(user, ref)` is the access check, and a project that isn't the caller's gets the same "No project" answer as one that doesn't exist. Links check their project the same way.
 - **The key/value `state` table is gone:** the printer and material are per user (`user_settings`), the edit lock is columns on `projects`, and the `since_last` cursor is per user and project (`agent_cursors`).
 - **Events** are addressed to the users who may see them, and each WebSocket subscribes as its user.
-- **Who is calling:** the local user while sign-in is off; with `INFILL_SIGN_IN=1`, the Better Auth session for the browser API and WebSocket (401 without one). `/mcp` acts for the local user and, with sign-in required, refuses every request until MCP clients can sign in (step 4).
+- **Who is calling:** the local user while sign-in is off; with `INFILL_SIGN_IN=1`, the Better Auth session for the browser API and WebSocket (401 without one). `/mcp` acts for the local user, or with sign-in required for the user of the OAuth access token (step 4).
 - **Project ids** are the name plus 10 random characters.
 - **Mesh responses** are cached privately; the agent renderer serves its page's mesh requests itself, so they never reach the access-checked route.
 
@@ -120,7 +120,20 @@ Before this step (one worker started through `uv run`, no sandbox) builds and pr
 - sign-in for people: the methods (social or magic link rather than passwords; email and password sign-up is open while sign-in is required, for now), real sign-in and consent pages, and the guard in the `_workbench` layout. The API and WebSocket already check the session (step 1).
 - remote MCP with OAuth, so Claude Code connects as the user: the setup from the sign-in test (§4) with real sign-in and consent pages, and a choice about whether to keep answering 2025-era clients
 
-**Done when:** you can sign in at a non-localhost URL, connect Claude Code over OAuth, and export or open a plate in the slicer from another machine.
+**Landed (sign-in, 2026-11-01):**
+
+- **Sign-in pages** in the web app (`/sign-in`, `/consent`), in its own look: email and password (sign-up included), plus "Continue with GitHub" and "with Google" for the providers whose OAuth app is configured (`INFILL_GITHUB_CLIENT_ID` and `_SECRET`, likewise Google). The `_workbench` layout sends people without a session to `/sign-in` and back after; the projects page has an account menu with "Sign out". `/api/config` is public and says whether sign-in is required and which providers there are.
+- **MCP over OAuth,** the setup from the sign-in test with real pages: Better Auth's `mcp()` plugin is the authorization server, `cimd()` lets MCP 2026-07-28 clients register by their metadata document (no open registration), and `jwt()` issues access tokens bound to `/mcp`. `/mcp` without a valid token answers 401 with the protected resource metadata; with one, the request acts for the token's user. The sign-in page names the client ("to continue to Claude Code"), and the consent page says what it may do.
+- **2025-era MCP clients** are still answered: most clients still speak that protocol, and they sign in the same way.
+- **Checked by** `npm run owners` (an MCP client goes through discovery, the sign-in page, consent, the code exchange with PKCE, and calls a tool as Alice) and by hand in the browser: an authorization request with Claude Code's real client ID metadata document, sign-in, consent, the token exchange and a tool call with the token.
+
+**Left:**
+
+- magic links (and email verification and password reset), once there is an email provider
+- sign-up is open to anyone who can reach the server; invitations or an allow-list before a public launch
+- the server fetches its own JWKS through the public URL to check access tokens (cached for a while); a deployment has to be able to reach itself there
+
+**Done when:** you can sign in at a non-localhost URL, connect Claude Code over OAuth, and export or open a plate in the slicer from another machine. Everything is in place; it gets tried for real with the staging deployment (step 5).
 
 ### Step 5: Deploy
 
@@ -144,15 +157,16 @@ Before this step (one worker started through `uv run`, no sandbox) builds and pr
 
 - **Sign-in: Better Auth** (2026-10-25, after the test below). The constraint that matters most is MCP: Claude Code signs in through OAuth, and the 2026-07-28 spec prefers client ID metadata documents (CIMD) over dynamic client registration. Better Auth keeps users in our database next to what they own, needs no outside account (so Infill stays self-hostable), and its MCP plugin makes our server the OAuth authorization server. The alternative was a hosted provider (Clerk, Auth0, WorkOS).
 
+- **How people sign in** (2026-11-01): email and password always, since they work without any outside service (Infill stays self-hostable), and GitHub and Google where an OAuth app is configured. Magic links wait for an email provider, which email verification and password reset need too.
+
 **Not decided yet:**
 
-- how people sign in (social, magic link, passwords) and what the sign-in pages look like
 - hosting provider: step 3 recommends containers with gVisor, so a host where gVisor runs
 - how the community and sharing work
 
 ### Sign-in test: Better Auth and Claude Code (2026-10-25)
 
-Better Auth 1.7.11 with `jwt()`, `mcp()` and `cimd()` (metadata profile `mcp-2026-07-28`), on the store's SQLite database through `node:sqlite`, as a spike behind a flag. Result: Claude Code 2.1.309 signed in and used the tools. Step 1 kept Better Auth as the user model and its sessions; MCP sign-in (`jwt()`, `mcp()`, `cimd()`, `requireMcpAuth`) comes back in step 4 together with real sign-in and consent pages, which the test only had as placeholders.
+Better Auth 1.7.11 with `jwt()`, `mcp()` and `cimd()` (metadata profile `mcp-2026-07-28`), on the store's SQLite database through `node:sqlite`, as a spike behind a flag. Result: Claude Code 2.1.309 signed in and used the tools. Step 1 kept Better Auth as the user model and its sessions; step 4 brought back MCP sign-in (`jwt()`, `mcp()`, `cimd()`, `requireMcpAuth`) with real sign-in and consent pages in place of the test's placeholders.
 
 - **Discovery:** `/mcp` without a token answers 401 with `WWW-Authenticate: Bearer resource_metadata=…`; the protected resource metadata names `…/api/auth` as the authorization server, whose metadata advertises CIMD and no registration endpoint. Better Auth answers these documents itself once Fastify forwards `/.well-known/oauth-*` and `/api/auth/*` to it.
 - **Registration:** Claude Code identified itself by CIMD (`https://claude.ai/oauth/claude-code-client-metadata`, PKCE S256, `resource=…/mcp`). Better Auth fetched the document and stored it as a public client named "Claude Code" with loopback redirect URIs. No dynamic client registration needed.

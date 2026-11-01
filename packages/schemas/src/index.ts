@@ -413,11 +413,21 @@ export function describeProfile(p: PrinterProfile): string {
 // Browser API replies (the server declares them as response schemas; the web app reads their types)
 // ---------------------------------------------------------------------------
 
+export const SIGN_IN_PROVIDERS = ["github", "google"] as const;
+export type SignInProvider = (typeof SIGN_IN_PROVIDERS)[number];
+
 /**
- * GET /api/config: how this server is set up, for the app: where agents connect, and how exports reach the slicer.
- * `opensSlicer`: the server opens it itself (Infill runs on the user's machine); otherwise the browser opens a link.
+ * GET /api/config: how this server is set up, for the app: where agents connect, how exports reach the slicer, and how
+ * people sign in. `opensSlicer`: the server opens it itself (Infill runs on the user's machine); otherwise the browser
+ * opens a link. `signIn.required` false: nobody signs in (the built-in local user); `providers`: social sign-in offered
+ * besides email and password.
  */
-export const ServerConfigSchema = z.object({ mcpUrl: z.string(), slicerApp: z.string(), opensSlicer: z.boolean() });
+export const ServerConfigSchema = z.object({
+    mcpUrl: z.string(),
+    slicerApp: z.string(),
+    opensSlicer: z.boolean(),
+    signIn: z.object({ required: z.boolean(), providers: z.array(z.enum(SIGN_IN_PROVIDERS)) }),
+});
 export type ServerConfig = z.infer<typeof ServerConfigSchema>;
 
 /** GET /api/profile: the caller's printer profile and what can be picked. */
