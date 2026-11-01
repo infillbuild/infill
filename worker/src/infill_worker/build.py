@@ -21,18 +21,13 @@ from typing import Any
 
 import infill
 from infill_worker.assembly import check_assembly
-from infill_worker.design import BuiltPart, Design, DesignError, from_legacy, from_model
+from infill_worker.design import BuiltPart, Design, DesignError, from_model
 from infill_worker.entities import describe, match
 from infill_worker.plates import layout
 from infill_worker.printability import check_printing, matrix, print_location
 from infill_worker.tessellate import tessellate_part
 
 ENTRY = "model.py"
-LEGACY_NOTE = (
-    "This script uses the older part(shape, name) form: each part is one instance, printed as modeled. "
-    "Define model() returning infill.Assembly(...) to choose print orientations, place copies and declare joints "
-    '(docs topic "model").'
-)
 
 
 @dataclass
@@ -73,7 +68,10 @@ def run_build(files: dict[str, str], overrides: dict[str, Any], profile: dict[st
             "params": exc.params,
             "warnings": [],
             "problems": [],
-            "notes": [],
+            "assembly": None,
+            "instances": [],
+            "joints": [],
+            "plates": [],
             "stdout": exc.stdout,
             "error": exc.info,
             "mesh": None,
@@ -94,7 +92,7 @@ def run_build(files: dict[str, str], overrides: dict[str, Any], profile: dict[st
         mesh, faces = tessellate_part(p.name, p.color, p.shape)
         meshes.append(mesh)
         count = sum(1 for i in design.instances if i.part is p)
-        report = check_printing(p, faces, prof, count, legacy=design.legacy, preview=preview)
+        report = check_printing(p, faces, prof, count, preview=preview)
         summary.update(report.fields)
         warnings.extend(report.warnings)
         problems.extend(report.problems)
@@ -111,8 +109,7 @@ def run_build(files: dict[str, str], overrides: dict[str, Any], profile: dict[st
         "params": build.params,
         "warnings": warnings,
         "problems": problems,
-        "notes": [LEGACY_NOTE] if design.legacy else [],
-        "assembly": {"name": design.name, "legacy": design.legacy},
+        "assembly": {"name": design.name},
         "instances": assembled.instances,
         "joints": assembled.joints,
         "plates": [
@@ -187,26 +184,18 @@ def execute(files: dict[str, str], overrides: dict[str, Any], profile: dict[str,
 
     warnings = _python_warnings(caught, workdir)
     if design is None:
-        registered = [(p.name, p.color, p.shape) for p in ctx.parts]
-        if not registered:
-            registered = _fallback_parts(module_globals)
-            if registered:
-                names = ", ".join(name for name, _, _ in registered)
-                warnings.append(f"No model() or part() found, so top-level shapes were used: {names}. Define model() returning infill.Assembly(...).")
-        if not registered:
-            raise ModelError(
-                _error(
-                    "NoPartsError",
-                    'The model ran but defined no parts. Define model() returning infill.Assembly("Name", [infill.Part("Body", shape)]).',
-                    None,
-                    None,
-                    None,
-                    "",
-                ),
-                captured.getvalue(),
-                _params(ctx),
-            )
-        design = from_legacy(registered)
+        raise ModelError(
+            _error(
+                "NoModelError",
+                'The script defines no model(). Define model() returning infill.Assembly("Name", [infill.Part("Body", shape)]).',
+                None,
+                None,
+                None,
+                "",
+            ),
+            captured.getvalue(),
+            _params(ctx),
+        )
     if not design.instances:
         raise ModelError(
             _error("NoPartsError", f"The assembly {design.name!r} has no items. Add infill.Part objects or part.at(...) instances.", None, None, None, ""),
@@ -252,25 +241,6 @@ def _plate_counts(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 # ---------------------------------------------------------------------------
-
-
-def _fallback_parts(module_globals: dict[str, Any]) -> list[tuple[str, str | None, Any]]:
-    out: list[tuple[str, str | None, Any]] = []
-    for name, value in module_globals.items():
-        if name.startswith("_"):
-            continue
-        shape = value.part if hasattr(value, "part") and not hasattr(value, "wrapped") else value
-        if not hasattr(shape, "wrapped") or not hasattr(shape, "solids"):
-            continue
-        try:
-            if len(shape.solids()) == 0:
-                continue
-        except Exception:  # noqa: BLE001
-            continue
-        if any(o[2] is shape for o in out):
-            continue
-        out.append((name, None, shape))
-    return out
 
 
 def _python_warnings(caught: list[pywarnings.WarningMessage], workdir: Path) -> list[str]:

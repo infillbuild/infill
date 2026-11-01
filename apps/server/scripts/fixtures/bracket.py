@@ -5,7 +5,7 @@ so the clip ring needs no support. The screw holes run horizontally (along Y).
 """
 
 from build123d import *
-from infill import param, part
+from infill import Part, param
 
 pipe_d = param("pipe_d", 32.0, unit="mm", min=10, max=80, doc="Pipe outer diameter")
 clearance = param("clearance", 0.3, unit="mm", min=0, max=1, doc="Radial clearance around the pipe")
@@ -54,4 +54,6 @@ with BuildPart() as bracket:
     # Small bottom chamfer against elephant's foot.
     chamfer(bracket.edges().group_by(Axis.Z)[0], length=0.4)
 
-part(bracket.part, name="Bracket", color="#4C8BF5")
+
+def model():
+    return Part("Bracket", bracket.part, color="#4C8BF5")

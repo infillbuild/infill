@@ -6,7 +6,6 @@ import { setupAuth, type Auth } from "./auth.ts";
 import { config } from "./config.ts";
 import { migrate, openDatabase } from "./db.ts";
 import { GeometryWorker } from "./geometry.ts";
-import { migrateLegacyData } from "./migrate.ts";
 import { serveOpenApi } from "./openapi.ts";
 import { authentication } from "./plugins/authentication.ts";
 import { errors } from "./plugins/errors.ts";
@@ -53,13 +52,11 @@ export async function createApp(options: { web?: boolean } = {}): Promise<Infill
     app.setValidatorCompiler(validatorCompiler);
     app.setSerializerCompiler(serializerCompiler);
 
-    const migrated = migrateLegacyData();
-    if (migrated) app.log.warn(migrated);
     fs.mkdirSync(config.dataDir, { recursive: true });
     const db = await openDatabase(config.dbPath);
-    // Better Auth first: our migrations give the local user what existed before owners.
+    // Better Auth first: our tables reference its `user` table.
     const { auth, localUser } = await setupAuth(db);
-    await migrate(db, localUser.id);
+    await migrate(db);
     const geometry = new GeometryWorker(app.log);
     const workspace = new Workspace(new Store(db), geometry);
     const renderer = new AgentRenderer((projectId, seq) => workspace.meshJson(projectId, seq), app.log);

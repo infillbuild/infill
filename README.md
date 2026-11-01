@@ -95,7 +95,6 @@ Browser ◀──WebSocket─────┘ live events, meshes
     - `part.at(Pos(...) * Rot(...))` places more copies; count = instances, `spares=` adds print-only extras.
     - Joints (`press`, `snug`, `sliding`, `loose`, `glue`, `screw`, `rest`, `hinge`) are checked: fits against `infill.clearance(kind)`, contact, and a hinge sweep.
     - `infill.clearance("sliding")` (also `press`, `snug`, `loose`) returns the per-side gap for the printer and material picked in the browser.
-    - Older scripts with `part(shape, name=...)` and no `model()` still build: each part is one instance, printed as modeled. The examples in `examples/` use the new form.
 
 - **Agent code only runs in the Python worker.** The server holds all state. The worker isn't sandboxed: model scripts run with your user's rights, like any script you run yourself.
 - **The agent sees what you see.** Its renders come from the same three.js scene package as the browser viewport, run in headless Chrome.

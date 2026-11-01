@@ -3,13 +3,15 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import Fastify from "fastify";
 import { DEFAULT_PROFILE } from "@infill/schemas";
 import { DOCS, DOC_TOPICS } from "../src/docs.ts";
 import { GeometryWorker } from "../src/geometry.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const TRIVIAL = "from build123d import *\nimport infill\n\ndef model():\n    return infill.Part('X', Box(1, 1, 1))\n";
-const worker = new GeometryWorker();
+// The worker logs through a Fastify logger, as in the server; only its warnings and errors matter here.
+const worker = new GeometryWorker(Fastify({ logger: { level: "warn" } }).log);
 let failures = 0;
 
 for (const topic of DOC_TOPICS) {
@@ -25,7 +27,7 @@ for (const topic of DOC_TOPICS) {
                 // Examples teach by example: they must come out clean.
                 const bad = [...res.problems, ...res.joints.filter((j) => !j.ok).map((j) => `${j.a} ↔ ${j.b} (${j.kind}): ${j.state}`)];
                 if (bad.length) throw new Error(bad.join("\n"));
-                const parts = res.parts.map((p) => `${p.name} ×${p.count ?? 1} (${p.printDown}, supports ${p.supports ?? "?"})`).join(", ");
+                const parts = res.parts.map((p) => `${p.name} ×${p.count} (${p.printDown}, supports ${p.supports ?? "?"})`).join(", ");
                 const joints = res.joints.map((j) => `${j.kind} ✓`).join(", ");
                 console.log(`✓ ${label}: ${parts}${joints ? `; joints: ${joints}` : ""}${res.warnings.length ? `; ${res.warnings.length} warning(s)` : ""}`);
             } else if (code.includes("parts[") || code.includes("instances[")) {

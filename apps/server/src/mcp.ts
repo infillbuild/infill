@@ -429,7 +429,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             const labels = r.instances.length > 1 || r.parts.length > 1;
             const png = await renderer.render({ projectId, seq, display: { labels } });
             const out: Content[] = [{ type: "text", text }, image(png)];
-            const differs = r.parts.some((p) => p.printDown && p.printDown !== "-Z") || r.instances.some((i) => i.rotation.some((a) => a !== 0));
+            const differs = r.parts.some((p) => p.printDown !== "-Z") || r.instances.some((i) => i.rotation.some((a) => a !== 0));
             if (differs && r.plates.length) {
                 const plate = await renderer.render({ projectId, seq, views: ["iso", "top"], display: { labels }, layout: { kind: "plate", index: 1 } });
                 const more = r.plates.length > 1 ? ` (of ${r.plates.length}; render(layout="plates", plate=n) for the others)` : "";
@@ -557,7 +557,6 @@ export function formatBuild(outcome: BuildOutcome): string {
         }
         if (result.problems.length) lines.push(`Problems:\n${result.problems.map((w) => `- ${w}`).join("\n")}`);
         lines.push(result.warnings.length ? `Warnings:\n${result.warnings.map((w) => `- ${w}`).join("\n")}` : "Warnings: none");
-        if (result.notes.length) lines.push(`Notes:\n${result.notes.map((w) => `- ${w}`).join("\n")}`);
     }
     if (result.stdout.trim()) lines.push(`stdout:\n${truncate(result.stdout.trim(), 2000)}`);
     return lines.join("\n");
@@ -580,19 +579,15 @@ function headline(r: BuildOutcome["result"]): string {
 
 function formatParts(parts: BuildOutcome["result"]["parts"]): string {
     if (parts.length === 0) return "Parts: none";
-    const oriented = parts.some((p) => p.printDown);
     const materials = new Set(parts.map((p) => p.material));
-    return (
-        (oriented ? "Parts (checked in print orientation; locations are model coordinates):\n" : "Parts:\n") +
-        parts.map((p) => (p.printDown ? orientedPart(p, materials.size > 1) : legacyPart(p))).join("\n")
-    );
+    return "Parts (checked in print orientation; locations are model coordinates):\n" + parts.map((p) => formatPart(p, materials.size > 1)).join("\n");
 }
 
-function orientedPart(p: BuildOutcome["result"]["parts"][number], showMaterial: boolean): string {
-    const count = `×${p.count ?? 1}${p.spares ? ` + ${p.spares} spare${p.spares === 1 ? "" : "s"}` : ""}`;
-    const [x, y, z] = p.printSize ?? p.size;
+function formatPart(p: BuildOutcome["result"]["parts"][number], showMaterial: boolean): string {
+    const count = `×${p.count}${p.spares ? ` + ${p.spares} spare${p.spares === 1 ? "" : "s"}` : ""}`;
+    const [x, y, z] = p.printSize;
     const facts = [
-        `print_down ${p.printDown} → ${f(x)} × ${f(y)} × ${f(z)} mm as printed, fits build volume ${p.fitsBuildVolume === false ? "✗" : "✓"}`,
+        `print_down ${p.printDown} → ${f(x)} × ${f(y)} × ${f(z)} mm as printed, fits build volume ${p.fitsBuildVolume ? "✓" : "✗"}`,
         `${(p.volume / 1000).toFixed(2)} cm³, ${p.solids} solid${p.solids === 1 ? "" : "s"}${p.valid ? "" : ", INVALID"}`,
     ];
     if (p.supports) {
@@ -604,24 +599,14 @@ function orientedPart(p: BuildOutcome["result"]["parts"][number], showMaterial: 
         facts.push(supports);
     }
     if (p.thinnestWall != null) facts.push(`thinnest wall ${p.thinnestWall.toFixed(2)} mm (min ${(p.minWall ?? 0.8).toFixed(2)})`);
-    if (showMaterial && p.material) facts.push(p.material);
+    if (showMaterial) facts.push(p.material);
     return `- ${p.name} ${count}: ${facts.join("; ")}`;
-}
-
-function legacyPart(p: BuildOutcome["result"]["parts"][number]): string {
-    const [x, y, z] = p.size;
-    const [mx, my, mz] = p.bboxMin;
-    const checks = [
-        p.thinnestWall != null ? `thinnest wall ${p.thinnestWall.toFixed(2)} mm` : "",
-        p.overhangArea ? `overhang ${Math.round(p.overhangArea)} mm²` : "",
-    ].filter(Boolean);
-    return `- ${p.name}: ${f(x)} × ${f(y)} × ${f(z)} mm (min corner ${f(mx)}, ${f(my)}, ${f(mz)}), volume ${(p.volume / 1000).toFixed(2)} cm³, ${p.solids} solid${p.solids === 1 ? "" : "s"}, ${p.faces} faces${p.valid ? "" : ", INVALID"}${checks.length ? `, ${checks.join(", ")}` : ""}`;
 }
 
 function formatAssembly(r: BuildOutcome["result"]): string[] {
     const lines: string[] = [];
     if (r.instances.length) {
-        lines.push(r.assembly?.legacy ? "Instances (as modeled):" : `Instances (assembled${r.assembly ? ` "${r.assembly.name}"` : ""}):`);
+        lines.push(`Instances (assembled${r.assembly ? ` "${r.assembly.name}"` : ""}):`);
         for (const i of r.instances) {
             const at = `at (${i.position.map(f).join(", ")})`;
             const rot = i.rotation.some((a) => a !== 0) ? `, rotated (${i.rotation.map(f).join(", ")})°` : "";

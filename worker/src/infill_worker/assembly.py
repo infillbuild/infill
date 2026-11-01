@@ -59,12 +59,9 @@ def check_assembly(design: Design, profile: Any, *, preview: bool) -> AssemblyRe
             if vol <= MIN_OVERLAP:
                 continue
             overlap[frozenset((id(a), id(b)))] = vol
-            if design.legacy:
-                report.warnings.append(f"{a.name} and {b.name} overlap by {vol:.3f} mm³ where modeled ({where}).")
-            else:
-                report.problems.append(
-                    f"{a.name} and {b.name} overlap by {vol:.3f} mm³ in the assembly ({where}). Printed parts can't occupy the same space."
-                )
+            report.problems.append(
+                f"{a.name} and {b.name} overlap by {vol:.3f} mm³ in the assembly ({where}). Printed parts can't occupy the same space."
+            )
 
     # Joints.
     joined = {frozenset((id(j.a), id(j.b))) for j in design.joints}
@@ -79,22 +76,21 @@ def check_assembly(design: Design, profile: Any, *, preview: bool) -> AssemblyRe
         elif info["ok"] and info.get("gap", 0) > 2.0 and j.kind != "hinge":
             report.warnings.append(f"{label}: the parts are {info['gap']} mm apart in the assembly. Are they placed where they connect?")
 
-    # Touching without a joint (old-style scripts have no joints, so skip them).
-    if not design.legacy:
-        for x in range(len(insts)):
-            for y in range(x + 1, len(insts)):
-                a, b = insts[x], insts[y]
-                pair = frozenset((id(a), id(b)))
-                if pair in joined or pair in overlap or not _boxes_near(boxes[id(a)], boxes[id(b)], NEAR):
-                    continue
-                d, pa, pb = shapes[id(a)].distance_to_with_closest_points(shapes[id(b)])
-                if d < NEAR:
-                    at = (pa + pb) / 2
-                    report.warnings.append(
-                        f"{a.name} and {b.name} touch ({'0.00' if d < CONTACT else f'{d:.2f}'} mm apart) near "
-                        f"({_n(at.X)}, {_n(at.Y)}, {_n(at.Z)}) but have no joint. Declare how they connect, "
-                        f'e.g. infill.Joint(a, b, "rest"), or move them apart.'
-                    )
+    # Touching without a joint.
+    for x in range(len(insts)):
+        for y in range(x + 1, len(insts)):
+            a, b = insts[x], insts[y]
+            pair = frozenset((id(a), id(b)))
+            if pair in joined or pair in overlap or not _boxes_near(boxes[id(a)], boxes[id(b)], NEAR):
+                continue
+            d, pa, pb = shapes[id(a)].distance_to_with_closest_points(shapes[id(b)])
+            if d < NEAR:
+                at = (pa + pb) / 2
+                report.warnings.append(
+                    f"{a.name} and {b.name} touch ({'0.00' if d < CONTACT else f'{d:.2f}'} mm apart) near "
+                    f"({_n(at.X)}, {_n(at.Y)}, {_n(at.Z)}) but have no joint. Declare how they connect, "
+                    f'e.g. infill.Joint(a, b, "rest"), or move them apart.'
+                )
     return report
 
 

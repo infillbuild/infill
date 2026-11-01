@@ -139,8 +139,8 @@ type PartEntry = {
     /** B-rep edge polylines (xyz) and per-edge [firstPoint, pointCount]. */
     edgePoints: Float32Array;
     edgeRanges: [number, number][];
-    /** B-rep vertex positions (xyz), or null for meshes from before M3. */
-    vertices: Float32Array | null;
+    /** B-rep vertex positions (xyz). */
+    vertices: Float32Array;
     /** Centers of closed circular edges, by edge id. */
     circles: Map<number, THREE.Vector3>;
     /** Model size, for sizing edge and vertex highlights. */
@@ -247,11 +247,11 @@ export class PartScene {
         this.hover = null;
         this.payload = payload;
         this.layout = layout;
-        const plate = layout.kind === "plate" ? plateLayouts(payload, this.defaultPlate)[layout.index - 1] : undefined;
+        const plate = payload && layout.kind === "plate" ? payload.plates[layout.index - 1] : undefined;
         this.plateSize = plate ? [plate.size[0], plate.size[1]] : this.defaultPlate;
         if (payload) {
             const byName = new Map(payload.parts.map((part, i) => [part.name, { part, i }]));
-            const placements = plate ? plate.items : instanceLayout(payload);
+            const placements = plate ? plate.items : payload.instances;
             for (const placed of placements) {
                 const found = byName.get(placed.part);
                 if (!found) continue;
@@ -273,9 +273,9 @@ export class PartScene {
         return this.setModel(this.payload, layout);
     }
 
-    /** How many plates the current model has (1 for meshes from before plates existed). */
+    /** How many plates the current model has. */
     plateCount(): number {
-        return this.payload ? plateLayouts(this.payload, this.defaultPlate).length : 0;
+        return this.payload ? this.payload.plates.length : 0;
     }
 
     /** Overlays: overhangs, highlights, section cut, labels, selection and measurement. Cheap to call repeatedly. */
@@ -336,7 +336,6 @@ export class PartScene {
         const s = new THREE.Vector2();
         for (const part of this.parts) {
             const v = part.vertices;
-            if (!v) continue;
             for (let i = 0; i < v.length / 3; i++) {
                 const p = new THREE.Vector3(v[3 * i], v[3 * i + 1], v[3 * i + 2]);
                 if (this.clipped(p) || !toScreen(p, s)) continue;
@@ -569,7 +568,7 @@ export class PartScene {
             faceRanges: part.faceRanges as [number, number][],
             edgePoints,
             edgeRanges,
-            vertices: part.vertexPositions ? transformed(decodeFloat32(part.vertexPositions), m) : null,
+            vertices: transformed(decodeFloat32(part.vertexPositions), m),
             circles: circleCenters(edgePoints, edgeRanges),
             diag: Math.max(box.getSize(new THREE.Vector3()).length(), 1),
             overlays: [],
@@ -694,7 +693,7 @@ export class PartScene {
         const d = this.display;
         const px = (n: number, part: PartEntry, fallback: number) => (this.worldPerPixel !== null ? n * this.worldPerPixel : part.diag * fallback);
         const draw = (refs: EntityRef[], opacity: number, widen: number) => {
-            // Refs without an instance (older links) show on every copy of the part.
+            // Refs without an instance show on every copy of the part.
             const grouped = new Map<PartEntry, Highlight>();
             for (const r of refs) {
                 for (const part of this.parts) {
@@ -962,18 +961,6 @@ function applySpec(camera: THREE.PerspectiveCamera, spec: CameraSpec, aspect: nu
 type Mat16 = [number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number];
 const IDENTITY: Matrix4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
-/** Instances of the assembly; meshes from before assemblies have none, so each part is one instance where modeled. */
-function instanceLayout(payload: MeshPayload): { name: string; part: string; matrix: Matrix4 }[] {
-    return payload.instances ?? payload.parts.map((p) => ({ name: p.name, part: p.name, matrix: IDENTITY }));
-}
-
-/** The plates; meshes from before plates have none, so everything is one plate, as modeled. */
-function plateLayouts(payload: MeshPayload | null, plate: [number, number]): NonNullable<MeshPayload["plates"]> {
-    if (!payload) return [];
-    if (payload.plates?.length) return payload.plates;
-    return [{ index: 1, material: "", size: [plate[0], plate[1], 256], items: payload.parts.map((p) => ({ part: p.name, name: p.name, matrix: IDENTITY })) }];
-}
-
 /** A floor grid without edges: 10 mm and 50 mm lines, antialiased, fading out with distance from the model. */
 function infiniteGrid(minor: string, major: string, center: THREE.Vector2, fade: number): THREE.Mesh {
     const material = new THREE.ShaderMaterial({
@@ -1143,7 +1130,7 @@ function entityOverlays(
         if (segments.length) out.push(tubes(segments, size.edge, material));
         else material.dispose();
     }
-    if (h.vertices?.length && part.vertices) {
+    if (h.vertices?.length) {
         for (const id of h.vertices) {
             const v = part.vertices;
             if (3 * id + 2 >= v.length) continue;

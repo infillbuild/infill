@@ -19,8 +19,8 @@ export const PartMeshSchema = z.object({
     edgePositions: z.string(),
     /** Per edge: [firstPoint, pointCount]. Index = edge id within the part. */
     edgeRanges: z.array(z.tuple([z.number(), z.number()])),
-    /** Float32Array, xyz of every B-rep vertex. Index = vertex id within the part. Missing in meshes from before M3. */
-    vertexPositions: z.string().optional(),
+    /** Float32Array, xyz of every B-rep vertex. Index = vertex id within the part. */
+    vertexPositions: z.string(),
 });
 export type PartMesh = z.infer<typeof PartMeshSchema>;
 
@@ -45,9 +45,8 @@ export type PlateLayout = z.infer<typeof PlateLayoutSchema>;
 
 export const MeshPayloadSchema = z.object({
     parts: z.array(PartMeshSchema),
-    /** Missing in meshes from before assemblies: then every part is one instance where modeled. */
-    instances: z.array(InstanceMeshSchema).optional(),
-    plates: z.array(PlateLayoutSchema).optional(),
+    instances: z.array(InstanceMeshSchema),
+    plates: z.array(PlateLayoutSchema),
     /** Assembled bounds. */
     bbox: z.object({ min: Vec3Schema, max: Vec3Schema }).nullable(),
 });
@@ -78,16 +77,16 @@ export const PartSummarySchema = z.object({
     /** Where the thinnest wall is, model coordinates. */
     thinnestAt: Vec3Schema.nullable().optional(),
     minWall: z.number().optional(),
-    // Print orientation and counts (missing in versions from before assemblies).
+    // Print orientation and counts.
     /** The part's own axis that faces the plate: -Z, +Z, -X, +X, -Y, +Y. */
-    printDown: z.string().optional(),
+    printDown: z.string(),
     /** Instances in the assembly. */
-    count: z.number().optional(),
-    spares: z.number().optional(),
-    material: z.string().optional(),
+    count: z.number(),
+    spares: z.number(),
+    material: z.string(),
     /** Size in print orientation. */
-    printSize: Vec3Schema.optional(),
-    fitsBuildVolume: z.boolean().optional(),
+    printSize: Vec3Schema,
+    fitsBuildVolume: z.boolean(),
     supports: z.enum(["none", "optional", "needed"]).optional(),
     /** Overhang area that is wide enough to need supports, mm². */
     supportArea: z.number().optional(),
@@ -159,16 +158,15 @@ export const PlateSummarySchema = z.object({
 });
 export type PlateSummary = z.infer<typeof PlateSummarySchema>;
 
-/** What a build found beyond the parts: errors, the assembly and the plates. Defaults cover old versions. */
+/** What a build found beyond the parts: errors, the assembly and the plates. */
 export const BuildChecksSchema = z.object({
     /** Errors (overlaps, parts that don't fit, several solids in a part, blocked hinges). The version is still saved. */
-    problems: z.array(z.string()).default([]),
-    /** Information that isn't a warning, e.g. the hint to move to the model() syntax. */
-    notes: z.array(z.string()).default([]),
-    assembly: z.object({ name: z.string(), legacy: z.boolean() }).nullable().default(null),
-    instances: z.array(InstanceSummarySchema).default([]),
-    joints: z.array(JointSummarySchema).default([]),
-    plates: z.array(PlateSummarySchema).default([]),
+    problems: z.array(z.string()),
+    /** What model() returned; null when the build failed. */
+    assembly: z.object({ name: z.string() }).nullable(),
+    instances: z.array(InstanceSummarySchema),
+    joints: z.array(JointSummarySchema),
+    plates: z.array(PlateSummarySchema),
 });
 export type BuildChecks = z.infer<typeof BuildChecksSchema>;
 
@@ -226,7 +224,7 @@ export const VersionSummarySchema = BuildChecksSchema.extend({
     params: z.array(ParamSchema),
     warnings: z.array(z.string()),
     /** "printer/material" the version was built for, e.g. "bambu-p1s/pla". */
-    profileKey: z.string().nullable(),
+    profileKey: z.string(),
 });
 export type VersionSummary = z.infer<typeof VersionSummarySchema>;
 

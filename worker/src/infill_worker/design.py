@@ -1,9 +1,7 @@
 """Normalize a model script's output into parts, instances and joints.
 
-New scripts define model() returning infill.Assembly (or one infill.Part). Older scripts call
-part(shape, name) at the top level; each such part becomes one instance where it was
-modeled, printed as modeled. Everything downstream (checks, plates, meshes) sees only
-the normalized Design.
+A script defines model() returning infill.Assembly (or one infill.Part). Everything
+downstream (checks, plates, meshes) sees only the normalized Design.
 """
 
 from __future__ import annotations
@@ -52,7 +50,6 @@ class Design:
     instances: list[BuiltInstance]
     joints: list[BuiltJoint]
     notes: list[str] = field(default_factory=list)  # warnings about the script's use of the API
-    legacy: bool = False
     assembly: Any = None  # what model() returned, for query
 
 
@@ -146,18 +143,7 @@ def from_model(result: Any, ctx: Any) -> Design:
     if stray:
         names_ = ", ".join(sorted({p.name or p.part.name for p in stray}))
         notes.append(f"{len(stray)} instance(s) created with .at() but not put in the Assembly ({names_}); they won't be printed.")
-    if ctx.parts:
-        notes.append("part(...) calls are ignored because model() defines the assembly. Use infill.Part(...) inside model().")
-    return Design(result.name, parts, instances, joints, notes, legacy=False, assembly=result)
-
-
-def from_legacy(registered: list[tuple[str, str | None, Any]]) -> Design:
-    """Older scripts: each part(shape, name) is one instance where modeled, printed as modeled."""
-    from build123d import Location
-
-    parts = [BuiltPart(name, color, shape) for name, color, shape in registered]
-    instances = [BuiltInstance(p.name, p, Location()) for p in parts]
-    return Design("Model", parts, instances, [], [], legacy=True, assembly=None)
+    return Design(result.name, parts, instances, joints, notes, assembly=result)
 
 
 def _at(obj: Any) -> str:
