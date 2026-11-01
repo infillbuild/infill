@@ -135,9 +135,8 @@ const linked = await rest("POST", `/api/projects/${projectId}/links`, {
     ],
     camera,
 });
-check("copy link (browser API)", linked.status === 200 && /\/l\/[a-z0-9]+$/.test(linked.json?.link?.url ?? ""), linked.json);
-console.log(linked.json?.text);
-const linkUrl: string = linked.json?.link?.url ?? "";
+check("copy link (browser API)", linked.status === 201 && /\/l\/[a-z0-9]+$/.test(linked.json?.url ?? ""), linked.json);
+const linkUrl: string = linked.json?.url ?? "";
 const described = await rest("POST", `/api/projects/${projectId}/describe`, { version: 2, entities: [{ part: "Bracket", kind: "vertex", id: 0 }] });
 check("describe selection", described.status === 200 && described.json?.entities?.[0]?.label?.startsWith("vertex at"), described.json);
 const record = await rest("GET", new URL(linkUrl || base).pathname, undefined, { accept: "application/json" });
@@ -169,7 +168,7 @@ const edited = source.replace("screw_d = 3.4  # M3 clearance hole", "screw_d = 3
 const saved = await rest("PUT", `/api/projects/${projectId}/files`, { files: [{ path: "model.py", content: edited, base: source }] });
 check("code save builds a user version", saved.status === 200 && saved.json?.version === 4, saved.json);
 const stale = await rest("PUT", `/api/projects/${projectId}/files`, { files: [{ path: "model.py", content: source, base: source }] });
-check("stale save is refused (409)", stale.status === 409 && stale.json?.conflict?.path === "model.py", stale.json);
+check("stale save is refused (409)", stale.status === 409 && stale.json?.code === "conflict" && stale.json?.conflict?.path === "model.py", stale.json);
 await call("list_versions", {}, { includes: ["since_last", "edited model.py line", "+ screw_d = 3.5", "v4 · user"] });
 
 // M3: while the agent has unbuilt edits, browser edits are locked until the user takes over.
@@ -177,7 +176,7 @@ await call("str_replace", { old_str: "head_d = 6.6", new_str: "head_d = 6.8" });
 const lockedProject = (await rest("GET", `/api/projects/${projectId}`)).json;
 check("agent edit locks the editor", lockedProject.editLock?.by === "agent", lockedProject.editLock);
 const blocked = await rest("POST", `/api/projects/${projectId}/params`, { name: "wall", value: 3.6 });
-check("slider is refused while locked (423)", blocked.status === 423, blocked.json);
+check("slider is refused while locked (423)", blocked.status === 423 && blocked.json?.code === "locked", blocked.json);
 await rest("POST", `/api/projects/${projectId}/takeover`, {});
 const unlocked = (await rest("GET", `/api/projects/${projectId}`)).json;
 check("take over unlocks", unlocked.editLock === null, unlocked.editLock);
@@ -305,13 +304,13 @@ check(
 const doomedText = await call("create_project", { name: "Smoke test delete me", model: bracket }, { images: 1 });
 const doomedId = doomedText.match(/id: ([^)]+)\)/)?.[1] ?? "";
 const deleted = await rest("DELETE", `/api/projects/${doomedId}`);
-check("DELETE /api/projects/:id", deleted.status === 200 && deleted.json?.deleted === doomedId, deleted);
+check("DELETE /api/projects/:id is 204", deleted.status === 204 && deleted.json === null, deleted);
 const again = await rest("DELETE", `/api/projects/${doomedId}`);
-check("deleting it again is a 400", again.status === 400, again);
+check("deleting it again is a 404", again.status === 404 && again.json?.code === "not_found", again);
 check("deleted project is gone from list_projects", !(await call("list_projects", {})).includes(doomedId));
 await call("build", { project: doomedId, summary: "After delete" }, { error: true, includes: ["No project"] });
 const gone = await rest("GET", `/api/projects/${doomedId}`);
-check("its detail endpoint is gone", gone.status === 400, gone);
+check("its detail endpoint is gone (404)", gone.status === 404, gone);
 
 // The same server for a 2026-07-28 client: no initialize handshake, a fresh server per request.
 const modern = await connect({ pin: "2026-07-28" });

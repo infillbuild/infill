@@ -1,24 +1,50 @@
 import { z } from "zod";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
-import { MATERIALS, PRINTERS, profileKey } from "@infill/schemas";
+import { MATERIALS, PRINTERS, ProfileReplySchema, ProfileStateSchema, ProjectListItemSchema, ServerConfigSchema, profileKey } from "@infill/schemas";
 import { config } from "../config.ts";
+import { replies } from "./replies.ts";
 
-/** What belongs to the caller as a whole: their project list and their printer and material. */
+const tags = ["user"];
+
+/** What belongs to the caller as a whole (their projects, their printer and material), and the server's setup. */
 export const userRoutes: FastifyPluginAsyncZod = async (app) => {
     const { workspace } = app;
     app.addHook("onRequest", app.authenticate);
 
-    app.get("/api/state", async (req) => ({
-        projects: await workspace.listProjectItems(req.user),
-        mcpUrl: `${config.publicUrl}/mcp`,
-        slicerApp: config.slicerApp,
-    }));
+    app.get(
+        "/api/projects",
+        {
+            schema: {
+                tags: ["projects"],
+                summary: "The caller's projects, last edited first",
+                response: replies({ 200: z.array(ProjectListItemSchema) }),
+            },
+        },
+        async (req) => workspace.listProjectItems(req.user),
+    );
 
-    app.get("/api/profile", async (req) => ({ profile: await workspace.profile(req.user), printers: PRINTERS, materials: MATERIALS }));
+    app.get(
+        "/api/config",
+        { schema: { tags: ["server"], summary: "Where agents connect, and which slicer opens exports", response: replies({ 200: ServerConfigSchema }) } },
+        () => ({ mcpUrl: `${config.publicUrl}/mcp`, slicerApp: config.slicerApp }),
+    );
+
+    app.get(
+        "/api/profile",
+        { schema: { tags, summary: "The caller's printer and material, and what can be picked", response: replies({ 200: ProfileStateSchema }) } },
+        async (req) => ({ profile: await workspace.profile(req.user), printers: PRINTERS, materials: MATERIALS }),
+    );
 
     app.put(
         "/api/profile",
-        { schema: { body: z.object({ printerId: z.string(), materialId: z.string(), projectId: z.string().optional() }) } },
+        {
+            schema: {
+                tags,
+                summary: "Pick the printer and material; the open project (projectId) is rebuilt for them",
+                body: z.object({ printerId: z.string(), materialId: z.string(), projectId: z.string().optional() }),
+                response: replies({ 200: ProfileReplySchema }),
+            },
+        },
         async (req) => {
             const { printerId, materialId } = req.body;
             // Check the project before changing anything, so a refused request changes nothing.

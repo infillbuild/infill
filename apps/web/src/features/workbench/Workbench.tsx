@@ -20,7 +20,7 @@ import {
     X,
 } from "lucide-react";
 import { toast } from "sonner";
-import { appStateQuery } from "@/api/app";
+import { configQuery } from "@/api/app";
 import { profileQuery } from "@/api/profile";
 import { downloadUrl, meshQuery, projectQuery, useOpenInSlicer, useRevert } from "@/api/projects";
 import { FloatingBar, FloatingBarSeparator, ToolButton } from "@/components/floating-bar";
@@ -83,7 +83,7 @@ function WorkbenchScope(props: Props) {
 function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, onCloseLink }: Props) {
     const theme = useSystemTheme();
     const now = useNow();
-    const { data: app } = useSuspenseQuery(appStateQuery);
+    const { data: config } = useSuspenseQuery(configQuery);
     const { data: project } = useSuspenseQuery(projectQuery(projectId));
     const { data: profile } = useQuery(profileQuery);
     const build = useBuildState(projectId);
@@ -173,7 +173,7 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
         [layout, plateCount],
     );
     const plate = shownLayout.kind === "plate" ? shownLayout.index : 1;
-    const slicerName = app.slicerApp === "BambuStudio" ? "Bambu Studio" : app.slicerApp;
+    const slicerName = config.slicerApp === "BambuStudio" ? "Bambu Studio" : config.slicerApp;
     const version = viewingSeq ?? undefined;
 
     // The part the inspector shows: picked in the tree, or the part of the faces and edges picked on the stage.

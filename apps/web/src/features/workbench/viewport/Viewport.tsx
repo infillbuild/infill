@@ -5,7 +5,7 @@ import type { CameraSpec, EntityRef, Layout, MeshPayload } from "@infill/schemas
 import { PartScene, type DisplayOptions, type Theme, type Vec3, type ViewName } from "@infill/scene";
 import { toast } from "sonner";
 import { errorMessage } from "@/api/client";
-import { useCreateLink } from "@/api/links";
+import { linkText, useCreateLink } from "@/api/links";
 import { useWorkbench, useWorkbenchStoreApi, type Tool } from "@/features/workbench/store";
 import { ContextMenu, LinkCopied, MeasureReadout, SectionPanel, SelectionPanel } from "@/features/workbench/viewport/ViewportPanels";
 import { cn } from "@/lib/utils";
@@ -111,14 +111,14 @@ export function Viewport({ mesh, theme, display, frameKey, reframe = true, targe
             camera: c.scene.cameraSpec(c.controls.target),
         });
         // Start the clipboard write right away (it needs the key press or click); some browsers never settle it when denied.
-        const written = writeClipboard(request.then((r) => r.text)).then(
+        const written = writeClipboard(request.then(linkText)).then(
             () => true,
             () => false,
         );
         try {
-            const { link, text } = await request;
+            const link = await request;
             const ok = await Promise.race([written, new Promise<boolean>((r) => setTimeout(() => r(false), 1500))]);
-            setCopied({ text, label: link.label, ok, id: Date.now() });
+            setCopied({ text: linkText(link), label: link.label, ok, id: Date.now() });
         } catch (err) {
             toast.error(`Could not make a link: ${errorMessage(err)}`);
         }

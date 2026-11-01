@@ -20,7 +20,7 @@ export const mcpRoutes: FastifyPluginAsync = async (app) => {
     const handle = toNodeHandler(mcp);
     app.addHook("onClose", () => mcp.close());
 
-    app.all("/mcp", async (req, reply) => {
+    app.all("/mcp", { schema: { hide: true } }, async (req, reply) => {
         if (config.signIn) {
             return reply
                 .code(401)

@@ -1,11 +1,13 @@
 // The only place that talks HTTP to the Infill server. Features use the query options and mutations next to this file.
 
-/** An API error with the HTTP status and body (409 conflicts carry the current file text, 423 the edit lock). */
+import type { Problem } from "@infill/schemas";
+
+/** An API error: the HTTP status and its problem details (`code` says what went wrong, a 409 carries the current file). */
 export class ApiError extends Error {
     constructor(
         message: string,
         readonly status: number,
-        readonly body: { error?: string; conflict?: { path: string; current: string }; locked?: boolean },
+        readonly problem: Partial<Problem>,
     ) {
         super(message);
     }
@@ -30,10 +32,11 @@ export async function request<T>(method: string, path: string, body?: unknown, s
         signal,
     });
     if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as ApiError["body"];
-        throw new ApiError(data.error ?? `${res.status} ${res.statusText}`, res.status, data);
+        const problem = (await res.json().catch(() => ({}))) as Partial<Problem>;
+        throw new ApiError(problem.detail ?? `${res.status} ${res.statusText}`, res.status, problem);
     }
-    return (await res.json()) as T;
+    // 204 No Content (a delete, a takeover) has no body.
+    return (res.status === 204 ? undefined : await res.json()) as T;
 }
 
 export function errorMessage(err: unknown): string {

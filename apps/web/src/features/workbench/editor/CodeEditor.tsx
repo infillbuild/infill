@@ -183,8 +183,9 @@ export function CodeEditor({
                 setStatus({ kind: "error", text: `Saved, but the build failed${e ? `: ${e.type}${e.line ? ` on line ${e.line}` : ""}` : ""}` });
             }
         } catch (err) {
-            if (err instanceof ApiError && err.body.conflict) {
-                setConflicts((c) => ({ ...c, [err.body.conflict!.path]: err.body.conflict!.current }));
+            const conflict = err instanceof ApiError ? err.problem.conflict : undefined;
+            if (conflict) {
+                setConflicts((c) => ({ ...c, [conflict.path]: conflict.current }));
                 setStatus(null);
             } else setStatus({ kind: "error", text: errorMessage(err) });
         }

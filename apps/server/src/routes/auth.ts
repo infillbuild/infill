@@ -8,7 +8,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     app.removeAllContentTypeParsers();
     app.addContentTypeParser("*", { parseAs: "buffer" }, (_req, body, done) => done(null, body));
 
-    app.all("/api/auth/*", async (req, reply) => {
+    app.all("/api/auth/*", { schema: { hide: true } }, async (req, reply) => {
         reply.hijack();
         const body = Buffer.isBuffer(req.body) && req.body.length ? new Uint8Array(req.body) : undefined;
         await sendNodeResponse(reply.raw, await app.betterAuth.handler(webRequest(req, body)));

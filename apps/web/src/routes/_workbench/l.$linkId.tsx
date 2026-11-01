@@ -17,7 +17,7 @@ export const Route = createFileRoute("/_workbench/l/$linkId")({
             const link = await load(() => queryClient.query(linkQuery(params.linkId)));
             await load(() => queryClient.query(projectQuery(link.projectId)));
         } catch (err) {
-            if (err instanceof ApiError && (err.status === 404 || err.status === 400)) throw notFound();
+            if (err instanceof ApiError && err.status === 404) throw notFound();
             throw err;
         }
     },

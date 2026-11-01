@@ -124,13 +124,13 @@ type Inject = { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; url: string
 const as = (cookie: string | null, r: Inject) =>
     app.inject({ method: r.method, url: r.url, payload: r.payload as never, headers: { ...(cookie ? { cookie } : {}), accept: "application/json" } });
 
-const state = (await as(bob.cookie, { method: "GET", url: "/api/state" })).json() as { projects: { id: string }[] };
-check("Bob's project list is empty", state.projects.length === 0, state.projects);
-const aliceState = (await as(alice.cookie, { method: "GET", url: "/api/state" })).json() as { projects: { id: string }[] };
+const bobs = (await as(bob.cookie, { method: "GET", url: "/api/projects" })).json() as { id: string }[];
+check("Bob's project list is empty", bobs.length === 0, bobs);
+const alices = (await as(alice.cookie, { method: "GET", url: "/api/projects" })).json() as { id: string }[];
 check(
     "Alice lists only hers (not the local user's)",
-    aliceState.projects.length === 1 && aliceState.projects[0]!.id === project.id,
-    aliceState.projects.map((p) => p.id),
+    alices.length === 1 && alices[0]!.id === project.id,
+    alices.map((p) => p.id),
 );
 check("Alice can open hers", (await as(alice.cookie, { method: "GET", url: `/api/projects/${project.id}` })).statusCode === 200);
 const mesh = await as(alice.cookie, { method: "GET", url: `/api/projects/${project.id}/versions/1/mesh` });
@@ -153,23 +153,67 @@ const forBob: Inject[] = [
     { method: "POST", url: `${p}/links`, payload: { version: 1, entities: [{ part, kind: "face", id: 0 }] } },
     { method: "PUT", url: "/api/profile", payload: { printerId: "bambu-a1", materialId: "pla", projectId: project.id } },
 ];
+/** A 404 problem (RFC 9457) whose detail starts with `detail`. */
+const isNotFound = (res: Awaited<ReturnType<typeof as>>, detail: string) => {
+    const body = res.json() as { status?: number; code?: string; detail?: string };
+    return (
+        res.statusCode === 404 &&
+        String(res.headers["content-type"]).startsWith("application/problem+json") &&
+        body.status === 404 &&
+        body.code === "not_found" &&
+        String(body.detail).startsWith(detail)
+    );
+};
 for (const r of forBob) {
     const res = await as(bob.cookie, r);
-    const error = (res.json() as { error?: string }).error ?? "";
-    check(`Bob: ${r.method} ${r.url.replace(project.id, ":alice")}`, res.statusCode === 400 && error.startsWith("No project"), `${res.statusCode} ${error}`);
+    check(`Bob: ${r.method} ${r.url.replace(project.id, ":alice")}`, isNotFound(res, "No project"), `${res.statusCode} ${res.body}`);
 }
 for (const url of [`/api/links/${link.id}`, `/l/${link.id}`]) {
     const res = await as(bob.cookie, { method: "GET", url });
-    check(`Bob: GET ${url.replace(link.id, ":link")}`, res.statusCode === 400 && String(res.json().error).startsWith("No link"), res.body);
+    check(`Bob: GET ${url.replace(link.id, ":link")}`, isNotFound(res, "No link"), res.body);
 }
 check("Alice's project is untouched", (await workspace.detail(project.id)).name === "Alice bracket" && (await workspace.files(project.id))["model.py"] !== "x");
 const bobPrinterNow = (await workspace.profile(bobUser)).printer.id;
 check("a refused request changed nothing: Bob's printer stays", bobPrinterNow === "bambu-p1s", bobPrinterNow);
 
-for (const url of ["/api/state", `/api/projects/${project.id}`, "/api/profile"]) {
+for (const url of ["/api/projects", `/api/projects/${project.id}`, "/api/profile"]) {
     const res = await as(null, { method: "GET", url });
-    check(`no session: GET ${url.replace(project.id, ":alice")} is 401`, res.statusCode === 401, res.statusCode);
+    check(`no session: GET ${url.replace(project.id, ":alice")} is 401`, res.statusCode === 401 && res.json().code === "sign_in_required", res.body);
 }
+
+// -- API conventions: status codes, problem details, OpenAPI -------------------------------
+
+const created = await as(alice.cookie, { method: "POST", url: `${p}/links`, payload: { version: 1, entities: [{ part, kind: "face", id: 0 }] } });
+const createdId = (created.json() as { id?: string }).id;
+check("a new link is 201 with its Location", created.statusCode === 201 && created.headers.location === `/api/links/${createdId}`, created.headers);
+const takeover = await as(alice.cookie, { method: "POST", url: `${p}/takeover`, payload: {} });
+check("takeover is 204 with no body", takeover.statusCode === 204 && takeover.body === "", takeover.statusCode);
+const renamed = await as(alice.cookie, { method: "PATCH", url: p, payload: { name: "Alice bracket" } });
+check("rename answers the project itself", renamed.statusCode === 200 && renamed.json().id === project.id && !("ok" in renamed.json()), renamed.body);
+const invalid = await as(alice.cookie, { method: "PATCH", url: p, payload: { name: "" } });
+check("a schema violation is a 400 invalid_request problem", invalid.statusCode === 400 && invalid.json().code === "invalid_request", invalid.body);
+const nowhere = await as(alice.cookie, { method: "GET", url: "/api/nothing-here" });
+check("an unknown API route is a 404 problem", nowhere.statusCode === 404 && nowhere.json().code === "not_found", nowhere.body);
+const doc = (await app.inject({ method: "GET", url: "/api/openapi.json" })).json() as { openapi: string; paths: Record<string, object> };
+const documented = Object.keys(doc.paths).toSorted();
+const expected = [
+    "/api/config",
+    "/api/links/{id}",
+    "/api/profile",
+    "/api/projects",
+    "/api/projects/{id}",
+    "/api/projects/{id}/describe",
+    "/api/projects/{id}/download",
+    "/api/projects/{id}/files",
+    "/api/projects/{id}/links",
+    "/api/projects/{id}/open-in-slicer",
+    "/api/projects/{id}/params",
+    "/api/projects/{id}/preview",
+    "/api/projects/{id}/revert",
+    "/api/projects/{id}/takeover",
+    "/api/projects/{id}/versions/{seq}/mesh",
+];
+check("OpenAPI 3.1 lists the browser API and nothing else", doc.openapi.startsWith("3.1") && documented.join() === expected.join(), documented);
 const anonymousMcp = await app.inject({
     method: "POST",
     url: "/mcp",

@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Printer } from "lucide-react";
 import { z } from "zod";
-import { appStateQuery } from "@/api/app";
+import { projectListQuery } from "@/api/projects";
 import { profileQuery, useSetProfile } from "@/api/profile";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -25,9 +25,9 @@ type Values = z.infer<typeof schema>;
  */
 export function PrinterPicker({ variant }: { variant: "card" | "inline" }) {
     const { data } = useSuspenseQuery(profileQuery);
-    const { data: app } = useQuery(appStateQuery);
+    const { data: projects } = useQuery(projectListQuery);
     const viewing = useLive((s) => s.viewing);
-    const openProject = app?.projects.find((p) => p.id === viewing) ?? null;
+    const openProject = projects?.find((p) => p.id === viewing) ?? null;
     const current = data.profile;
     const setProfile = useSetProfile();
     const [open, setOpen] = useState(false);

@@ -7,6 +7,7 @@ import { config } from "./config.ts";
 import { migrate, openDatabase } from "./db.ts";
 import { GeometryWorker } from "./geometry.ts";
 import { migrateLegacyData } from "./migrate.ts";
+import { serveOpenApi } from "./openapi.ts";
 import { authentication } from "./plugins/authentication.ts";
 import { errors } from "./plugins/errors.ts";
 import { localOnly } from "./plugins/guard.ts";
@@ -68,6 +69,7 @@ export async function createApp(options: { web?: boolean } = {}): Promise<Infill
     await app.register(errors);
     await app.register(authentication);
     await app.register(websocket);
+    await serveOpenApi(app);
 
     await app.register(mcpRoutes);
     if (config.signIn) await app.register(authRoutes);

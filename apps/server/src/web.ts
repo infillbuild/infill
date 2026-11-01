@@ -6,17 +6,24 @@ import fastifyStatic from "@fastify/static";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { NodeRequest, sendNodeResponse } from "srvx/node";
 import { config } from "./config.ts";
+import { problem, sendProblem } from "./plugins/errors.ts";
 
 /** Renders a page of the web app into the reply. */
 export type ServePage = (req: FastifyRequest, reply: FastifyReply) => Promise<void>;
 
 /**
  * Serves every GET that isn't the API or MCP as a page of the web app (TanStack Start renders it), and the client build's
- * files. Returns null when there is no web app to serve (`enabled` false, or not built yet).
+ * files. Returns null when there is no web app to serve (`enabled` false, or not built yet). Anything else that matches no
+ * route is a 404 problem.
  */
 export async function serveWebApp(app: FastifyInstance, enabled: boolean): Promise<ServePage | null> {
-    if (!enabled) return null;
     const isApi = (url: string) => url.startsWith("/api/") || url.startsWith("/mcp");
+    const nothingAt = (req: FastifyRequest) => problem(404, "not_found", `Nothing at ${req.method} ${req.url.split("?")[0]}.`);
+    const notFound = (req: FastifyRequest, reply: FastifyReply) => sendProblem(reply, nothingAt(req));
+    if (!enabled) {
+        app.setNotFoundHandler(notFound);
+        return null;
+    }
 
     if (config.dev) {
         // Start's request handler runs inside Vite's middleware stack. HMR's WebSocket gets a port of its own, derived from
@@ -33,14 +40,17 @@ export async function serveWebApp(app: FastifyInstance, enabled: boolean): Promi
         const servePage: ServePage = async (req, reply) => {
             reply.hijack();
             vite.middlewares(req.raw, reply.raw, () => {
-                reply.raw.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "Not found" }));
+                reply.raw.writeHead(404, { "content-type": "application/problem+json" }).end(JSON.stringify(nothingAt(req)));
             });
         };
-        app.setNotFoundHandler((req, reply) => (isApi(req.url) ? reply.code(404).send({ error: "Not found" }) : servePage(req, reply)));
+        app.setNotFoundHandler((req, reply) => (isApi(req.url) ? notFound(req, reply) : servePage(req, reply)));
         return servePage;
     }
 
-    if (!fs.existsSync(config.webServerEntry)) return null;
+    if (!fs.existsSync(config.webServerEntry)) {
+        app.setNotFoundHandler(notFound);
+        return null;
+    }
     // The built Start server renders the pages; the client build is static files, and its hashed assets never change.
     const start = ((await import(pathToFileURL(config.webServerEntry).href)) as { default: { fetch: (req: Request) => Promise<Response> } }).default;
     const servePage: ServePage = async (req, reply) => {
@@ -57,7 +67,7 @@ export async function serveWebApp(app: FastifyInstance, enabled: boolean): Promi
     app.setNotFoundHandler((req, reply) => {
         const pathname = req.url.split("?")[0] ?? "";
         if (req.method === "GET" && !isApi(pathname) && !/\.[a-z0-9]+$/i.test(pathname)) return servePage(req, reply);
-        return reply.code(404).send({ error: "Not found" });
+        return notFound(req, reply);
     });
     return servePage;
 }

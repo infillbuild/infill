@@ -1,23 +1,37 @@
+import { STATUS_CODES } from "node:http";
+import type { FastifyReply } from "fastify";
 import fp from "fastify-plugin";
 import { hasZodFastifySchemaValidationErrors } from "fastify-type-provider-zod";
-import { ConflictError, LockedError, UserFacingError } from "../workspace.ts";
+import type { Problem, ProblemCode } from "@infill/schemas";
+import { ConflictError, LockedError, NotFoundError, UserFacingError } from "../workspace.ts";
 import { SignInRequired } from "./authentication.ts";
 
-/** Every error becomes `{ error }` with the matching status; the conflict and lock answers carry what the UI needs. */
+/** An RFC 9457 problem: `title` is the status phrase (as `about:blank` asks), `detail` the message to show. */
+export function problem(status: number, code: ProblemCode, detail: string, extra: Pick<Problem, "conflict"> = {}): Problem {
+    return { type: "about:blank", title: STATUS_CODES[status] ?? "Error", status, detail, code, ...extra };
+}
+
+export function sendProblem(reply: FastifyReply, p: Problem): FastifyReply {
+    return reply.code(p.status).type("application/problem+json").send(p);
+}
+
+/** Every error becomes problem details with the matching status (see ProblemSchema in @infill/schemas). */
 export const errors = fp(
     async (app) => {
         app.setErrorHandler((err, req, reply) => {
-            if (err instanceof SignInRequired) return reply.code(401).send({ error: err.message });
-            if (err instanceof ConflictError) return reply.code(409).send({ error: err.message, conflict: { path: err.path, current: err.current } });
-            if (err instanceof LockedError) return reply.code(423).send({ error: err.message, locked: true });
-            if (err instanceof UserFacingError) return reply.code(400).send({ error: err.message });
+            if (err instanceof SignInRequired) return sendProblem(reply, problem(401, "sign_in_required", err.message));
+            if (err instanceof NotFoundError) return sendProblem(reply, problem(404, "not_found", err.message));
+            if (err instanceof ConflictError)
+                return sendProblem(reply, problem(409, "conflict", err.message, { conflict: { path: err.path, current: err.current } }));
+            if (err instanceof LockedError) return sendProblem(reply, problem(423, "locked", err.message));
+            if (err instanceof UserFacingError) return sendProblem(reply, problem(400, "bad_request", err.message));
             if (hasZodFastifySchemaValidationErrors(err)) {
                 const where = err.validationContext ?? "request";
                 const issues = err.validation.map((v) => `${where}${v.instancePath.replaceAll("/", ".")} ${v.message ?? "is invalid"}`);
-                return reply.code(400).send({ error: `Bad request: ${issues.join("; ")}` });
+                return sendProblem(reply, problem(400, "invalid_request", `Bad request: ${issues.join("; ")}`));
             }
             req.log.error(err);
-            return reply.code(500).send({ error: err instanceof Error ? err.message : String(err) });
+            return sendProblem(reply, problem(500, "internal", err instanceof Error ? err.message : String(err)));
         });
     },
     { name: "errors" },
