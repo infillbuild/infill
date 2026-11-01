@@ -6,8 +6,7 @@ import { Link } from "@tanstack/react-router";
 import type { ProjectDetail } from "@infill/schemas";
 import { ArrowLeft, Check, ChevronDown, Download, ExternalLink, Link2, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { appStateQuery } from "@/api/app";
-import { useRenameProject } from "@/api/projects";
+import { projectListQuery, useRenameProject } from "@/api/projects";
 import { WithTooltip } from "@/components/WithTooltip";
 import { Button } from "@/components/ui/button";
 import {
@@ -24,12 +23,12 @@ import { DeleteProjectDialog } from "@/features/projects/DeleteProjectDialog";
 
 /** The top of the left panel: the way back and the project. As tall as the bar atop the right panel, so the two line up. */
 export function ProjectHeader({ project }: { project: ProjectDetail }) {
-    const { data: app } = useSuspenseQuery(appStateQuery);
+    const { data: projects } = useSuspenseQuery(projectListQuery);
     const [deleting, setDeleting] = useState(false);
     const [renaming, setRenaming] = useState(false);
     // Picking Rename in the menu: the input takes the focus, so the menu must not hand it back to its button.
     const renameChosen = useRef(false);
-    const recent = app.projects.filter((p) => p.id !== project.id).slice(0, 5);
+    const recent = projects.filter((p) => p.id !== project.id).slice(0, 5);
     return (
         <header className="shrink-0 border-b px-1.5">
             <div className="flex h-11 items-center gap-0.5">

@@ -34,7 +34,7 @@ async function rest(method: string, route: string, body?: unknown): Promise<any>
         headers: body === undefined ? undefined : { "content-type": "application/json" },
         body: body === undefined ? undefined : JSON.stringify(body),
     });
-    return res.json();
+    return res.status === 204 ? undefined : res.json();
 }
 
 // -- setup: a project with two versions, as an agent would make it ------------------------------
@@ -152,7 +152,7 @@ try {
 
     await step("a link opens with its selection", async () => {
         const seq = await latestSeq();
-        const { link } = await rest("POST", `/api/projects/${projectId}/links`, {
+        const link = await rest("POST", `/api/projects/${projectId}/links`, {
             version: seq,
             entities: [{ part: "Bracket", kind: "face", id: 0 }],
             camera: null,

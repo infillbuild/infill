@@ -4,7 +4,8 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { LatestBuild, ProjectListItem } from "@infill/schemas";
 import { Bot, Check, Clock, LayoutGrid, List, MoreHorizontal, Search, Trash2, User } from "lucide-react";
-import { appStateQuery } from "@/api/app";
+import { configQuery } from "@/api/app";
+import { projectListQuery } from "@/api/projects";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -24,7 +25,8 @@ type View = "grid" | "list";
 const SORTS: Record<Sort, string> = { edited: "Last edited", name: "Name" };
 
 export function ProjectsPage() {
-    const { data: app } = useSuspenseQuery(appStateQuery);
+    const { data: all } = useSuspenseQuery(projectListQuery);
+    const { data: config } = useSuspenseQuery(configQuery);
     const now = useNow();
     const [query, setQuery] = useState("");
     const [sort, setSort] = useState<Sort>("edited");
@@ -32,7 +34,7 @@ export function ProjectsPage() {
     const [pendingDelete, setPendingDelete] = useState<ProjectListItem | null>(null);
 
     const q = query.trim().toLowerCase();
-    const projects = app.projects
+    const projects = all
         .filter((p) => !q || p.name.toLowerCase().includes(q))
         .toSorted((a, b) => (sort === "name" ? a.name.localeCompare(b.name) : b.updatedAt.localeCompare(a.updatedAt)));
     const changeView = (v: View) => {
@@ -65,8 +67,8 @@ export function ProjectsPage() {
                 <div className="mx-auto flex max-w-6xl flex-col gap-6 px-8 py-8">
                     <header className="flex flex-wrap items-center gap-3">
                         <h1 className="text-xl font-semibold tracking-tight">Recents</h1>
-                        <span className="text-sm text-muted-foreground tabular-nums">{app.projects.length}</span>
-                        {app.projects.length > 0 && (
+                        <span className="text-sm text-muted-foreground tabular-nums">{all.length}</span>
+                        {all.length > 0 && (
                             <div className="ml-auto flex items-center gap-2">
                                 <Select value={sort} onValueChange={(v) => setSort(v as Sort)} items={SORTS}>
                                     <SelectTrigger size="sm" className="text-xs" aria-label="Sort">
@@ -92,11 +94,11 @@ export function ProjectsPage() {
                         )}
                     </header>
 
-                    {app.projects.length === 0 ? (
-                        <AgentSetup mcpUrl={app.mcpUrl} />
+                    {all.length === 0 ? (
+                        <AgentSetup mcpUrl={config.mcpUrl} />
                     ) : (
                         <>
-                            <AgentSetupCard mcpUrl={app.mcpUrl} />
+                            <AgentSetupCard mcpUrl={config.mcpUrl} />
                             {projects.length === 0 && <p className="text-sm text-muted-foreground">No project matches “{query}”.</p>}
                             <ul
                                 className={cn(

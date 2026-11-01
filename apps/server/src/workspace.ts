@@ -31,6 +31,9 @@ import type { User } from "./users.ts";
 
 export class UserFacingError extends Error {}
 
+/** What was asked for doesn't exist, or isn't the caller's (the answer is the same, so it reveals nothing). */
+export class NotFoundError extends UserFacingError {}
+
 /** The file changed since the browser loaded it. Carries the current text so the UI can offer a reload. */
 export class ConflictError extends UserFacingError {
     constructor(
@@ -106,7 +109,7 @@ export class Workspace {
         const matches = (await this.store.listProjects(user.id)).filter((p) => p.name.toLowerCase() === ref.toLowerCase());
         if (matches.length === 1) return matches[0]!;
         if (matches.length > 1) throw new UserFacingError(`Several projects are named "${ref}". Use the id: ${matches.map((m) => m.id).join(", ")}`);
-        throw new UserFacingError(`No project "${ref}". Use list_projects to see what exists.`);
+        throw new NotFoundError(`No project "${ref}". Use list_projects to see what exists.`);
     }
 
     /** Whether the user may see and change the project: its owner may. Sharing extends this. */
@@ -144,14 +147,14 @@ export class Workspace {
             this.store.getFiles(projectId),
             this.editLock(projectId),
         ]);
-        if (!project) throw new UserFacingError(`No project "${projectId}".`);
+        if (!project) throw new NotFoundError(`No project "${projectId}".`);
         return { ...project, files, versions: versions.map(({ files: _f, overrides: _o, profile: _p, ...v }) => v), editLock };
     }
 
     /** The user renames a project. The agent hears about it in since_last; the id (and so every URL) stays. */
     async renameProject(user: User, projectId: string, name: string): Promise<ProjectSummary> {
         const project = await this.store.getProject(projectId);
-        if (!project) throw new UserFacingError(`No project "${projectId}".`);
+        if (!project) throw new NotFoundError(`No project "${projectId}".`);
         if (name === project.name) return project;
         await this.store.renameProject(projectId, name);
         await this.store.addChange(projectId, user.id, "rename", `renamed the project from "${project.name}" to "${name}"`);
@@ -169,7 +172,7 @@ export class Workspace {
         // Wait for an in-flight build of this project, so it can't write a version after the delete.
         return this.withLock(projectId, async () => {
             const project = await this.store.getProject(projectId);
-            if (!project) throw new UserFacingError(`No project "${projectId}".`);
+            if (!project) throw new NotFoundError(`No project "${projectId}".`);
             const to = await this.audience(projectId);
             await this.store.deleteProject(projectId);
             for (const key of [...this.undo.keys()]) if (key.startsWith(`${projectId}:`)) this.undo.delete(key);
@@ -230,7 +233,7 @@ export class Workspace {
     async readFile(projectId: string, filePath: string): Promise<string> {
         const p = normalizePath(filePath);
         const files = await this.store.getFiles(projectId);
-        if (!(p in files)) throw new UserFacingError(`No file "${p}" in this project. Files: ${Object.keys(files).join(", ") || "(none)"}`);
+        if (!(p in files)) throw new NotFoundError(`No file "${p}" in this project. Files: ${Object.keys(files).join(", ") || "(none)"}`);
         return files[p]!;
     }
 
@@ -488,7 +491,7 @@ export class Workspace {
     async link(user: User, id: string): Promise<LinkRecord> {
         const stored = await this.store.getLink(id);
         if (!stored || !(await this.canAccess(user, stored.projectId))) {
-            throw new UserFacingError(`No link "${id}". Links look like ${config.publicUrl}/l/k3f9x2.`);
+            throw new NotFoundError(`No link "${id}". Links look like ${config.publicUrl}/l/k3f9x2.`);
         }
         return this.toLinkRecord(stored);
     }
@@ -517,7 +520,7 @@ export class Workspace {
     build(user: User, projectId: string, summary: string, author: Author): Promise<BuildOutcome> {
         return this.withLock(projectId, async () => {
             // A build queued behind a delete must not recreate the project's data.
-            if (!(await this.store.getProject(projectId))) throw new UserFacingError(`No project "${projectId}". It may have been deleted.`);
+            if (!(await this.store.getProject(projectId))) throw new NotFoundError(`No project "${projectId}". It may have been deleted.`);
             return this.buildNow(user, projectId, summary, author);
         });
     }
@@ -576,7 +579,7 @@ export class Workspace {
     /** A version (default: the latest); answers the agent when there is none. */
     async version(projectId: string, seq?: number): Promise<VersionRecord> {
         const v = seq === undefined ? await this.latestVersion(projectId) : await this.store.getVersion(projectId, seq);
-        if (!v) throw new UserFacingError(seq ? `No version v${seq}.` : "This project has no successful build yet. Call build first.");
+        if (!v) throw new NotFoundError(seq ? `No version v${seq}.` : "This project has no successful build yet. Call build first.");
         return v;
     }
 

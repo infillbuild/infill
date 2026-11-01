@@ -2,9 +2,8 @@ import { useEffect, useEffectEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import type { ServerEvent } from "@infill/schemas";
-import { appStateQuery } from "@/api/app";
 import { profileQuery } from "@/api/profile";
-import { projectKeys } from "@/api/projects";
+import { projectKeys, projectListQuery } from "@/api/projects";
 import { live, useLive } from "@/stores/live";
 
 /**
@@ -19,10 +18,10 @@ export function useServerEvents(): void {
         const viewing = useLive.getState().viewing;
         switch (e.type) {
             case "projects.changed":
-                void queryClient.invalidateQueries(appStateQuery);
+                void queryClient.invalidateQueries(projectListQuery);
                 break;
             case "project.deleted":
-                void queryClient.invalidateQueries(appStateQuery);
+                void queryClient.invalidateQueries(projectListQuery);
                 if (e.projectId === viewing) void router.navigate({ to: "/projects", replace: true });
                 break;
             case "files.changed":
@@ -35,7 +34,7 @@ export function useServerEvents(): void {
             case "build.finished":
                 live.setBuild(e.projectId, e.ok ? { state: "idle" } : { state: "failed", error: e.error });
                 void queryClient.invalidateQueries({ queryKey: projectKeys.detail(e.projectId) });
-                void queryClient.invalidateQueries(appStateQuery);
+                void queryClient.invalidateQueries(projectListQuery);
                 break;
             case "profile.changed":
                 queryClient.setQueryData(profileQuery.queryKey, (s) => (s ? { ...s, profile: e.profile } : s));

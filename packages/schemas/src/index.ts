@@ -188,50 +188,58 @@ export type WorkerBuildResult = z.infer<typeof WorkerBuildResultSchema>;
 // Projects and versions
 // ---------------------------------------------------------------------------
 
-export type ProjectSummary = {
-    id: string;
-    name: string;
-    createdAt: string;
-    updatedAt: string;
-    latestVersion: number | null;
-};
+const AuthorSchema = z.enum(["agent", "user"]);
+
+export const ProjectSummarySchema = z.object({
+    id: z.string(),
+    name: z.string(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+    latestVersion: z.number().int().nullable(),
+});
+export type ProjectSummary = z.infer<typeof ProjectSummarySchema>;
 
 /** What a project card shows about the latest version, without loading the project. */
-export type LatestBuild = {
-    seq: number;
-    author: "agent" | "user";
-    summary: string;
-    createdAt: string;
-    problems: number;
-    warnings: number;
+export const LatestBuildSchema = z.object({
+    seq: z.number().int(),
+    author: AuthorSchema,
+    summary: z.string(),
+    createdAt: z.string(),
+    problems: z.number().int(),
+    warnings: z.number().int(),
     /** A part needs supports to print. */
-    supports: boolean;
-};
+    supports: z.boolean(),
+});
+export type LatestBuild = z.infer<typeof LatestBuildSchema>;
 
 /** A project in the browser's project list. */
-export type ProjectListItem = ProjectSummary & { latest: LatestBuild | null };
+export const ProjectListItemSchema = ProjectSummarySchema.extend({ latest: LatestBuildSchema.nullable() });
+export type ProjectListItem = z.infer<typeof ProjectListItemSchema>;
 
-export type VersionSummary = BuildChecks & {
-    projectId: string;
-    seq: number;
-    author: "agent" | "user";
-    summary: string;
-    createdAt: string;
-    parts: PartSummary[];
-    params: Param[];
-    warnings: string[];
+export const VersionSummarySchema = BuildChecksSchema.extend({
+    projectId: z.string(),
+    seq: z.number().int(),
+    author: AuthorSchema,
+    summary: z.string(),
+    createdAt: z.string(),
+    parts: z.array(PartSummarySchema),
+    params: z.array(ParamSchema),
+    warnings: z.array(z.string()),
     /** "printer/material" the version was built for, e.g. "bambu-p1s/pla". */
-    profileKey: string | null;
-};
+    profileKey: z.string().nullable(),
+});
+export type VersionSummary = z.infer<typeof VersionSummarySchema>;
 
-export type ProjectDetail = ProjectSummary & {
-    files: Record<string, string>;
-    versions: VersionSummary[];
+export const EditLockSchema = z.object({ by: z.literal("agent"), since: z.string() });
+export type EditLock = z.infer<typeof EditLockSchema>;
+
+export const ProjectDetailSchema = ProjectSummarySchema.extend({
+    files: z.record(z.string(), z.string()),
+    versions: z.array(VersionSummarySchema),
     /** Set while the agent has unbuilt edits: the browser editor and sliders are read-only until it builds or the user takes over. */
-    editLock: EditLock | null;
-};
-
-export type EditLock = { by: "agent"; since: string };
+    editLock: EditLockSchema.nullable(),
+});
+export type ProjectDetail = z.infer<typeof ProjectDetailSchema>;
 
 // ---------------------------------------------------------------------------
 // Picking, entity descriptors and links
@@ -293,21 +301,23 @@ export const EntityMatchSchema = z.object({
 export type EntityMatch = z.infer<typeof EntityMatchSchema>;
 
 /** Perspective camera of the view a link was made from. */
-export type CameraSpec = { position: [number, number, number]; target: [number, number, number]; up: [number, number, number]; fov: number };
+export const CameraSpecSchema = z.object({ position: Vec3Schema, target: Vec3Schema, up: Vec3Schema, fov: z.number().min(1).max(170) });
+export type CameraSpec = z.infer<typeof CameraSpecSchema>;
 
 /** An immutable pointer to geometry, served at /l/<id>. */
-export type LinkRecord = {
-    id: string;
-    url: string;
-    projectId: string;
-    projectName: string;
+export const LinkRecordSchema = z.object({
+    id: z.string(),
+    url: z.string(),
+    projectId: z.string(),
+    projectName: z.string(),
     /** The version the link was made on. */
-    seq: number;
-    createdAt: string;
-    label: string;
-    entities: EntityDescriptor[];
-    camera: CameraSpec | null;
-};
+    seq: z.number().int(),
+    createdAt: z.string(),
+    label: z.string(),
+    entities: z.array(EntityDescriptorSchema),
+    camera: CameraSpecSchema.nullable(),
+});
+export type LinkRecord = z.infer<typeof LinkRecordSchema>;
 
 export type BuildStatus = { state: "idle" } | { state: "building"; startedAt: string } | { state: "failed"; error: BuildError; at: string };
 
@@ -332,30 +342,29 @@ export type ServerEvent =
 
 export type FitKind = "press" | "snug" | "sliding" | "loose";
 
-export type Printer = {
-    id: string;
-    name: string;
-    buildVolume: [number, number, number];
-};
+export const PrinterSchema = z.object({ id: z.string(), name: z.string(), buildVolume: Vec3Schema });
+export type Printer = z.infer<typeof PrinterSchema>;
 
-export type Material = {
-    id: string;
-    name: string;
+export const MaterialSchema = z.object({
+    id: z.string(),
+    name: z.string(),
     /** Clearance per side, in mm, between mating printed parts. */
-    clearances: Record<FitKind, number>;
-};
+    clearances: z.object({ press: z.number(), snug: z.number(), sliding: z.number(), loose: z.number() }),
+});
+export type Material = z.infer<typeof MaterialSchema>;
 
 /** The active combination of printer, nozzle and material, sent to the worker with every build. */
-export type PrinterProfile = {
-    printer: Printer;
-    material: Material;
-    nozzle: number;
-    layerHeight: number;
+export const PrinterProfileSchema = z.object({
+    printer: PrinterSchema,
+    material: MaterialSchema,
+    nozzle: z.number(),
+    layerHeight: z.number(),
     /** Walls thinner than this get a warning (2 extrusion lines). */
-    minWall: number;
+    minWall: z.number(),
     /** Overhangs steeper than this, measured from vertical, get a warning. */
-    maxOverhangDeg: number;
-};
+    maxOverhangDeg: z.number(),
+});
+export type PrinterProfile = z.infer<typeof PrinterProfileSchema>;
 
 export const PRINTERS: Printer[] = [
     { id: "bambu-a1-mini", name: "Bambu Lab A1 mini", buildVolume: [180, 180, 180] },
@@ -401,6 +410,67 @@ export function describeProfile(p: PrinterProfile): string {
         `Checks: walls under ${p.minWall} mm and overhangs steeper than ${p.maxOverhangDeg}° from vertical are flagged`,
     ].join("\n");
 }
+
+// ---------------------------------------------------------------------------
+// Browser API replies (the server declares them as response schemas; the web app reads their types)
+// ---------------------------------------------------------------------------
+
+/** GET /api/config: how this server is set up, for the app: where agents connect, which slicer opens exports. */
+export const ServerConfigSchema = z.object({ mcpUrl: z.string(), slicerApp: z.string() });
+export type ServerConfig = z.infer<typeof ServerConfigSchema>;
+
+/** GET /api/profile: the caller's printer profile and what can be picked. */
+export const ProfileStateSchema = z.object({ profile: PrinterProfileSchema, printers: z.array(PrinterSchema), materials: z.array(MaterialSchema) });
+export type ProfileState = z.infer<typeof ProfileStateSchema>;
+
+export const ProfileReplySchema = z.object({ profile: PrinterProfileSchema });
+export type ProfileReply = z.infer<typeof ProfileReplySchema>;
+
+/**
+ * A human change that builds (slider release, code save, revert). The change is saved either way; `ok` says whether the
+ * build succeeded (`error` says why not), `version` is the version it made or kept.
+ */
+export const BuildReplySchema = z.object({
+    ok: z.boolean(),
+    version: z.number().int().nullable(),
+    /** Nothing changed, so no new version. */
+    unchanged: z.boolean().optional(),
+    error: BuildErrorSchema.nullable(),
+});
+export type BuildReply = z.infer<typeof BuildReplySchema>;
+
+/** A build with parameter overrides that saves nothing, for a slider being dragged. `ok`: the build succeeded. */
+export const PreviewReplySchema = z.object({
+    ok: z.boolean(),
+    mesh: MeshPayloadSchema.nullable(),
+    parts: z.array(PartSummarySchema),
+    error: BuildErrorSchema.nullable(),
+    durationMs: z.number(),
+});
+export type PreviewReply = z.infer<typeof PreviewReplySchema>;
+
+export const SlicerReplySchema = z.object({ path: z.string(), version: z.number().int(), plate: z.number().int().nullable(), plates: z.number().int() });
+export type SlicerReply = z.infer<typeof SlicerReplySchema>;
+
+export const DescribeReplySchema = z.object({ entities: z.array(EntityDescriptorSchema) });
+export type DescribeReply = z.infer<typeof DescribeReplySchema>;
+
+export const PROBLEM_CODES = ["bad_request", "invalid_request", "sign_in_required", "forbidden", "not_found", "conflict", "locked", "internal"] as const;
+export type ProblemCode = (typeof PROBLEM_CODES)[number];
+
+/**
+ * Every error the browser API answers, as RFC 9457 problem details (application/problem+json). `detail` is the message to
+ * show, `code` what went wrong for a program. A 409 carries the file as it is now.
+ */
+export const ProblemSchema = z.object({
+    type: z.string(),
+    title: z.string(),
+    status: z.number().int(),
+    detail: z.string(),
+    code: z.enum(PROBLEM_CODES),
+    conflict: z.object({ path: z.string(), current: z.string() }).optional(),
+});
+export type Problem = z.infer<typeof ProblemSchema>;
 
 // ---------------------------------------------------------------------------
 // Helpers

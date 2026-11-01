@@ -2,15 +2,28 @@ import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
-import { EntityRefSchema, type ProjectSummary } from "@infill/schemas";
+import {
+    BuildReplySchema,
+    CameraSpecSchema,
+    DescribeReplySchema,
+    EntityRefSchema,
+    LinkRecordSchema,
+    MeshPayloadSchema,
+    PreviewReplySchema,
+    ProjectDetailSchema,
+    ProjectSummarySchema,
+    SlicerReplySchema,
+    type ProjectSummary,
+} from "@infill/schemas";
 import { config } from "../config.ts";
+import { NotFoundError } from "../workspace.ts";
+import { replies } from "./replies.ts";
 
-const Vec3 = z.tuple([z.number(), z.number(), z.number()]);
-const Camera = z.object({ position: Vec3, target: Vec3, up: Vec3, fov: z.number().min(1).max(170) });
 const ParamValue = z.union([z.number(), z.string(), z.boolean()]);
 const Entities = z.object({ version: z.number().int().positive(), entities: z.array(EntityRefSchema).min(1).max(50) });
 /** A version number in the URL or query string. */
 const Seq = z.coerce.number().int().positive();
+const tags = ["projects"];
 
 declare module "fastify" {
     interface FastifyRequest {
@@ -21,7 +34,7 @@ declare module "fastify" {
 
 /**
  * One project's routes, registered under /api/projects/:id. Every request resolves the caller and the project first,
- * so a handler only sees `req.project` once the caller may see it; anyone else's project is answered "No project".
+ * so a handler only sees `req.project` once the caller may see it; anyone else's project is a 404, like a missing one.
  */
 export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
     const { workspace } = app;
@@ -31,28 +44,65 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
         req.project = await workspace.resolveProject(req.user, (req.params as { id: string }).id);
     });
 
-    app.get("/", async (req) => workspace.detail(req.project.id));
+    // "" rather than "/": the project itself is /api/projects/:id, without a trailing slash.
+    app.get("", { schema: { tags, summary: "The project: files, versions and the edit lock", response: replies({ 200: ProjectDetailSchema }) } }, async (req) =>
+        workspace.detail(req.project.id),
+    );
 
-    app.patch("/", { schema: { body: z.object({ name: z.string().trim().min(1).max(120) }) } }, async (req) => ({
-        ok: true,
-        project: await workspace.renameProject(req.user, req.project.id, req.body.name),
-    }));
+    app.patch(
+        "",
+        {
+            schema: {
+                tags,
+                summary: "Rename the project (its id, and so every URL, stays)",
+                body: z.object({ name: z.string().trim().min(1).max(120) }),
+                response: replies({ 200: ProjectSummarySchema }),
+            },
+        },
+        async (req) => workspace.renameProject(req.user, req.project.id, req.body.name),
+    );
 
-    app.delete("/", async (req) => {
-        const project = await workspace.deleteProject(req.project.id);
-        return { ok: true, deleted: project.id };
-    });
+    app.delete(
+        "",
+        { schema: { tags, summary: "Delete the project with all its versions and links", response: replies({ 204: z.undefined() }) } },
+        async (req, reply) => {
+            await workspace.deleteProject(req.project.id);
+            return reply.code(204).send();
+        },
+    );
 
-    app.get("/versions/:seq/mesh", { schema: { params: z.object({ id: z.string(), seq: Seq }) } }, async (req, reply) => {
-        const data = await workspace.meshJson(req.project.id, req.params.seq);
-        if (!data) return reply.code(404).send({ error: "No mesh for that version" });
-        // Versions never change, but they're the owner's: browsers may keep them, shared caches may not.
-        return reply.header("content-type", "application/json").header("cache-control", "private, max-age=31536000, immutable").send(data);
-    });
+    // The mesh is stored as JSON and sent as that string, which the serializer leaves alone: the schema only describes it,
+    // hence the cast.
+    app.get(
+        "/versions/:seq/mesh",
+        {
+            schema: {
+                tags,
+                summary: "A version's mesh",
+                params: z.object({ id: z.string(), seq: Seq }),
+                response: replies({ 200: MeshPayloadSchema }),
+            },
+        },
+        async (req, reply) => {
+            const data = await workspace.meshJson(req.project.id, req.params.seq);
+            if (!data) throw new NotFoundError(`No mesh for v${req.params.seq}.`);
+            // Versions never change, but they're the owner's: browsers may keep them, shared caches may not.
+            return reply
+                .header("content-type", "application/json")
+                .header("cache-control", "private, max-age=31536000, immutable")
+                .send(data as never);
+        },
+    );
 
     app.get(
         "/download",
-        { schema: { querystring: z.object({ format: z.enum(["3mf", "stl", "step"]).default("3mf"), version: Seq.optional(), plate: Seq.optional() }) } },
+        {
+            schema: {
+                tags,
+                summary: "Export a version as a file: 3MF or STL (one plate) or STEP (the assembly, or one plate)",
+                querystring: z.object({ format: z.enum(["3mf", "stl", "step"]).default("3mf"), version: Seq.optional(), plate: Seq.optional() }),
+            },
+        },
         async (req, reply) => {
             const { format, version, plate } = req.query;
             const out = await workspace.export(req.user, req.project.id, format, version, undefined, plate);
@@ -63,36 +113,69 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
         },
     );
 
-    app.post("/open-in-slicer", { schema: { body: z.object({ version: Seq.optional(), plate: Seq.optional() }).default({}) } }, async (req) => {
-        const { version, plate } = req.body;
-        await workspace.activity(req.user, req.project.id, "open_in_slicer", `${config.slicerApp}${plate ? `, plate ${plate}` : ""} (from browser)`);
-        const out = await workspace.openInSlicer(req.user, req.project.id, version, undefined, plate);
-        return { ok: true, path: out.path, version: out.version, plate: out.plate, plates: out.plates };
-    });
+    app.post(
+        "/open-in-slicer",
+        {
+            schema: {
+                tags,
+                summary: "Export a plate as 3MF and open it in the slicer on the server's machine",
+                body: z.object({ version: Seq.optional(), plate: Seq.optional() }).default({}),
+                response: replies({ 200: SlicerReplySchema }),
+            },
+        },
+        async (req) => {
+            const { version, plate } = req.body;
+            await workspace.activity(req.user, req.project.id, "open_in_slicer", `${config.slicerApp}${plate ? `, plate ${plate}` : ""} (from browser)`);
+            const out = await workspace.openInSlicer(req.user, req.project.id, version, undefined, plate);
+            return { path: out.path, version: out.version, plate: out.plate, plates: out.plates };
+        },
+    );
 
     // -- human edits: parameters, code, reverts -------------------------------------------
 
-    /** Live slider preview: a temporary build with overrides. Returns the mesh; nothing is saved. */
-    app.post("/preview", { schema: { body: z.object({ overrides: z.record(z.string(), ParamValue) }) } }, async (req) => {
-        const result = await workspace.preview(req.user, req.project.id, req.body.overrides);
-        return { ok: result.ok, mesh: result.mesh, parts: result.parts, error: result.error, durationMs: result.durationMs };
-    });
+    app.post(
+        "/preview",
+        {
+            schema: {
+                tags,
+                summary: "Build with parameter overrides and save nothing (a slider being dragged)",
+                body: z.object({ overrides: z.record(z.string(), ParamValue) }),
+                response: replies({ 200: PreviewReplySchema }),
+            },
+        },
+        async (req) => {
+            const result = await workspace.preview(req.user, req.project.id, req.body.overrides);
+            return { ok: result.ok, mesh: result.mesh, parts: result.parts, error: result.error, durationMs: result.durationMs };
+        },
+    );
 
-    /** Slider release: rewrite the param() default in the code and build a user version. */
-    app.post("/params", { schema: { body: z.object({ name: z.string().min(1), value: ParamValue }) } }, async (req) => {
-        const outcome = await workspace.setParam(req.user, req.project.id, req.body.name, req.body.value);
-        return { ok: outcome.result.ok, version: outcome.version?.seq ?? null, unchanged: outcome.unchanged, error: outcome.result.error };
-    });
+    app.post(
+        "/params",
+        {
+            schema: {
+                tags,
+                summary: "Set a parameter: rewrites its default in the code and builds a version (a slider released)",
+                body: z.object({ name: z.string().min(1), value: ParamValue }),
+                response: replies({ 200: BuildReplySchema }),
+            },
+        },
+        async (req) => {
+            const outcome = await workspace.setParam(req.user, req.project.id, req.body.name, req.body.value);
+            return { ok: outcome.result.ok, version: outcome.version?.seq ?? null, unchanged: outcome.unchanged, error: outcome.result.error };
+        },
+    );
 
-    /** Code saved in the browser editor. 409 when a file changed underneath, 423 while the agent is mid-change. */
     app.put(
         "/files",
         {
             schema: {
+                tags,
+                summary: "Save code and build it. 409 when a file changed underneath, 423 while the agent is mid-change",
                 body: z.object({
                     files: z.array(z.object({ path: z.string(), content: z.string(), base: z.string().nullable() })).min(1),
                     force: z.boolean().optional(),
                 }),
+                response: replies({ 200: BuildReplySchema }),
             },
         },
         async (req) => {
@@ -101,26 +184,52 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
         },
     );
 
-    app.post("/takeover", async (req) => {
-        await workspace.takeOver(req.user, req.project.id);
-        return { ok: true };
-    });
+    app.post(
+        "/takeover",
+        { schema: { tags, summary: "Take over editing from the agent; its unbuilt edits stay in the files", response: replies({ 204: z.undefined() }) } },
+        async (req, reply) => {
+            await workspace.takeOver(req.user, req.project.id);
+            return reply.code(204).send();
+        },
+    );
 
-    app.post("/revert", { schema: { body: z.object({ version: z.number().int().positive() }) } }, async (req) => {
-        const outcome = await workspace.revert(req.user, req.project.id, req.body.version, "user");
-        return { ok: outcome.result.ok, version: outcome.version?.seq ?? null, error: outcome.result.error };
-    });
+    app.post(
+        "/revert",
+        {
+            schema: {
+                tags,
+                summary: "Restore an earlier version's files and build them as a new version",
+                body: z.object({ version: z.number().int().positive() }),
+                response: replies({ 200: BuildReplySchema }),
+            },
+        },
+        async (req) => {
+            const outcome = await workspace.revert(req.user, req.project.id, req.body.version, "user");
+            return { ok: outcome.result.ok, version: outcome.version?.seq ?? null, error: outcome.result.error };
+        },
+    );
 
     // -- picking and links ------------------------------------------------------------------
 
-    /** Descriptions of the current selection, for the selection panel. */
-    app.post("/describe", { schema: { body: Entities } }, async (req) => ({
-        entities: await workspace.describe(req.user, req.project.id, req.body.version, req.body.entities),
-    }));
+    app.post(
+        "/describe",
+        { schema: { tags, summary: "Describe picked faces, edges and vertices", body: Entities, response: replies({ 200: DescribeReplySchema }) } },
+        async (req) => ({ entities: await workspace.describe(req.user, req.project.id, req.body.version, req.body.entities) }),
+    );
 
-    /** Copy link: store an immutable link record and return the text for the clipboard. */
-    app.post("/links", { schema: { body: Entities.extend({ camera: Camera.nullable().optional() }) } }, async (req) => {
-        const link = await workspace.createLink(req.user, req.project.id, req.body.version, req.body.entities, req.body.camera ?? null);
-        return { link, text: `${link.label} ${link.url}` };
-    });
+    app.post(
+        "/links",
+        {
+            schema: {
+                tags,
+                summary: "Make an immutable link to picked entities",
+                body: Entities.extend({ camera: CameraSpecSchema.nullable().optional() }),
+                response: replies({ 201: LinkRecordSchema }),
+            },
+        },
+        async (req, reply) => {
+            const link = await workspace.createLink(req.user, req.project.id, req.body.version, req.body.entities, req.body.camera ?? null);
+            return reply.code(201).header("location", `/api/links/${link.id}`).send(link);
+        },
+    );
 };

@@ -1,19 +1,20 @@
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
-import type { BuildError, MeshPayload, PartSummary, ProjectDetail, ProjectSummary } from "@infill/schemas";
-import { appStateQuery } from "@/api/app";
+import type { BuildReply, MeshPayload, PreviewReply, ProjectDetail, ProjectListItem, ProjectSummary, SlicerReply } from "@infill/schemas";
 import { apiUrl, request } from "@/api/client";
 
 export type ParamValue = number | string | boolean;
 
-/** Result of a human change that builds (slider release, code save, revert). */
-export type BuildReply = { ok: boolean; version: number | null; unchanged?: boolean; error: BuildError | null };
-
-export type PreviewReply = { ok: boolean; mesh: MeshPayload | null; parts: PartSummary[]; error: BuildError | null; durationMs: number };
-
 export const projectKeys = {
+    list: ["project-list"] as const,
     detail: (id: string) => ["projects", id] as const,
     mesh: (id: string, seq: number) => ["meshes", id, seq] as const,
 };
+
+/** The caller's projects, last edited first. */
+export const projectListQuery = queryOptions({
+    queryKey: projectKeys.list,
+    queryFn: () => request<ProjectListItem[]>("GET", "/api/projects"),
+});
 
 export const projectQuery = (id: string) =>
     queryOptions({
@@ -49,9 +50,9 @@ export function useDeleteProject() {
     const queryClient = useQueryClient();
     return useMutation({
         meta: { silent: true },
-        mutationFn: (id: string) => request<{ ok: true; deleted: string }>("DELETE", `/api/projects/${id}`),
+        mutationFn: (id: string) => request<void>("DELETE", `/api/projects/${id}`),
         // The project's own queries are left to expire: removing them would refetch (and 404) while it is still on screen.
-        onSuccess: () => queryClient.invalidateQueries(appStateQuery),
+        onSuccess: () => queryClient.invalidateQueries(projectListQuery),
     });
 }
 
@@ -59,8 +60,8 @@ export function useDeleteProject() {
 export function useRenameProject(id: string) {
     const queryClient = useQueryClient();
     return useMutation({
-        mutationFn: (name: string) => request<{ ok: true; project: ProjectSummary }>("PATCH", `/api/projects/${id}`, { name }),
-        onSuccess: () => Promise.all([queryClient.invalidateQueries(appStateQuery), queryClient.invalidateQueries(projectQuery(id))]),
+        mutationFn: (name: string) => request<ProjectSummary>("PATCH", `/api/projects/${id}`, { name }),
+        onSuccess: () => Promise.all([queryClient.invalidateQueries(projectListQuery), queryClient.invalidateQueries(projectQuery(id))]),
     });
 }
 
@@ -82,14 +83,12 @@ export function useSaveFiles(id: string) {
 }
 
 export function useTakeOver(id: string) {
-    return useMutation({ mutationFn: () => request<{ ok: true }>("POST", `/api/projects/${id}/takeover`, {}) });
+    return useMutation({ mutationFn: () => request<void>("POST", `/api/projects/${id}/takeover`, {}) });
 }
 
 export function useRevert(id: string) {
     return useMutation({ mutationFn: (version: number) => request<BuildReply>("POST", `/api/projects/${id}/revert`, { version }) });
 }
-
-export type SlicerReply = { ok: true; path: string; version: number; plate: number | null; plates: number };
 
 export function useOpenInSlicer(id: string) {
     return useMutation({

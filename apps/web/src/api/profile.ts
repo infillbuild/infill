@@ -1,8 +1,6 @@
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
-import type { Material, Printer, PrinterProfile } from "@infill/schemas";
+import type { ProfileReply, ProfileState } from "@infill/schemas";
 import { request } from "@/api/client";
-
-export type ProfileState = { profile: PrinterProfile; printers: Printer[]; materials: Material[] };
 
 export const profileQuery = queryOptions({
     queryKey: ["profile"],
@@ -14,8 +12,7 @@ export function useSetProfile() {
     const queryClient = useQueryClient();
     return useMutation({
         meta: { silent: true },
-        mutationFn: (input: { printerId: string; materialId: string; projectId?: string }) =>
-            request<{ profile: PrinterProfile }>("PUT", "/api/profile", input),
+        mutationFn: (input: { printerId: string; materialId: string; projectId?: string }) => request<ProfileReply>("PUT", "/api/profile", input),
         onSuccess: ({ profile }) => queryClient.setQueryData(profileQuery.queryKey, (s) => (s ? { ...s, profile } : s)),
     });
 }

@@ -1,4 +1,5 @@
 import fp from "fastify-plugin";
+import { problem, sendProblem } from "./errors.ts";
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
@@ -7,7 +8,7 @@ export const localOnly = fp(
     async (app) => {
         app.addHook("onRequest", async (req, reply) => {
             const host = (req.headers.host ?? "").replace(/:\d+$/, "");
-            if (!LOCAL_HOSTS.has(host)) return reply.code(403).send({ error: `Forbidden host "${host}"` });
+            if (!LOCAL_HOSTS.has(host)) return sendProblem(reply, problem(403, "forbidden", `Forbidden host "${host}"`));
             const origin = req.headers.origin;
             if (!origin) return;
             let ok = false;
@@ -16,7 +17,7 @@ export const localOnly = fp(
             } catch {
                 ok = false;
             }
-            if (!ok) return reply.code(403).send({ error: `Forbidden origin "${origin}"` });
+            if (!ok) return sendProblem(reply, problem(403, "forbidden", `Forbidden origin "${origin}"`));
         });
     },
     { name: "local-only" },
