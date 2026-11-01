@@ -77,11 +77,11 @@ function check(label: string, ok: boolean, detail: unknown = ""): void {
     console.log(`\n── ${label} ${ok ? "✓" : `✗ ${typeof detail === "string" ? detail : JSON.stringify(detail).slice(0, 400)}`}`);
 }
 
-// The M0 spike's parts use the older part(shape, name) form: they keep it, so legacy scripts stay covered.
+// The M0 spike's parts (a bracket; a box with its lid beside it), an agent-written hinged box from the syntax experiment
+// (joints, spares, print orientation) and the sliding-lid example.
 const fixtures = path.join(root, "apps/server/scripts/fixtures");
-const bracket = fs.readFileSync(path.join(fixtures, "legacy_bracket.py"), "utf8");
-const box = fs.readFileSync(path.join(fixtures, "legacy_slide_box.py"), "utf8");
-// model() syntax: an agent-written hinged box from the syntax experiment (joints, spares, print orientation) and the converted example.
+const bracket = fs.readFileSync(path.join(fixtures, "bracket.py"), "utf8");
+const box = fs.readFileSync(path.join(fixtures, "box_and_lid.py"), "utf8");
 const hingeBox = fs.readFileSync(path.join(fixtures, "hinge_box.py"), "utf8");
 const slideBox = fs.readFileSync(path.join(root, "examples/slide_box.py"), "utf8");
 
@@ -98,7 +98,7 @@ check("instructions drop the z = 0 rule", !instructions.includes("sit on z = 0")
 const created = await call(
     "create_project",
     { name: "Smoke test bracket", model: bracket },
-    { images: 1, includes: ["Build OK → v1", "Notes:", "older part(shape, name) form"] },
+    { images: 1, includes: ["Build OK → v1", "Bracket ×1: print_down -Z"] },
 );
 const projectId = created.match(/\(id: ([^)]+)\)/)?.[1] ?? "";
 project = projectId;
@@ -301,7 +301,12 @@ check(
     !tools.some((t) => /delete|remove/i.test(t.name)),
     tools.map((t) => t.name),
 );
-const doomedText = await call("create_project", { name: "Smoke test delete me", model: bracket }, { images: 1 });
+// A script without model() is refused; the project exists anyway, to be deleted.
+const doomedText = await call(
+    "create_project",
+    { name: "Smoke test delete me", model: "from build123d import *\n\nbody = Box(10, 10, 10)\n" },
+    { includes: ["NoModelError", "Define model()"] },
+);
 const doomedId = doomedText.match(/id: ([^)]+)\)/)?.[1] ?? "";
 const deleted = await rest("DELETE", `/api/projects/${doomedId}`);
 check("DELETE /api/projects/:id is 204", deleted.status === 204 && deleted.json === null, deleted);

@@ -11,7 +11,7 @@ const args = process.argv.slice(2);
 const base = args.find((a) => a.startsWith("http")) ?? "http://localhost:7777";
 const headed = args.includes("--headed");
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
-const bracket = fs.readFileSync(path.join(root, "apps/server/scripts/fixtures/legacy_bracket.py"), "utf8");
+const bracket = fs.readFileSync(path.join(root, "apps/server/scripts/fixtures/bracket.py"), "utf8");
 
 let failures = 0;
 function check(label: string, ok: boolean, detail: unknown = ""): void {

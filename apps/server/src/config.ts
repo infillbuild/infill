@@ -21,8 +21,6 @@ export const config = {
     publicUrl: process.env.INFILL_PUBLIC_URL ?? `http://localhost:${port}`,
     dataDir,
     dbPath: path.join(dataDir, "infill.db"),
-    /** Where data lived before the rename from Partsmith; moved to dataDir once (see migrate.ts). Null with INFILL_HOME set. */
-    legacyDataDir: process.env.INFILL_HOME ? null : defaultDataDir("Partsmith"),
     exportDir: path.join(dataDir, "exports"),
     repoRoot,
     workerDir: path.join(repoRoot, "worker"),

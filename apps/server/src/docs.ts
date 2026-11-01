@@ -58,8 +58,6 @@ The build output
 - Instances: position, rotation and the space each occupies in the assembly.
 - Joints: a verdict per joint. Plates: what goes on each print plate.
 - Touching without a joint (under 0.05 mm) is a warning: declare the joint, or move the parts apart.
-
-Older scripts with part(shape, name=...) and no model() still build: each part is one instance, printed as modeled.
 `,
 
     orientation: `# Print orientation: print_down

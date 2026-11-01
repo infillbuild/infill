@@ -65,7 +65,7 @@ class PartReport:
     problems: list[str] = field(default_factory=list)
 
 
-def check_printing(part: BuiltPart, faces: list[FaceTess], profile: Any, count: int, *, legacy: bool, preview: bool) -> PartReport:
+def check_printing(part: BuiltPart, faces: list[FaceTess], profile: Any, count: int, *, preview: bool) -> PartReport:
     """faces: the part's tessellation as modeled (shared with the viewport mesh)."""
     report = PartReport()
     name, down = part.name, part.print_down
@@ -90,7 +90,7 @@ def check_printing(part: BuiltPart, faces: list[FaceTess], profile: Any, count: 
         report.problems.append(f"{name}: has no solid volume (a sketch, wire or surface can't be printed).")
     elif solids > 1:
         msg = f"{name}: consists of {solids} separate solids; a part must be one printed piece. Fuse them, or make each its own infill.Part."
-        (report.warnings if legacy else report.problems).append(msg)
+        report.problems.append(msg)
     if not fits:
         report.problems.append(
             f"{name}: {size[0]} × {size[1]} × {size[2]} mm with print_down=\"{down}\" doesn't fit the "

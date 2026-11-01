@@ -30,16 +30,13 @@ export function ModelTree({
         const p = version.parts.find((x) => x.name === name);
         if (!p) return undefined;
         if (!p.valid) return "Invalid solid";
-        if (p.fitsBuildVolume === false) return "Too big for the printer";
+        if (!p.fitsBuildVolume) return "Too big for the printer";
         if (p.supports === "needed") return "Needs supports";
         return undefined;
     };
 
     if (mode === "print") {
-        // Versions from before plates existed: everything on one plate.
-        const plates = version.plates.length
-            ? version.plates
-            : [{ index: 1, material: "", items: version.parts.map((p) => ({ part: p.name, count: (p.count ?? 1) + (p.spares ?? 0) })) }];
+        const plates = version.plates;
         return (
             <div className="min-h-0 flex-1 overflow-y-auto">
                 <PanelSection title="Plates" count={plates.length}>

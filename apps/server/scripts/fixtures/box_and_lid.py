@@ -5,7 +5,7 @@ side walls and the back wall. Both parts print flat, open side up.
 """
 
 from build123d import *
-from infill import param, part
+from infill import Assembly, Part, param
 
 length = param("length", 80.0, unit="mm", min=30, max=200, doc="Outer length (X, slide direction)")
 width = param("width", 60.0, unit="mm", min=30, max=200, doc="Outer width (Y)")
@@ -45,8 +45,10 @@ with BuildPart() as lid:
     with Locations((lid_len / 2 - 6, width / 2 + 8 + lid_w / 2, lid_t)):
         Box(3, lid_w * 0.5, 0.8, align=(Align.CENTER, Align.CENTER, Align.MAX), mode=Mode.SUBTRACT)
 
-part(box.part, name="Box", color="#4C8BF5")
-part(lid.part, name="Lid", color="#F59E0B")
+
+def model():
+    return Assembly("Box with lid", [Part("Box", box.part, color="#4C8BF5"), Part("Lid", lid.part, color="#F59E0B")])
+
 
 # Sanity checks a human would do with calipers.
 print(f"groove width {width - 2 * wall + 2 * groove_d:.2f}, lid width {lid_w:.2f} -> side gap {clr:.2f}")

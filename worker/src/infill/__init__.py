@@ -11,9 +11,6 @@ parts with their print orientation, instances placed in an assembly, and joints.
     def model():
         body = infill.Part("Body", Box(width, 40, 20), print_down="-Z")
         return infill.Assembly("Box", [body])
-
-The older form, part(shape, name=...) without model(), still works: each part becomes one
-instance, printed as modeled.
 """
 
 from __future__ import annotations
@@ -22,7 +19,7 @@ import sys
 from dataclasses import dataclass, field
 from typing import Any
 
-__all__ = ["param", "part", "profile", "clearance", "interference", "distance", "Profile", "Part", "Joint", "Assembly"]
+__all__ = ["param", "profile", "clearance", "interference", "distance", "Profile", "Part", "Joint", "Assembly"]
 
 PRINT_DOWN = ("-Z", "+Z", "-X", "+X", "-Y", "+Y")
 # Words agents reach for; print_down takes axes only, but the error names the matching axis.
@@ -40,13 +37,6 @@ class Param:
     max: float | None = None
     choices: list[Any] | None = None
     doc: str | None = None
-
-
-@dataclass
-class RegisteredPart:
-    shape: Any
-    name: str
-    color: str | None = None
 
 
 @dataclass
@@ -69,7 +59,6 @@ class Profile:
 class _Context:
     overrides: dict[str, Any] = field(default_factory=dict)
     params: list[Param] = field(default_factory=list)
-    parts: list[RegisteredPart] = field(default_factory=list)
     profile: Profile = field(default_factory=Profile)
     # infill.Part objects and part.at(...) instances created during this build, to warn about ones never assembled.
     created_parts: list[Any] = field(default_factory=list)
@@ -107,19 +96,6 @@ def param(
             value = max
     _ctx.params.append(Param(name, value, default, unit, min, max, list(choices) if choices else None, doc))
     return value
-
-
-def part(shape: Any, name: str, *, color: str | None = None) -> Any:
-    """Register a shape as a named output part. Returns the shape unchanged."""
-    # Accept builder objects (BuildPart etc.) as a convenience.
-    if hasattr(shape, "part") and not hasattr(shape, "wrapped"):
-        shape = shape.part
-    if not hasattr(shape, "wrapped"):
-        raise TypeError(f"part({name!r}): expected a build123d shape, got {type(shape).__name__}")
-    if any(p.name == name for p in _ctx.parts):
-        raise ValueError(f"part name {name!r} is used twice")
-    _ctx.parts.append(RegisteredPart(shape, name, color))
-    return shape
 
 
 def profile() -> Profile:

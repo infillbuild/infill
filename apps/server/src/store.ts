@@ -16,8 +16,8 @@ import type { Author, ChangeKind, Database, Db } from "./db.ts";
 export type VersionRecord = VersionSummary & {
     files: Record<string, string>;
     overrides: Record<string, unknown>;
-    /** The printer profile the version was built with (null for versions from before profiles existed). */
-    profile: PrinterProfile | null;
+    /** The printer profile the version was built with. */
+    profile: PrinterProfile;
 };
 
 /** A link as stored; the URL is derived from the server's public URL when served. */
@@ -206,7 +206,6 @@ export class Store {
             warnings: v.warnings,
             profile: v.profile,
             problems: v.problems,
-            notes: v.notes,
             assembly: v.assembly,
             instances: v.instances,
             joints: v.joints,
@@ -350,21 +349,13 @@ function toProject(r: { id: string; name: string; created_at: string; updated_at
 }
 
 function toVersion(r: Selectable<Database["versions"]>): VersionRecord {
-    const result = JSON.parse(r.result) as {
-        parts: PartSummary[];
-        params: Param[];
-        warnings: string[];
-        profile?: PrinterProfile | null;
-    } & Partial<BuildChecks>;
-    const profile = result.profile ?? null;
+    const result = JSON.parse(r.result) as { parts: PartSummary[]; params: Param[]; warnings: string[]; profile: PrinterProfile } & BuildChecks;
     return {
-        // Versions from before assemblies have no checks.
-        problems: result.problems ?? [],
-        notes: result.notes ?? [],
-        assembly: result.assembly ?? null,
-        instances: result.instances ?? [],
-        joints: result.joints ?? [],
-        plates: result.plates ?? [],
+        problems: result.problems,
+        assembly: result.assembly,
+        instances: result.instances,
+        joints: result.joints,
+        plates: result.plates,
         projectId: r.project_id,
         seq: r.seq,
         author: r.author,
@@ -375,7 +366,7 @@ function toVersion(r: Selectable<Database["versions"]>): VersionRecord {
         parts: result.parts,
         params: result.params,
         warnings: result.warnings,
-        profile,
-        profileKey: profile ? profileKey(profile) : null,
+        profile: result.profile,
+        profileKey: profileKey(result.profile),
     };
 }

@@ -93,7 +93,7 @@ One package draws the model, for both the browser viewport and the agent's rende
     - applies a time limit per job (`INFILL_BUILD_TIMEOUT_MS`, 120 s by default); there is no memory limit yet
 - **Store:** SQLite through Kysely (`db.ts`): one Kysely instance over Node's built-in `node:sqlite` (Better Auth's `NodeSqliteDialect`), shared with Better Auth, so both use one connection. Our tables are typed (`Database` in `db.ts`) and every query goes through the query builder; the `Store` is async, so another dialect (Postgres) can go underneath. File snapshots and meshes are JSON in the database; there are no blobs and no stored thumbnails (the project cards render theirs in the browser). Exports are written to an `exports` folder.
     - Every project has an owner (`projects.owner_id`, a Better Auth user id); per-user data has its own tables: `user_settings` (printer and material) and `agent_cursors` (the `since_last` cursor per user and project). The edit lock is columns on `projects`.
-    - Schema migrations: Kysely's migrator records them by name (`kysely_migration`); they're append-only, and the ones with several steps run in a transaction of their own (Kysely doesn't wrap DDL on SQLite). Better Auth migrates its own tables first, so ours can give the local user what existed before owners. Databases the first owners code migrated (`PRAGMA user_version` 1) are recorded as migrated without running anything again.
+    - Schema migrations: Kysely's migrator records them by name (`kysely_migration`); they're append-only, and the ones with several steps run in a transaction of their own (Kysely doesn't wrap DDL on SQLite). `0001_initial` creates today's schema. Better Auth migrates its own tables first, because ours reference its `user` table.
     - Local location: `~/Library/Application Support/Infill/` on macOS, `$XDG_DATA_HOME/infill` elsewhere (`INFILL_HOME` overrides)
     - Hosted later: Postgres + object storage behind the same interface, which has to become async first
 - **Agent renderer:** a headless Chromium (via Playwright), kept warm, that loads a minimal render page built from the shared scene package. It receives the cached meshes and view options, renders, and returns a PNG. It only ever loads this app's own page. The page asks for meshes by their API URL; the renderer answers those requests itself from the store (`page.route`), since it isn't anyone signed in.
@@ -121,7 +121,7 @@ Requirements aren't checked yet (M4), so there is no `check` method; printabilit
 
 ### Helper library `infill` (imported by model scripts, lives in the worker)
 
-- **`infill.param()`, `infill.Part`, `part.at()`, `infill.Joint`, `infill.Assembly`:** parameters, printed parts with their print orientation, instances, joints. `model()` returns the assembly. This is the metadata layer, written as plain code. (`part(shape, name)` from before still works.)
+- **`infill.param()`, `infill.Part`, `part.at()`, `infill.Joint`, `infill.Assembly`:** parameters, printed parts with their print orientation, instances, joints. `model()` returns the assembly. This is the metadata layer, written as plain code.
 - **`clearance("sliding" | "snug" | "press")` and `profile()`:** read the active printer and material profile, which the server passes in with each build.
 - **Print-friendly helpers:**
     - chamfered base edge (against elephant's foot)
@@ -426,7 +426,7 @@ How M2 was built, and where it differs from the plan above:
 How M3 was built, and where it differs from the plan above:
 
 - **Picking** (scene package, `PartScene.pick`).
-    - Vertices within 8 px of the pointer win over edges within 6 px, which win over the face under the pointer. Vertex positions are a new mesh field (`vertexPositions`); meshes stored before M3 lack it, so their vertices can't be picked.
+    - Vertices within 8 px of the pointer win over edges within 6 px, which win over the face under the pointer. Vertex positions are a mesh field (`vertexPositions`).
     - Edges and vertices are matched in screen space, then checked for occlusion with a raycast, so hidden ones are never picked. Raycasting is brute force (no BVH); fine for the test parts, worth revisiting for very large meshes.
     - With a section active, cut-away geometry can't be picked, and clicking the cap gives a point on the section plane (no entity).
     - Click selects, shift- or ⌘-click adds, right-click opens a menu (copy link, clear, measure), Esc clears. Selected edges are drawn as thin tubes and vertices as dots, sized in screen pixels; highlights for the agent use the same yellow.
@@ -449,7 +449,7 @@ How M3 was built, and where it differs from the plan above:
 How [the design](design-parts-assemblies-plates.md) was built, and where it differs:
 
 - **Worker modules.**
-    - `design.py` normalizes a script into parts, instances and joints: `model()` → `infill.Assembly` (or one `infill.Part`), else the older `part()` calls (one instance each, printed as modeled), else top-level shapes. API misuse (an ambiguous joint end, duplicate names, a list returned) is reported like a model error, at the script line that created the object.
+    - `design.py` normalizes a script into parts, instances and joints: `model()` returns an `infill.Assembly` (or one `infill.Part`); a script without `model()` is an error. API misuse (an ambiguous joint end, duplicate names, a list returned) is reported like a model error, at the script line that created the object.
     - `printability.py` rotates each part so `print_down` faces the plate, centers it and drops it to z = 0. Overhangs are judged on the tessellation moved into that frame; walls are measured as modeled. Locations are reported in model coordinates with a description ("roof of a horizontal hole ⌀8 at x −20..20, z 14.9..16").
     - `assembly.py`: overlaps (problems), touching without a joint under 0.05 mm (warnings), and joints. Round fits pair a convex and a concave cylinder on the same axis that overlap along it; concave is decided from the face's outward normal, since face orientation alone is wrong for left-handed parametrizations (teardrop holes). Flat fits judge the smallest gap between facing planar faces, with resting contact reported separately. The hinge sweep moves `a` plus everything pressed, glued or screwed to it.
     - `plates.py`: shelf packing per material, 5 mm apart, long side along X, each plate's block centered on the plate.
@@ -461,7 +461,7 @@ How [the design](design-parts-assemblies-plates.md) was built, and where it diff
 - **Export.** 3MF and STL hold one plate (default plate 1); STEP holds the assembly as placed, or one plate. The browser exports the plate on screen. For a Bambu printer the 3MF is a Bambu Studio project: `worker/src/infill_worker/bambu.py` takes the printer, process and filament presets from the installed Bambu Studio's system profiles (or `INFILL_BAMBU_PROFILES`) and writes them flattened into `Metadata/project_settings.config`, so the project opens on those presets, unmodified. Without the profiles, or for a material Bambu has no preset for, it writes a plain 3MF.
 - **`query`** gets the model's own module globals (helper functions, constants, `infill`), plus `instances`, `printed` and `assembly`.
 - **Build render.** The assembly by default; plate 1 (iso and top) is added when a part prints in another orientation or an instance is rotated.
-- **Fixtures.** `npm run smoke` builds a hinged box an agent wrote in the syntax experiment, plus two M0 parts that keep the older `part(shape, name)` form so legacy scripts stay covered (`apps/server/scripts/fixtures/`).
+- **Fixtures.** `npm run smoke` builds a hinged box an agent wrote in the syntax experiment, plus the two M0 parts, a pipe bracket and a box with its lid (`apps/server/scripts/fixtures/`).
 - **Locale.** Native exporters reset the process locale to C, which made Python write project files as ASCII under some environments; the worker writes them as UTF-8 explicitly.
 
 ## 10. Risks to test early

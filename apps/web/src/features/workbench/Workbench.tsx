@@ -166,7 +166,7 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
     );
     const linkCamera = useMemo<{ key: string; spec: CameraSpec } | null>(() => (link?.camera ? { key: link.id, spec: link.camera } : null), [link]);
     // A plate that no longer exists after a rebuild falls back to the last one.
-    const plates = mesh ? (mesh.plates?.length ? mesh.plates : [{ index: 1, material: "" }]) : [];
+    const plates = mesh ? mesh.plates : [];
     const plateCount = plates.length;
     const shownLayout = useMemo<Layout>(
         () => (layout.kind === "plate" && plateCount && layout.index > plateCount ? { kind: "plate", index: plateCount } : layout),

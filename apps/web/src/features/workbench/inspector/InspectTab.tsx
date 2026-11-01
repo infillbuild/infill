@@ -87,9 +87,9 @@ function PartSection({
     overhangs,
     onOverhangs,
 }: Props & { part: PartSummary; version: VersionSummary }) {
-    const size = part.printSize ?? part.size;
+    const size = part.printSize;
     const joints = version.joints.filter((j) => j.a === part.name || j.b === part.name);
-    const facing = !part.printDown || part.printDown === "-Z" ? "As modeled" : part.printDown === "+Z" ? "Upside down" : `On ${part.printDown}`;
+    const facing = part.printDown === "-Z" ? "As modeled" : part.printDown === "+Z" ? "Upside down" : `On ${part.printDown}`;
     const thin = part.thinnestWall != null && part.minWall != null && part.thinnestWall < part.minWall;
     return (
         <>
@@ -98,7 +98,7 @@ function PartSection({
                 <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold">{part.name}</p>
                     <p className="text-xs text-muted-foreground">
-                        {part.count ?? 1} in the assembly{part.spares ? ` + ${part.spares} spare${part.spares === 1 ? "" : "s"}` : ""}
+                        {part.count} in the assembly{part.spares ? ` + ${part.spares} spare${part.spares === 1 ? "" : "s"}` : ""}
                     </p>
                 </div>
                 <WithTooltip label="Clear selection" shortcut="Esc">
@@ -107,10 +107,10 @@ function PartSection({
                     </Button>
                 </WithTooltip>
             </div>
-            {(part.supports === "needed" || !part.valid || part.solids !== 1 || part.fitsBuildVolume === false) && (
+            {(part.supports === "needed" || !part.valid || part.solids !== 1 || !part.fitsBuildVolume) && (
                 <div className="flex flex-wrap gap-1 px-3 pb-2.5">
                     {part.supports === "needed" && <Badge variant="warning">Needs supports</Badge>}
-                    {part.fitsBuildVolume === false && <Badge variant="danger">Too big for the printer</Badge>}
+                    {!part.fitsBuildVolume && <Badge variant="danger">Too big for the printer</Badge>}
                     {!part.valid && <Badge variant="danger">Invalid solid</Badge>}
                     {part.solids !== 1 && <Badge variant="warning">{part.solids} solids</Badge>}
                 </div>
@@ -177,19 +177,18 @@ function PartSection({
 }
 
 function PlateSection({ version, plate }: Props & { version: VersionSummary }) {
-    const plates = version.plates.length || 1;
     const summary = version.plates.find((p) => p.index === plate);
-    const items = summary?.items ?? version.parts.map((p) => ({ part: p.name, count: (p.count ?? 1) + (p.spares ?? 0) }));
+    if (!summary) return null;
     return (
-        <PanelSection title={`Plate ${plate}`} actions={<span className="text-xs text-muted-foreground">of {plates}</span>}>
-            <PanelRow label="Pieces">{items.reduce((n, it) => n + it.count, 0)}</PanelRow>
-            {summary?.material && <PanelRow label="Material">{summary.material}</PanelRow>}
+        <PanelSection title={`Plate ${plate}`} actions={<span className="text-xs text-muted-foreground">of {version.plates.length}</span>}>
+            <PanelRow label="Pieces">{summary.items.reduce((n, it) => n + it.count, 0)}</PanelRow>
+            {summary.material && <PanelRow label="Material">{summary.material}</PanelRow>}
         </PanelSection>
     );
 }
 
 function PrintCheck({ version }: { version: VersionSummary }) {
-    const tooBig = version.parts.filter((p) => p.fitsBuildVolume === false);
+    const tooBig = version.parts.filter((p) => !p.fitsBuildVolume);
     const supports = version.parts.filter((p) => p.supports === "needed");
     const clean = version.problems.length === 0 && version.warnings.length === 0;
     return (

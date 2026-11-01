@@ -38,13 +38,13 @@ The order puts the changes that touch the most code first, while they are still 
 
 - **Users are Better Auth's** `user` table, in `infill.db` (§4 has the decision). A built-in local user, `local@infill.invalid`, owns everything while sign-in is off; it has no password or account, so nobody can sign in as it.
 - **Every project has an owner** (`projects.owner_id`); versions, files, meshes, links and changes belong to their project. `Workspace.resolveProject(user, ref)` is the access check, and a project that isn't the caller's gets the same "No project" answer as one that doesn't exist. Links check their project the same way.
-- **The key/value `state` table is gone:** the printer and material are per user (`user_settings`), the edit lock is columns on `projects`, and the `since_last` cursor is per user and project (`agent_cursors`). The owners migration moves what existed before to the local user.
+- **The key/value `state` table is gone:** the printer and material are per user (`user_settings`), the edit lock is columns on `projects`, and the `since_last` cursor is per user and project (`agent_cursors`).
 - **Events** are addressed to the users who may see them, and each WebSocket subscribes as its user.
 - **Who is calling:** the local user while sign-in is off; with `INFILL_SIGN_IN=1`, the Better Auth session for the browser API and WebSocket (401 without one). `/mcp` acts for the local user and, with sign-in required, refuses every request until MCP clients can sign in (step 4).
-- **Project ids** are the name plus 10 random characters; older ids keep working.
+- **Project ids** are the name plus 10 random characters.
 - **Mesh responses** are cached privately; the agent renderer serves its page's mesh requests itself, so they never reach the access-checked route.
 
-**Checked by** `npm run owners`: the whole server in-process with sign-in required, a database from before owners (migrated to the local user, `state` gone), and two users who can't see each other's projects through any API route, MCP tool or event, or change each other's printer or `since_last`. Plus the smoke tests with sign-in off.
+**Checked by** `npm run owners`: the whole server in-process with sign-in required, a new database, and two users who can't see each other's projects through any API route, MCP tool or event, or change each other's printer or `since_last`. Plus the smoke tests with sign-in off.
 
 ### Step 2: Make the store async (mostly done 2026-10-25)
 
@@ -54,7 +54,7 @@ The order puts the changes that touch the most code first, while they are still 
 
 - **Kysely** (`apps/server/src/db.ts`): one instance over `node:sqlite` (Better Auth's `NodeSqliteDialect`), shared with Better Auth, so both use one connection. Our tables are typed (`Database`), and the store's SQL strings became typed queries.
 - **The store and the workspace are async**; MCP tools and routes await them. Each read-then-write of a project's files runs whole through a per-project queue, separate from the build queue, so an agent's edit and a person's save can't interleave now that there are awaits in between.
-- **Kysely's migrator** records migrations by name (`0001_initial`, `0002_owners`). Databases the first owners code migrated (`PRAGMA user_version` 1) are recorded as migrated without running anything again.
+- **Kysely's migrator** records migrations by name; `0001_initial` creates today's schema.
 
 **Left:** meshes and exports behind a small blob interface (a local folder now, object storage hosted), and trying the Postgres dialect.
 

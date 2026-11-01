@@ -1,6 +1,5 @@
-// Owners test: a user sees only their own projects, through the browser API, MCP and live events, and a database from
-// before owners migrates to the built-in local user. Runs the whole server in-process with sign-in required, against
-// a temporary data folder (nothing on the network, no test-only routes).
+// Owners test: a user sees only their own projects, through the browser API, MCP and live events. Runs the whole server
+// in-process with sign-in required, against a temporary data folder (nothing on the network, no test-only routes).
 //   npx tsx apps/server/scripts/owners.ts
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
@@ -19,77 +18,22 @@ function check(label: string, ok: boolean, detail: unknown = ""): void {
     console.log(`── ${label} ${ok ? "✓" : `✗ ${typeof detail === "string" ? detail : JSON.stringify(detail).slice(0, 400)}`}`);
 }
 
-// -- a database from before owners -----------------------------------------------------
-
-const LEGACY = "legacy-bracket-ab12";
-const legacyFiles = { "model.py": "from build123d import *\nimport infill\n\ndef model():\n    return infill.Part('Body', Box(10, 10, 10))\n" };
-{
-    const db = new DatabaseSync(path.join(home, "infill.db"));
-    db.exec(`
-      CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
-      CREATE TABLE files (project_id TEXT NOT NULL, path TEXT NOT NULL, content TEXT NOT NULL, PRIMARY KEY (project_id, path));
-      CREATE TABLE versions (project_id TEXT NOT NULL, seq INTEGER NOT NULL, author TEXT NOT NULL, summary TEXT NOT NULL, created_at TEXT NOT NULL,
-        files TEXT NOT NULL, overrides TEXT NOT NULL, result TEXT NOT NULL, PRIMARY KEY (project_id, seq));
-      CREATE TABLE meshes (project_id TEXT NOT NULL, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (project_id, seq));
-      CREATE TABLE state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-      CREATE TABLE links (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, seq INTEGER NOT NULL, created_at TEXT NOT NULL, label TEXT NOT NULL,
-        entities TEXT NOT NULL, camera TEXT);
-      CREATE TABLE changes (id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT, at TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL);
-    `);
-    const at = "2026-10-01T12:00:00.000Z";
-    db.prepare(`INSERT INTO projects VALUES (?, ?, ?, ?)`).run(LEGACY, "Legacy bracket", at, at);
-    db.prepare(`INSERT INTO files VALUES (?, ?, ?)`).run(LEGACY, "model.py", legacyFiles["model.py"]);
-    const result = JSON.stringify({ parts: [], params: [], warnings: [], profile: null });
-    db.prepare(`INSERT INTO versions VALUES (?, 1, 'agent', 'Initial model', ?, ?, '{}', ?)`).run(LEGACY, at, JSON.stringify(legacyFiles), result);
-    db.prepare(`INSERT INTO meshes VALUES (?, 1, '{}')`).run(LEGACY);
-    db.prepare(`INSERT INTO links VALUES ('legacy1', ?, 1, ?, 'Body · top face', '[]', NULL)`).run(LEGACY, at);
-    db.prepare(`INSERT INTO changes (project_id, at, kind, text) VALUES (?, ?, 'param', 'set param wall 2.0 → 2.4 mm')`).run(LEGACY, at);
-    for (const [key, value] of [
-        ["printer", "bambu-x1c"],
-        ["material", "petg"],
-        [`edit:${LEGACY}`, JSON.stringify({ by: "agent", at })],
-        [`seen:${LEGACY}`, "1"],
-        ["seen:gone-0000", "1"], // a project that no longer exists
-        ["focusedProject", LEGACY],
-    ]) {
-        db.prepare(`INSERT INTO state VALUES (?, ?)`).run(key, value);
-    }
-    db.close();
-}
-
 const { createApp } = await import("../src/app.ts");
 const { createMcpServer } = await import("../src/mcp.ts");
 const { events } = await import("../src/events.ts");
 const infill = await createApp({ web: false });
 const { app, workspace, auth, localUser } = infill;
 
-// -- the migration --------------------------------------------------------------------
+// -- a new database ------------------------------------------------------------------
 
 {
     const db = new DatabaseSync(path.join(home, "infill.db"), { readOnly: true });
-    const one = <T>(sql: string, ...args: (string | number)[]) => db.prepare(sql).get(...args) as T | undefined;
     const applied = (db.prepare(`SELECT name FROM kysely_migration ORDER BY name`).all() as { name: string }[]).map((r) => r.name);
-    check("both migrations are recorded", applied.join() === "0001_initial,0002_owners", applied);
-    check("the state table is gone", !one(`SELECT name FROM sqlite_master WHERE name = 'state'`));
-    const project = one<{ owner_id: string; last_edit_by: string; last_edit_user_id: string }>(`SELECT * FROM projects WHERE id = ?`, LEGACY);
-    check("the project belongs to the local user", project?.owner_id === localUser.id, project);
-    check("the edit lock moved onto the project", project?.last_edit_by === "agent" && project.last_edit_user_id === localUser.id, project);
-    const settings = one<{ printer: string; material: string }>(`SELECT * FROM user_settings WHERE user_id = ?`, localUser.id);
-    check("the printer moved to the local user's settings", settings?.printer === "bambu-x1c" && settings.material === "petg", settings);
-    const cursors = db.prepare(`SELECT * FROM agent_cursors`).all() as { user_id: string; project_id: string; change_id: number }[];
-    check(
-        "the since_last cursor moved, the orphan didn't",
-        cursors.length === 1 && cursors[0]!.user_id === localUser.id && cursors[0]!.project_id === LEGACY && cursors[0]!.change_id === 1,
-        cursors,
-    );
-    check("changes belong to the local user", one<{ n: number }>(`SELECT COUNT(*) AS n FROM changes WHERE user_id = ?`, localUser.id)?.n === 1);
+    check("a new database gets the initial schema", applied.join() === "0001_initial", applied);
     db.close();
-    check(
-        "the local user lists it",
-        (await workspace.listProjects(localUser)).some((p) => p.id === LEGACY),
-    );
-    check("the local user's profile is the migrated one", (await workspace.profile(localUser)).printer.id === "bambu-x1c");
 }
+// The local user owns a project too, which no signed-in user may see.
+await workspace.createProject(localUser, "Local bracket");
 
 // -- two users -------------------------------------------------------------------------
 
@@ -270,34 +214,6 @@ await aliceMcp.close();
 check("Bob still heard nothing", heard.bob === 1, heard); // his own printer change: profile.changed, to him
 
 await infill.close();
-
-// -- a database the first owners code migrated (PRAGMA user_version 1) -------------------------
-
-{
-    const { openDatabase, migrate } = await import("../src/db.ts");
-    const file = path.join(home, "first-owners.db");
-    const raw = new DatabaseSync(file);
-    raw.exec(`
-      CREATE TABLE "user" (id TEXT PRIMARY KEY);
-      INSERT INTO "user" VALUES ('local-user');
-      CREATE TABLE projects (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES "user"(id), name TEXT NOT NULL, created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL, last_edit_by TEXT, last_edit_user_id TEXT, last_edit_at TEXT);
-      INSERT INTO projects (id, owner_id, name, created_at, updated_at) VALUES ('kept-1', 'local-user', 'Kept', '2026-10-25', '2026-10-25');
-      CREATE TABLE user_settings (user_id TEXT PRIMARY KEY, printer TEXT NOT NULL, material TEXT NOT NULL);
-      INSERT INTO user_settings VALUES ('local-user', 'bambu-a1', 'pla');
-      PRAGMA user_version = 1;
-    `);
-    raw.close();
-    const db = await openDatabase(file);
-    await migrate(db, "local-user");
-    await db.destroy();
-    const check1 = new DatabaseSync(file, { readOnly: true });
-    const names = (check1.prepare(`SELECT name FROM kysely_migration ORDER BY name`).all() as { name: string }[]).map((r) => r.name);
-    check("first-owners database: both migrations recorded, neither rerun", names.join() === "0001_initial,0002_owners", names);
-    check("…no state table comes back", !check1.prepare(`SELECT name FROM sqlite_master WHERE name = 'state'`).get());
-    check("…its data is untouched", (check1.prepare(`SELECT name FROM projects`).get() as { name: string }).name === "Kept");
-    check1.close();
-}
 
 fs.rmSync(home, { recursive: true, force: true });
 console.log(failures ? `\n${failures} check(s) failed` : "\nAll owner checks passed.");
