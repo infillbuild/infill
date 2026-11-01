@@ -35,7 +35,7 @@ export class AgentRenderer {
 
     /** `meshFor` is the stored mesh of a version (JSON), or null; the render page's mesh requests are answered from it. */
     constructor(
-        private readonly meshFor: (projectId: string, seq: number) => string | null,
+        private readonly meshFor: (projectId: string, seq: number) => Promise<string | null>,
         private readonly log: FastifyBaseLogger,
     ) {}
 
@@ -98,7 +98,7 @@ export class AgentRenderer {
             // reach the server's access-checked route (the renderer isn't anyone signed in).
             await page.route(MESH_PATH, async (route) => {
                 const [, projectId = "", seq = ""] = new URL(route.request().url()).pathname.match(MESH_PATH) ?? [];
-                const mesh = this.meshFor(decodeURIComponent(projectId), Number(seq));
+                const mesh = await this.meshFor(decodeURIComponent(projectId), Number(seq));
                 await (mesh
                     ? route.fulfill({ contentType: "application/json", body: mesh })
                     : route.fulfill({ status: 404, contentType: "application/json", body: '{"error":"No mesh for that version"}' }));

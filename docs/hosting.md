@@ -14,11 +14,12 @@ This document says where the code stands (assessed 2026-10-25, updated as steps 
 - **MCP.** MCP TypeScript SDK v2, speaking the 2026-07-28 protocol and answering 2025-era clients too. No session: a fresh server per request, every tool takes the project, and the `since_last` cursor lives in the store. Links, viewer URLs and the MCP URL come from `INFILL_PUBLIC_URL`.
 - **The trust boundary.** The server never runs agent-written code; the worker gets files in, sends results out and holds no state. Hosting changes how strongly the worker is isolated, not where the boundary is.
 - **Users and owners (step 1).** Users are Better Auth's, in the same database; every project has an owner, and every API route, MCP tool and event is scoped to who may see it. Locally a built-in user owns everything and nobody signs in; with `INFILL_SIGN_IN=1`, the browser API and WebSocket need a Better Auth session (MCP clients can't sign in until step 4).
+- **Async store (step 2).** Kysely over `node:sqlite`: typed queries, one connection shared with Better Auth, Kysely's migrator. Postgres is a dialect behind the same instance.
 
 ### Not ready
 
 - **Network access.** An `onRequest` hook (`localOnly` in `apps/server/src/plugins/guard.ts`) refuses every request whose Host or Origin isn't localhost. That protects the local server against DNS rebinding, and it blocks any hosted deployment.
-- **Storage.** `Store` (`apps/server/src/store.ts`) uses Node's synchronous `node:sqlite`, and `Workspace` calls it synchronously everywhere; a Postgres driver is async. File snapshots and meshes are JSON in the database. Exports go to `exports/` in the data folder, named after the project and version, so two users' files could collide.
+- **Storage.** File snapshots and meshes are JSON in the database, and the Postgres dialect hasn't been tried. Exports go to `exports/` in the data folder, named after the project and version, so two users' files could collide.
 - **One server process.** Per-project build locks and undo stacks are in-memory maps in `Workspace`, events go through an in-process bus, and the worker caches the last build. The MCP endpoint keeps no session, but the server as a whole does, so only one instance can run. That is enough for a first launch.
 - **Geometry worker.** One Python process serves the whole server, one job at a time across all projects (`apps/server/src/geometry.ts`), so one user's slow build delays everyone. Model scripts and `query` code run with `exec` (`worker/src/infill_worker/build.py`) with the server user's rights: network, files, and the export files it writes itself. The only limit is time (120 s by default); there is no memory limit.
 - **Agent renders.** Headless Chrome through `playwright-core`, with a SwiftShader fallback for machines without a GPU. The fallback is untested, and hosted containers have no GPU.
@@ -37,7 +38,7 @@ The order puts the changes that touch the most code first, while they are still 
 
 - **Users are Better Auth's** `user` table, in `infill.db` (§4 has the decision). A built-in local user, `local@infill.invalid`, owns everything while sign-in is off; it has no password or account, so nobody can sign in as it.
 - **Every project has an owner** (`projects.owner_id`); versions, files, meshes, links and changes belong to their project. `Workspace.resolveProject(user, ref)` is the access check, and a project that isn't the caller's gets the same "No project" answer as one that doesn't exist. Links check their project the same way.
-- **The key/value `state` table is gone:** the printer and material are per user (`user_settings`), the edit lock is columns on `projects`, and the `since_last` cursor is per user and project (`agent_cursors`). Schema migrations run through `PRAGMA user_version`; version 1 moves what existed before to the local user.
+- **The key/value `state` table is gone:** the printer and material are per user (`user_settings`), the edit lock is columns on `projects`, and the `since_last` cursor is per user and project (`agent_cursors`). The owners migration moves what existed before to the local user.
 - **Events** are addressed to the users who may see them, and each WebSocket subscribes as its user.
 - **Who is calling:** the local user while sign-in is off; with `INFILL_SIGN_IN=1`, the Better Auth session for the browser API and WebSocket (401 without one). `/mcp` acts for the local user and, with sign-in required, refuses every request until MCP clients can sign in (step 4).
 - **Project ids** are the name plus 10 random characters; older ids keep working.
@@ -45,15 +46,19 @@ The order puts the changes that touch the most code first, while they are still 
 
 **Checked by** `npm run owners`: the whole server in-process with sign-in required, a database from before owners (migrated to the local user, `state` gone), and two users who can't see each other's projects through any API route, MCP tool or event, or change each other's printer or `since_last`. Plus the smoke tests with sign-in off.
 
-### Step 2: Make the store async
+### Step 2: Make the store async (mostly done 2026-10-25)
 
 **Why now:** with one implementation and one main caller, this is a mechanical change; later it is spread through more code.
 
-- `Store` methods return promises; `Workspace` and the routes await them, and transactions go through one helper
-- meshes and exports behind a small blob interface: a local folder now, object storage hosted
-- SQLite stays the local implementation
+**What landed:**
 
-**Done when:** a Postgres store is a new file that implements the interface, not a refactor.
+- **Kysely** (`apps/server/src/db.ts`): one instance over `node:sqlite` (Better Auth's `NodeSqliteDialect`), shared with Better Auth, so both use one connection. Our tables are typed (`Database`), and the store's SQL strings became typed queries.
+- **The store and the workspace are async**; MCP tools and routes await them. Each read-then-write of a project's files runs whole through a per-project queue, separate from the build queue, so an agent's edit and a person's save can't interleave now that there are awaits in between.
+- **Kysely's migrator** records migrations by name (`0001_initial`, `0002_owners`). Databases the first owners code migrated (`PRAGMA user_version` 1) are recorded as migrated without running anything again.
+
+**Left:** meshes and exports behind a small blob interface (a local folder now, object storage hosted), and trying the Postgres dialect.
+
+**Done when:** Postgres is a dialect behind the same instance, not a second store.
 
 ### Step 3: Prototype isolating the worker
 
