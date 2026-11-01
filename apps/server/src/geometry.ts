@@ -237,9 +237,13 @@ class WorkerProcess {
             if (err || proc !== this.proc || !this.pending.has(id)) return;
             const mb = Number(stdout.trim()) / 1024;
             if (mb <= this.options.memoryMb) return;
-            this.stopReason = `The model used more than ${this.options.memoryMb} MB of memory and was stopped. Use fewer or simpler shapes.`;
+            this.stopReason = this.memoryMessage();
             this.kill();
         });
+    }
+
+    private memoryMessage(): string {
+        return `The model used more than ${this.options.memoryMb} MB of memory and was stopped. Use fewer or simpler shapes.`;
     }
 
     private ensure(): Promise<void> {
@@ -254,7 +258,7 @@ class WorkerProcess {
                 let started = false;
 
                 readline.createInterface({ input: proc.stdout }).on("line", (line) => {
-                    let msg: { id: number | null; event?: string; result?: unknown; error?: { message: string; model?: unknown } };
+                    let msg: { id: number | null; event?: string; result?: unknown; error?: { message: string; model?: unknown }; peak_mb?: number };
                     try {
                         msg = JSON.parse(line);
                     } catch {
@@ -272,7 +276,12 @@ class WorkerProcess {
                     if (!p) return;
                     this.pending.delete(msg.id);
                     clearTimeout(p.timer);
-                    if (msg.error) p.reject(new WorkerError(msg.error.message, msg.error.model ?? msg.error));
+                    // Over the limit between two checks: the job fails all the same, and the worker, still holding
+                    // that memory, restarts before the next one.
+                    if ((msg.peak_mb ?? 0) > this.options.memoryMb) {
+                        p.reject(new WorkerError(this.memoryMessage()));
+                        this.kill();
+                    } else if (msg.error) p.reject(new WorkerError(msg.error.message, msg.error.model ?? msg.error));
                     else p.resolve(msg.result);
                 });
 
@@ -291,11 +300,7 @@ class WorkerProcess {
                 proc.on("exit", (code, signal) => {
                     const tail = this.stderrTail.slice(-10).join("\n");
                     // A container stopped for its memory limit exits with 137 (SIGKILL inside it).
-                    const reason =
-                        this.stopReason ??
-                        (code === 137 && !launched.watchMemory
-                            ? `The model used more than ${this.options.memoryMb} MB of memory and was stopped. Use fewer or simpler shapes.`
-                            : null);
+                    const reason = this.stopReason ?? (code === 137 && !launched.watchMemory ? this.memoryMessage() : null);
                     this.stopReason = null;
                     if (!started) reject(new WorkerError(`Geometry worker exited during startup (code ${code}).\n${tail}`));
                     for (const [, p] of this.pending) {
