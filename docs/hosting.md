@@ -74,7 +74,7 @@ The order puts the changes that touch the most code first, while they are still 
     - `off`: no sandbox, for comparison.
     - In every mode the worker gets a minimal environment (none of the server's variables, so no secrets) and its own scratch folder as `TMPDIR`.
 - **Clear errors from inside the worker:** an audit hook (`worker/src/infill_worker/guard.py`), active only while model and query code run, refuses the network, starting programs, writes outside scratch and reads outside scratch and the Python environment, with a message the agent can act on ("Model scripts can't use the network …"). It is not the boundary: a script can switch it off, so the sandbox has to hold on its own, and the isolation test checks exactly that.
-- **Limits:** memory per worker (`INFILL_WORKER_MEMORY_MB`, 2048): watched here every 250 ms (`ps`), or the container's own limit; time per job (`INFILL_BUILD_TIMEOUT_MS`, 120 s), as before. Over either, the worker is stopped, the job fails saying which limit, and the worker restarts for the next job. CPU is limited only in containers.
+- **Limits:** memory per worker (`INFILL_WORKER_MEMORY_MB`, 2048): watched here every 250 ms (`ps`) and checked once more against the worker's peak after every job (so a job that went over between two checks fails too, and the worker restarts before the next), or the container's own limit; time per job (`INFILL_BUILD_TIMEOUT_MS`, 120 s), as before. Over either, the worker is stopped, the job fails saying which limit, and the worker restarts for the next job. CPU is limited only in containers.
 - **Exports over the protocol:** the worker writes the file in its scratch folder and sends it back (base64); the server writes it to `exports/`. The worker shares no folder with the server.
 - **The agent is told** in the server instructions that scripts run in a sandbox.
 
@@ -104,7 +104,7 @@ Before this step (one worker started through `uv run`, no sandbox) builds and pr
 
 - try gVisor on a Linux host and measure it against these numbers
 - in production the app server starts workers through the host's container runtime (the Docker socket, or a pod API), not a local Docker CLI; that is part of step 5
-- the memory watch polls, so a very fast allocation can overshoot before it is stopped; containers enforce theirs exactly
+- outside containers the memory watch polls, so a very fast allocation can go past the limit (by up to what it allocates in 250 ms) before it is stopped; the job still fails. Containers enforce theirs exactly
 - warm workers per active user (today: per server), when there are enough users that two workers aren't enough
 
 ### Step 4: Sign-in and the hosted edge

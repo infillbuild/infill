@@ -46,6 +46,8 @@ function workerEnv(scratch: string): NodeJS.ProcessEnv {
         LANG: process.env.LANG ?? "en_US.UTF-8",
         TMPDIR: scratch,
         INFILL_SCRATCH: scratch,
+        // Caches libraries keep in the home folder (ezdxf's font list) go to scratch, the one place a worker may write.
+        XDG_CACHE_HOME: scratch,
         PYTHONPATH: path.join(config.workerDir, "src"),
         PYTHONUNBUFFERED: "1",
         PYTHONDONTWRITEBYTECODE: "1",
