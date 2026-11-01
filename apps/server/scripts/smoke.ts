@@ -113,7 +113,19 @@ await call("build", { summary: "Broken on purpose" }, { images: 0, includes: ["N
 await call("undo_edit", {});
 await call("str_replace", { old_str: "does-not-exist", new_str: "x" }, { error: true });
 await call("list_versions", {}, { includes: ["v2", "v1"] });
-await call("export", { format: "3mf" }, { includes: [".3mf"] });
+{
+    const exported = await call("export", { format: "3mf" }, { includes: [".3mf", "/api/exports/"] });
+    // Fetched at the address this test reaches the server by: the link names the public URL, which may not resolve here.
+    const link = /https?:\/\/\S+\/api\/exports\/\S+\.3mf/.exec(exported)?.[0];
+    const res = link ? await fetch(new URL(new URL(link).pathname, base)) : null;
+    const bytes = res?.ok ? (await res.arrayBuffer()).byteLength : 0;
+    const ok = res?.headers.get("content-type") === "model/3mf" && bytes > 1000;
+    if (!ok) failures++;
+    console.log(`\n── the export link downloads without a session ${ok ? `✓ ${Math.round(bytes / 1024)} KB` : `✗ ${res?.status ?? "no link"}`}`);
+    // Where the server doesn't open the slicer itself (not on the user's Mac), open_in_slicer answers with links.
+    const { opensSlicer } = (await (await fetch(`${base}/api/config`)).json()) as { opensSlicer: boolean };
+    if (!opensSlicer) await call("open_in_slicer", {}, { includes: ["bambustudioopen://http", "bambustudio://open?file=http", "/api/exports/"] });
+}
 
 // M2: query and render
 await call("query", { code: 'b = parts["Bracket"]\nprint(round(b.volume, 1))\nb.faces().filter_by(GeomType.CYLINDER)' }, { includes: ["Face"] });

@@ -1,7 +1,7 @@
 import type { FastifyBaseLogger } from "fastify";
 import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { describeProfile, type EntityDescriptor, type EntityMatch, type ProjectSummary } from "@infill/schemas";
+import { bambuStudioLink, describeProfile, type EntityDescriptor, type EntityMatch, type ProjectSummary } from "@infill/schemas";
 import type { DisplayOptions, RenderView, ViewName } from "@infill/scene";
 import { config } from "./config.ts";
 import { DOC_TOPICS, DOCS, docsIndex } from "./docs.ts";
@@ -383,7 +383,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
 
     tool(
         "export",
-        "Export a version (default: latest) to a file. 3MF and STL hold one plate, laid out in print orientation (default plate 1); STEP holds the assembly as placed (or one plate with plate=n). For a Bambu printer the 3MF is a Bambu Studio project with the printer, process and filament preselected. Returns the file path.",
+        "Export a version (default: latest) to a file. 3MF and STL hold one plate, laid out in print orientation (default plate 1); STEP holds the assembly as placed (or one plate with plate=n). For a Bambu printer the 3MF is a Bambu Studio project with the printer, process and filament preselected. Returns a download link that needs no sign-in and lasts a day: give it to the user, or fetch it.",
         {
             format: z.enum(["3mf", "stl", "step"]).default("3mf"),
             plate: z.number().int().min(1).optional().describe("Which plate (1-based). See the build output's Plates section."),
@@ -395,13 +395,16 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             const p = await call.project(project);
             await ws.activity(user, p.id, "export", plate ? `${format}, plate ${plate}` : format);
             const out = await ws.export(user, p.id, format, version, parts, plate);
-            return `Exported v${out.version} ${exportScope(out)} (${out.parts.join(", ")}) to ${out.path} (${Math.round(out.bytes / 1024)} KB).${presetNote(out)}`;
+            const here = config.local ? ` On this machine: ${out.path}.` : "";
+            return `Exported v${out.version} ${exportScope(out)} (${out.parts.join(", ")}), ${Math.round(out.bytes / 1024)} KB: ${out.url}${here}${presetNote(out)}`;
         },
     );
 
     tool(
         "open_in_slicer",
-        `Export one plate of a version (default: latest version, plate 1) as 3MF and open it in ${config.slicerApp}.`,
+        config.opensSlicer
+            ? `Export one plate of a version (default: latest version, plate 1) as 3MF and open it in ${config.slicerApp}.`
+            : "Export one plate of a version (default: latest version, plate 1) as 3MF, with a link that opens it in Bambu Studio on the user's computer. Give the user the link for their system.",
         {
             plate: z.number().int().min(1).optional(),
             version: z.number().int().optional(),
@@ -411,8 +414,17 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
         async ({ plate, version, parts, project }, call) => {
             const p = await call.project(project);
             await ws.activity(user, p.id, "open_in_slicer", plate ? `${config.slicerApp}, plate ${plate}` : config.slicerApp);
-            const out = await ws.openInSlicer(user, p.id, version, parts, plate);
-            return `Opened v${out.version} ${exportScope(out)} in ${config.slicerApp} (${out.path}).${presetNote(out)}`;
+            if (config.opensSlicer) {
+                const out = await ws.openInSlicer(user, p.id, version, parts, plate);
+                return `Opened v${out.version} ${exportScope(out)} in ${config.slicerApp} (${out.path}).${presetNote(out)}`;
+            }
+            const out = await ws.export(user, p.id, "3mf", version, parts, plate);
+            return [
+                `v${out.version} ${exportScope(out)} is ready for Bambu Studio.${presetNote(out)} Give the user the link for their computer (it lasts a day):`,
+                `- macOS: ${bambuStudioLink(out.url, "macos")}`,
+                `- Windows or Linux: ${bambuStudioLink(out.url, "other")}`,
+                `Bambu Studio downloads the file (it asks first whether to trust this site). The file itself: ${out.url}`,
+            ].join("\n");
         },
     );
 

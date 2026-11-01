@@ -16,15 +16,14 @@ This document says where the code stands (assessed 2026-10-25, updated as steps 
 - **Users and owners (step 1).** Users are Better Auth's, in the same database; every project has an owner, and every API route, MCP tool and event is scoped to who may see it. Locally a built-in user owns everything and nobody signs in; with `INFILL_SIGN_IN=1`, the browser API and WebSocket need a Better Auth session (MCP clients can't sign in until step 4).
 - **Async store (step 2).** Kysely over `node:sqlite`: typed queries, one connection shared with Better Auth, Kysely's migrator. Postgres is a dialect behind the same instance.
 - **Worker isolation (step 3, prototype).** A pool of geometry workers, each in a sandbox (macOS's locally, a container for hosting) with no network, no files outside its scratch folder, and memory and time limits; exports come back over the protocol.
+- **The edge (step 4, first part).** The server answers to the hosts its configuration names (the public URL's, localhost, `INFILL_ALLOWED_HOSTS`) and only same-origin or public-URL pages. Exports are links that need no session and last a day, so a remote agent or Bambu Studio can download them; a server elsewhere opens Bambu Studio through its link instead of `open -a`, and the worker image carries Bambu Studio's presets.
 
 ### Not ready
 
-- **Network access.** An `onRequest` hook (`localOnly` in `apps/server/src/plugins/guard.ts`) refuses every request whose Host or Origin isn't localhost. That protects the local server against DNS rebinding, and it blocks any hosted deployment.
-- **Storage.** File snapshots and meshes are JSON in the database, and the Postgres dialect hasn't been tried. Exports go to `exports/` in the data folder, named after the project and version, so two users' files could collide.
+- **Storage.** File snapshots and meshes are JSON in the database, and the Postgres dialect hasn't been tried. Exports are files in the data folder (`exports/<project>/<token>/`), served by the app server; object storage with signed URLs can take them over.
 - **One server process.** Per-project build locks and undo stacks are in-memory maps in `Workspace`, events go through an in-process bus, and the worker caches the last build. The MCP endpoint keeps no session, but the server as a whole does, so only one instance can run. That is enough for a first launch.
 - **Geometry worker in production.** The prototype (step 3) sandboxes workers locally (macOS's sandbox) and in containers; gVisor hasn't been tried on a Linux host yet, and the app server starts containers through a local Docker CLI.
 - **Agent renders.** Headless Chrome through `playwright-core`, with a SwiftShader fallback for machines without a GPU. The fallback is untested, and hosted containers have no GPU.
-- **Output.** The `export` tool returns a file path on the server, which a remote agent can't open. `open_in_slicer` and the browser's "Open in Bambu Studio" run `open -a` on the server's machine. Bambu Studio presets are read from the local Bambu Studio install (or `INFILL_BAMBU_PROFILES`).
 - **Deployment.** No container image, CI or deploy configuration. The README assumes uv and Google Chrome are installed on the machine.
 
 ## 2. The path: five steps
@@ -109,12 +108,17 @@ Before this step (one worker started through `uv run`, no sandbox) builds and pr
 
 ### Step 4: Sign-in and the hosted edge
 
+**Landed (the edge, 2026-11-01):**
+
+- **Hosts and origins from the configuration** (`plugins/guard.ts`): a request's Host must be the public URL's (`INFILL_PUBLIC_URL`), localhost (the agent renderer loads its page there) or one of `INFILL_ALLOWED_HOSTS`; an Origin must be the request's own or the public URL's. Locally that is still localhost only, and another local port's page is now refused too.
+- **Export links** (`exports.ts`): every export is a file in `exports/<project>/<token>/`, with a link (`/api/exports/<project>/<token>/<name>`) that needs no session, since Bambu Studio and agents fetch it, and expires after a day. The `export` tool returns it (and, locally, where the file is); `POST /api/projects/:id/exports` makes one for the browser. Deleting a project removes its exports.
+- **Slicer handoff:** while Infill runs on the user's Mac, the server opens the slicer as before. Anywhere else the browser opens Bambu Studio's link to an export (`bambustudioopen://<url>` on macOS, `bambustudio://open?file=<url>` on Windows and Linux; the forms are from Bambu Studio's source), and `open_in_slicer` gives the agent those links for the user. Bambu Studio downloads the file and asks whether to trust a site that isn't MakerWorld.
+- **Presets with the server:** the worker image carries Bambu Studio's system presets from a pinned release (v02.08.02.61, from its repository at build time), so a hosted 3MF export is a Bambu Studio project.
+
+**Left:**
+
 - sign-in for people: the methods (social or magic link rather than passwords; email and password sign-up is open while sign-in is required, for now), real sign-in and consent pages, and the guard in the `_workbench` layout. The API and WebSocket already check the session (step 1).
 - remote MCP with OAuth, so Claude Code connects as the user: the setup from the sign-in test (§4) with real sign-in and consent pages, and a choice about whether to keep answering 2025-era clients
-- the localhost-only check becomes a list of allowed hosts and origins from the configuration (still localhost for local use)
-- `export` returns a download URL instead of a server path
-- "Open in Bambu Studio" becomes a deep link or a download
-- Bambu Studio presets shipped with the server
 
 **Done when:** you can sign in at a non-localhost URL, connect Claude Code over OAuth, and export or open a plate in the slicer from another machine.
 

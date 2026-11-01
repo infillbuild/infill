@@ -94,9 +94,9 @@ function macosProfile(py: Python, scratch: string): string {
 }
 
 /**
- * A container per worker (the image from worker/Dockerfile, `npm run worker:image`): no network, a read-only file
- * system with a small tmpfs as scratch, memory, CPU and process limits, no capabilities. INFILL_WORKER_RUNTIME=runsc
- * runs it in gVisor.
+ * A container per worker (the image from worker/Dockerfile, `npm run worker:image`, with Bambu Studio's presets): no
+ * network, a read-only file system with a small tmpfs as scratch, memory, CPU and process limits, no capabilities.
+ * INFILL_WORKER_RUNTIME=runsc runs it in gVisor.
  */
 async function dockerLaunch(name: string, memoryMb: number): Promise<Launch> {
     const { stdout } = await run("docker", ["images", "-q", config.workerImage]).catch(() => ({ stdout: "" }));
@@ -105,10 +105,6 @@ async function dockerLaunch(name: string, memoryMb: number): Promise<Launch> {
     args.push("--memory", `${memoryMb}m`, "--memory-swap", `${memoryMb}m`, "--cpus", String(config.workerCpus), "--pids-limit", "64");
     args.push("--cap-drop", "ALL", "--security-opt", "no-new-privileges", "-e", "TMPDIR=/scratch", "-e", "INFILL_SCRATCH=/scratch");
     if (config.workerRuntime) args.push("--runtime", config.workerRuntime);
-    if (process.env.INFILL_BAMBU_PROFILES) {
-        const presets = path.resolve(process.env.INFILL_BAMBU_PROFILES, "..");
-        args.push("-v", `${presets}:/presets:ro`, "-e", `INFILL_BAMBU_PROFILES=/presets/${path.basename(process.env.INFILL_BAMBU_PROFILES)}`);
-    }
     args.push(config.workerImage);
     // The CLI going away doesn't stop the container; removing it does.
     const cleanup = () =>

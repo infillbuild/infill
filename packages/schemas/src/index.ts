@@ -413,8 +413,11 @@ export function describeProfile(p: PrinterProfile): string {
 // Browser API replies (the server declares them as response schemas; the web app reads their types)
 // ---------------------------------------------------------------------------
 
-/** GET /api/config: how this server is set up, for the app: where agents connect, which slicer opens exports. */
-export const ServerConfigSchema = z.object({ mcpUrl: z.string(), slicerApp: z.string() });
+/**
+ * GET /api/config: how this server is set up, for the app: where agents connect, and how exports reach the slicer.
+ * `opensSlicer`: the server opens it itself (Infill runs on the user's machine); otherwise the browser opens a link.
+ */
+export const ServerConfigSchema = z.object({ mcpUrl: z.string(), slicerApp: z.string(), opensSlicer: z.boolean() });
 export type ServerConfig = z.infer<typeof ServerConfigSchema>;
 
 /** GET /api/profile: the caller's printer profile and what can be picked. */
@@ -447,8 +450,29 @@ export const PreviewReplySchema = z.object({
 });
 export type PreviewReply = z.infer<typeof PreviewReplySchema>;
 
-export const SlicerReplySchema = z.object({ path: z.string(), version: z.number().int(), plate: z.number().int().nullable(), plates: z.number().int() });
+/** POST …/exports: a file, behind a link that works without a session for a day (the slicer downloads it). */
+export const ExportReplySchema = z.object({
+    url: z.string(),
+    name: z.string(),
+    bytes: z.number().int(),
+    version: z.number().int(),
+    plate: z.number().int().nullable(),
+    plates: z.number().int(),
+    parts: z.array(z.string()),
+});
+export type ExportReply = z.infer<typeof ExportReplySchema>;
+
+export const SlicerReplySchema = z.object({ version: z.number().int(), plate: z.number().int().nullable(), plates: z.number().int() });
 export type SlicerReply = z.infer<typeof SlicerReplySchema>;
+
+/**
+ * The link that opens a downloadable 3MF in Bambu Studio, which fetches it itself (asking first whether to trust a site
+ * it doesn't know). macOS registers its own scheme; Windows and Linux take the file as a query.
+ */
+export function bambuStudioLink(fileUrl: string, platform: "macos" | "other"): string {
+    const file = encodeURIComponent(fileUrl);
+    return platform === "macos" ? `bambustudioopen://${file}` : `bambustudio://open?file=${file}`;
+}
 
 export const DescribeReplySchema = z.object({ entities: z.array(EntityDescriptorSchema) });
 export type DescribeReply = z.infer<typeof DescribeReplySchema>;
