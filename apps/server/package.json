@@ -4,7 +4,7 @@
     "private": true,
     "type": "module",
     "scripts": {
-        "dev": "INFILL_DEV=1 tsx watch --clear-screen=false src/main.ts",
+        "dev": "INFILL_DEV=1 tsx watch --clear-screen=false --include ../../.env src/main.ts",
         "start": "tsx src/main.ts"
     },
     "dependencies": {

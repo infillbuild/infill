@@ -126,6 +126,8 @@ npm run isolation    # checks the worker sandboxes (network, files, programs, me
 npm run worker:image # builds the worker's container image, for INFILL_SANDBOX=docker (needs Docker)
 ```
 
+The server takes its settings from environment variables. `npm run dev` and `npm start` also read a `.env` file at the repository root (gitignored; copy `.env.example`), so OAuth secrets needn't be typed into commands. Variables set in the shell win over the file, and the dev server restarts when it changes. Tests and scripts don't read it.
+
 | Variable                             | Default                                                 | Purpose                                                                                              |
 | ------------------------------------ | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | `INFILL_PORT`                        | `7777`                                                  | Server port                                                                                          |
