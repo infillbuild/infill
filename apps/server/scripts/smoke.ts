@@ -122,9 +122,8 @@ await call("list_versions", {}, { includes: ["v2", "v1"] });
     const ok = res?.headers.get("content-type") === "model/3mf" && bytes > 1000;
     if (!ok) failures++;
     console.log(`\n── the export link downloads without a session ${ok ? `✓ ${Math.round(bytes / 1024)} KB` : `✗ ${res?.status ?? "no link"}`}`);
-    // Where the server doesn't open the slicer itself (not on the user's Mac), open_in_slicer answers with links.
-    const { opensSlicer } = (await (await fetch(`${base}/api/config`)).json()) as { opensSlicer: boolean };
-    if (!opensSlicer) await call("open_in_slicer", {}, { includes: ["bambustudioopen://http", "bambustudio://open?file=http", "/api/exports/"] });
+    // open_in_slicer answers with Bambu Studio's links for the user to click.
+    await call("open_in_slicer", {}, { includes: ["bambustudioopen://http", "bambustudio://open?file=http", "/api/exports/"] });
 }
 
 // M2: query and render

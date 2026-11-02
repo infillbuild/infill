@@ -13,10 +13,8 @@ import {
     PreviewReplySchema,
     ProjectDetailSchema,
     ProjectSummarySchema,
-    SlicerReplySchema,
     type ProjectSummary,
 } from "@infill/schemas";
-import { config } from "../config.ts";
 import { NotFoundError } from "../workspace.ts";
 import { replies } from "./replies.ts";
 
@@ -121,7 +119,7 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
         {
             schema: {
                 tags,
-                summary: "Export a version to a link that works without a session for a day (what Bambu Studio downloads from)",
+                summary: 'Export a version to a link that works without a session for a day ("Open in Bambu Studio" opens Bambu Studio\'s link to it)',
                 body: z.object({ format: Format, version: Seq.optional(), plate: Seq.optional() }).default({ format: "3mf" }),
                 response: replies({ 201: ExportReplySchema }),
             },
@@ -136,27 +134,6 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
                 .send({ url: out.url, name, bytes: out.bytes, version: out.version, plate: out.plate, plates: out.plates, parts: out.parts });
         },
     );
-
-    // Opening the slicer is something only a server on the user's own machine can do; hosted, the browser opens a link.
-    if (config.opensSlicer) {
-        app.post(
-            "/open-in-slicer",
-            {
-                schema: {
-                    tags,
-                    summary: "Export a plate as 3MF and open it in the slicer on this machine (only while Infill runs on it)",
-                    body: z.object({ version: Seq.optional(), plate: Seq.optional() }).default({}),
-                    response: replies({ 200: SlicerReplySchema }),
-                },
-            },
-            async (req) => {
-                const { version, plate } = req.body;
-                await workspace.activity(req.user, req.project.id, "open_in_slicer", `${config.slicerApp}${plate ? `, plate ${plate}` : ""} (from browser)`);
-                const out = await workspace.openInSlicer(req.user, req.project.id, version, undefined, plate);
-                return { version: out.version, plate: out.plate, plates: out.plates };
-            },
-        );
-    }
 
     // -- human edits: parameters, code, reverts -------------------------------------------
 

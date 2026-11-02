@@ -395,16 +395,13 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             const p = await call.project(project);
             await ws.activity(user, p.id, "export", plate ? `${format}, plate ${plate}` : format);
             const out = await ws.export(user, p.id, format, version, parts, plate);
-            const here = config.local ? ` On this machine: ${out.path}.` : "";
-            return `Exported v${out.version} ${exportScope(out)} (${out.parts.join(", ")}), ${Math.round(out.bytes / 1024)} KB: ${out.url}${here}${presetNote(out)}`;
+            return `Exported v${out.version} ${exportScope(out)} (${out.parts.join(", ")}), ${Math.round(out.bytes / 1024)} KB: ${out.url}${presetNote(out)}`;
         },
     );
 
     tool(
         "open_in_slicer",
-        config.opensSlicer
-            ? `Export one plate of a version (default: latest version, plate 1) as 3MF and open it in ${config.slicerApp}.`
-            : "Export one plate of a version (default: latest version, plate 1) as 3MF, with a link that opens it in Bambu Studio on the user's computer. Give the user the link for their system.",
+        "Export one plate of a version (default: latest version, plate 1) as 3MF, with a link that opens it in Bambu Studio on the user's computer. Give the user the link for their system.",
         {
             plate: z.number().int().min(1).optional(),
             version: z.number().int().optional(),
@@ -413,11 +410,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
         },
         async ({ plate, version, parts, project }, call) => {
             const p = await call.project(project);
-            await ws.activity(user, p.id, "open_in_slicer", plate ? `${config.slicerApp}, plate ${plate}` : config.slicerApp);
-            if (config.opensSlicer) {
-                const out = await ws.openInSlicer(user, p.id, version, parts, plate);
-                return `Opened v${out.version} ${exportScope(out)} in ${config.slicerApp} (${out.path}).${presetNote(out)}`;
-            }
+            await ws.activity(user, p.id, "open_in_slicer", plate ? `Bambu Studio, plate ${plate}` : "Bambu Studio");
             const out = await ws.export(user, p.id, "3mf", version, parts, plate);
             return [
                 `v${out.version} ${exportScope(out)} is ready for Bambu Studio.${presetNote(out)} Give the user the link for their computer (it lasts a day):`,

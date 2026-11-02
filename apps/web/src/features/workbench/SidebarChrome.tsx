@@ -167,15 +167,13 @@ export function ShareBar({ project, viewingSeq }: { project: ProjectDetail; view
     );
 }
 
-/** The bottom of the right panel: what leaves Infill. The slicer and the 3MF take the plate on screen. */
+/** The bottom of the right panel: what leaves Infill. Bambu Studio and the 3MF take the plate on screen. */
 export function ExportFooter({
-    slicerName,
     plateLabel,
     onOpenInSlicer,
     opening,
     downloads,
 }: {
-    slicerName: string;
     /** "plate 2 of 3" when there are several plates. */
     plateLabel: string | null;
     onOpenInSlicer: () => void;
@@ -190,7 +188,7 @@ export function ExportFooter({
             </div>
             <Button className="w-full" size="sm" onClick={onOpenInSlicer} disabled={opening}>
                 {opening ? <Spinner /> : <ExternalLink />}
-                Open in {slicerName}
+                Open in Bambu Studio
             </Button>
             <div className="mt-1.5 grid grid-cols-3 gap-1.5">
                 {downloads.map((d) => (

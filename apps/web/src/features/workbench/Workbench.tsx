@@ -20,7 +20,6 @@ import {
     X,
 } from "lucide-react";
 import { toast } from "sonner";
-import { configQuery } from "@/api/app";
 import { profileQuery } from "@/api/profile";
 import { downloadUrl, meshQuery, projectQuery, useOpenInSlicer, useRevert } from "@/api/projects";
 import { FloatingBar, FloatingBarSeparator, ToolButton } from "@/components/floating-bar";
@@ -83,7 +82,6 @@ function WorkbenchScope(props: Props) {
 function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, onCloseLink }: Props) {
     const theme = useSystemTheme();
     const now = useNow();
-    const { data: config } = useSuspenseQuery(configQuery);
     const { data: project } = useSuspenseQuery(projectQuery(projectId));
     const { data: profile } = useQuery(profileQuery);
     const build = useBuildState(projectId);
@@ -107,7 +105,7 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
     const setCodeOpen = useWorkbench((s) => s.setCodeOpen);
     const params = usePreview(projectId);
     const revert = useRevert(projectId);
-    const openInSlicer = useOpenInSlicer(projectId, config.opensSlicer);
+    const openInSlicer = useOpenInSlicer(projectId);
     const stage = useRef<ViewportApi>(null);
     const [orientation, setOrientation] = useState(() => new THREE.Quaternion());
     // Once opened, the code editor stays mounted (hidden when closed) so unsaved edits survive.
@@ -173,8 +171,6 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
         [layout, plateCount],
     );
     const plate = shownLayout.kind === "plate" ? shownLayout.index : 1;
-    // Without the server opening it, the link is Bambu Studio's.
-    const slicerName = !config.opensSlicer || config.slicerApp === "BambuStudio" ? "Bambu Studio" : config.slicerApp;
     const version = viewingSeq ?? undefined;
 
     // The part the inspector shows: picked in the tree, or the part of the faces and edges picked on the stage.
@@ -196,7 +192,7 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
             {
                 onSuccess: (out) => {
                     const which = out.plates > 1 ? ` plate ${out.plate} of ${out.plates}` : "";
-                    toast.success(config.opensSlicer ? `Opened v${out.version}${which} in ${slicerName}` : `Sent v${out.version}${which} to ${slicerName}`);
+                    toast.success(`Sent v${out.version}${which} to Bambu Studio`);
                 },
             },
         );
@@ -459,7 +455,6 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
                     />
                     {shownSeq && (
                         <ExportFooter
-                            slicerName={slicerName}
                             plateLabel={plateCount > 1 ? `Plate ${plate} of ${plateCount}` : null}
                             onOpenInSlicer={sendToSlicer}
                             opening={openInSlicer.isPending}

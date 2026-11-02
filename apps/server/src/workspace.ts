@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import {
     MATERIALS,
     PRINTERS,
@@ -633,19 +632,6 @@ export class Workspace {
             const e = workerFailure(err);
             throw new UserFacingError(`Export failed. ${e.type}: ${e.message}`);
         }
-    }
-
-    /** Exports a plate as 3MF and opens it in the slicer on this machine: only on a Mac Infill is used on (config.opensSlicer). */
-    async openInSlicer(user: User, projectId: string, seq?: number, parts?: string[], plate?: number) {
-        const out = await this.export(user, projectId, "3mf", seq, parts, plate);
-        await new Promise<void>((resolve, reject) => {
-            const child = spawn("open", ["-a", config.slicerApp, out.path], { stdio: "ignore" });
-            child.on("error", (err) => reject(new UserFacingError(`Could not open ${config.slicerApp}: ${err.message}`)));
-            child.on("exit", (code) =>
-                code === 0 ? resolve() : reject(new UserFacingError(`Could not open ${config.slicerApp} (exit ${code}). Is it installed?`)),
-            );
-        });
-        return out;
     }
 
     /** Run inspection code against a version's parts (default: latest). Returns text for the agent. */
