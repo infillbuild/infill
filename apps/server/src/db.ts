@@ -1,5 +1,6 @@
 // The database: one Kysely instance over node:sqlite, shared by the store and Better Auth (one connection), and the
-// schema migrations. Postgres later is another dialect behind the same instance.
+// schema migrations. Postgres may come later as another dialect behind the same instance, so the schema, migrations and
+// queries stay database-agnostic (docs/architecture.md, under Store, has the rules).
 import { DatabaseSync } from "node:sqlite";
 import { NodeSqliteDialect } from "@better-auth/kysely-adapter/node-sqlite-dialect";
 import { Kysely, sql, type Generated } from "kysely";
@@ -103,6 +104,7 @@ const migrations: Record<string, Migration> = {
                 .execute();
             await db.schema
                 .createTable("changes")
+                // The one SQLite-only spelling: Postgres needs an identity column here (branch postgres).
                 .addColumn("id", "integer", (c) => c.primaryKey().autoIncrement())
                 .addColumn("project_id", "text")
                 .addColumn("at", "text", (c) => c.notNull())
