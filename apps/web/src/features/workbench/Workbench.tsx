@@ -20,7 +20,6 @@ import {
     X,
 } from "lucide-react";
 import { toast } from "sonner";
-import { profileQuery } from "@/api/profile";
 import { downloadUrl, meshQuery, projectQuery, useOpenInSlicer, useRevert } from "@/api/projects";
 import { FloatingBar, FloatingBarSeparator, ToolButton } from "@/components/floating-bar";
 import { Panel } from "@/components/panel";
@@ -83,7 +82,6 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
     const theme = useSystemTheme();
     const now = useNow();
     const { data: project } = useSuspenseQuery(projectQuery(projectId));
-    const { data: profile } = useQuery(profileQuery);
     const build = useBuildState(projectId);
     const activity = useActivity(projectId);
     const preview = useWorkbench((s) => s.preview);
@@ -147,11 +145,11 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
         () => ({
             // Print mode is about printing: overhangs always show there.
             overhangs: overhangs || mode === "print",
-            overhangDeg: profile?.profile.maxOverhangDeg ?? 45,
+            overhangDeg: project.profile.maxOverhangDeg,
             dimensions: mode === "model",
             highlight: selectedPart ? [{ part: selectedPart }] : undefined,
         }),
-        [overhangs, mode, profile?.profile.maxOverhangDeg, selectedPart],
+        [overhangs, mode, project.profile.maxOverhangDeg, selectedPart],
     );
     const partColors = useMemo(
         () => Object.fromEntries((mesh?.parts ?? []).map((p, i) => [p.name, p.color ?? PART_PALETTE[i % PART_PALETTE.length]!])),

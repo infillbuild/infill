@@ -8,7 +8,7 @@ import { Placeholder } from "@/components/Placeholder";
 import { WithTooltip } from "@/components/WithTooltip";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { PrinterPicker } from "@/features/profile/PrinterPicker";
+import { ProjectPrinterPicker } from "@/features/profile/PrinterPicker";
 import { Params } from "@/features/workbench/inspector/Params";
 import { LockBanner } from "@/features/workbench/LockBanner";
 import { SelectionDetails } from "@/features/workbench/viewport/ViewportPanels";
@@ -54,7 +54,7 @@ export function InspectTab(props: Props) {
             )}
             <PrintCheck version={version} />
             <PanelSection title="Printer">
-                <PrinterPicker variant="inline" />
+                <ProjectPrinterPicker project={project} />
             </PanelSection>
             {mode === "model" && !part && (
                 <p className="px-3 pt-1 pb-4 text-xs text-muted-foreground">Select a part in the tree or click the model to inspect it.</p>

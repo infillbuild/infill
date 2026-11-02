@@ -58,7 +58,7 @@ Browser ◀──WebSocket─────┘ live events, meshes
     - `render`: the assembly or a plate (`layout="plates"`, `plate=n`), section cuts, overhang overlay, face highlights, part labels, single views
     - `query(code)`: Python against the build: `parts` (as modeled), `instances` (placed), `printed` (in print orientation), `assembly`, and the model's own helper functions
     - `docs(topic)`: the model API, print orientation, joints, build123d cheat sheet, printing rules, silent pitfalls. Every example in it is executed by `npm run check-docs`.
-    - `get_printer_profile`: the printer and material picked in the browser, with fit clearances
+    - `get_printer_profile(project)`: the printer and material the project builds for, with fit clearances. Each project has its own, picked in the browser; without a project, the default that new projects start with
     - `resolve_link(url)`: what a link you pasted points at (see below)
     - `create_project`, `get_project`, `list_projects`, `list_versions`, `revert`, `export` (3MF/STL per plate, STEP of the assembly; the 3MF is a Bambu Studio project with printer, process and filament preselected; returns a download link that lasts a day), `open_in_slicer` (per plate: a link that opens it in Bambu Studio)
     - Every tool takes the project as an argument; the server keeps no state per connection.
@@ -94,7 +94,7 @@ Browser ◀──WebSocket─────┘ live events, meshes
     - `print_down` is the part's own axis that faces the plate. Parts can be modeled anywhere; each copy is put on the plate automatically.
     - `part.at(Pos(...) * Rot(...))` places more copies; count = instances, `spares=` adds print-only extras.
     - Joints (`press`, `snug`, `sliding`, `loose`, `glue`, `screw`, `rest`, `hinge`) are checked: fits against `infill.clearance(kind)`, contact, and a hinge sweep.
-    - `infill.clearance("sliding")` (also `press`, `snug`, `loose`) returns the per-side gap for the printer and material picked in the browser.
+    - `infill.clearance("sliding")` (also `press`, `snug`, `loose`) returns the per-side gap for the project's printer and material.
 
 - **Agent code only runs in the Python worker.** The server holds all state. The worker isn't sandboxed: model scripts run with your user's rights, like any script you run yourself.
 - **The agent sees what you see.** Its renders come from the same three.js scene package as the browser viewport, run in headless Chrome.

@@ -65,15 +65,15 @@ def model():
 
 ### Reference
 
-| API                                                                  | Meaning                                                                                                                                |
-| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `infill.param(name, default, unit, min, max, doc)`                   | A tunable value (slider in the UI). Returns a plain number. Unit values are documented (`mm`, `deg`, unitless).                        |
-| `infill.clearance(fit)`                                              | Gap per side for `press`, `snug`, `sliding`, `loose`, from the active printer and material. Applies to holes, slots and sleeves alike. |
-| `infill.Part(name, shape, print_down="-Z", spares=0, material=None)` | One printed object.                                                                                                                    |
-| `part.at(placement=None, name=None)`                                 | One instance. Placement: `Pos(...)`, `Rot(...)`, `Pos(...) * Rot(...)`, `(x, y, z)` or nothing.                                        |
-| `infill.Joint(a, b, kind, **options)`                                | A joint between two items of the assembly; see section 4.                                                                              |
-| `infill.Assembly(name, items, joints=[])`                            | The finished object. Items are `infill.Part` (one instance where modeled) or `part.at(...)` instances.                                 |
-| `model()`                                                            | Defined by the script; returns a `infill.Assembly`, or a single `infill.Part` for one-part models.                                     |
+| API                                                                  | Meaning                                                                                                                                   |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `infill.param(name, default, unit, min, max, doc)`                   | A tunable value (slider in the UI). Returns a plain number. Unit values are documented (`mm`, `deg`, unitless).                           |
+| `infill.clearance(fit)`                                              | Gap per side for `press`, `snug`, `sliding`, `loose`, from the project's printer and material. Applies to holes, slots and sleeves alike. |
+| `infill.Part(name, shape, print_down="-Z", spares=0, material=None)` | One printed object.                                                                                                                       |
+| `part.at(placement=None, name=None)`                                 | One instance. Placement: `Pos(...)`, `Rot(...)`, `Pos(...) * Rot(...)`, `(x, y, z)` or nothing.                                           |
+| `infill.Joint(a, b, kind, **options)`                                | A joint between two items of the assembly; see section 4.                                                                                 |
+| `infill.Assembly(name, items, joints=[])`                            | The finished object. Items are `infill.Part` (one instance where modeled) or `part.at(...)` instances.                                    |
+| `model()`                                                            | Defined by the script; returns a `infill.Assembly`, or a single `infill.Part` for one-part models.                                        |
 
 ### Rules
 
@@ -140,7 +140,7 @@ The plate count, and what's on each plate (part names and copies).
 ## 6. Plates
 
 - **Derived on every build** from instances plus spares, each part rotated to its print orientation and dropped to z = 0.
-- **Packed onto as many plates as the active printer's build volume needs,** with 5 mm spacing and grouped by material. A part that doesn't fit the build volume in its print orientation is an error that names the part.
+- **Packed onto as many plates as the project's printer's build volume needs,** with 5 mm spacing and grouped by material. A part that doesn't fit the build volume in its print orientation is an error that names the part.
 - **Export:** one 3MF per plate to start (the "Open in Bambu Studio" and download actions take a plate). Bambu Studio's multi-plate project format is a later improvement.
 - **Plate layout is not geometry.** A future UI print plan may let the user drag, rotate or flip parts and change spares. Those would be stored as visible overrides that the agent sees in `since_last`, never as a second source of truth. The separate plan file was tested and rejected (section 9).
 

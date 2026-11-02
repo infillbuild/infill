@@ -5,6 +5,7 @@ import {
     type ExportReply,
     type MeshPayload,
     type PreviewReply,
+    type ProfileReply,
     type ProjectDetail,
     type ProjectListItem,
     type ProjectSummary,
@@ -72,6 +73,16 @@ export function useRenameProject(id: string) {
     return useMutation({
         mutationFn: (name: string) => request<ProjectSummary>("PATCH", `/api/projects/${id}`, { name }),
         onSuccess: () => Promise.all([queryClient.invalidateQueries(projectListQuery), queryClient.invalidateQueries(projectQuery(id))]),
+    });
+}
+
+/** Pick the printer and material the project builds for. It is rebuilt for them; the WebSocket reports the build. */
+export function useSetProjectProfile(id: string) {
+    const queryClient = useQueryClient();
+    return useMutation({
+        meta: { silent: true },
+        mutationFn: (input: { printerId: string; materialId: string }) => request<ProfileReply>("PUT", `/api/projects/${id}/profile`, input),
+        onSuccess: ({ profile }) => queryClient.setQueryData(projectQuery(id).queryKey, (p) => (p ? { ...p, profile } : p)),
     });
 }
 

@@ -12,7 +12,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { PrinterPicker } from "@/features/profile/PrinterPicker";
+import { DefaultPrinterPicker } from "@/features/profile/PrinterPicker";
 import { AccountMenu } from "@/features/projects/AccountMenu";
 import { AgentSetup, AgentSetupCard } from "@/features/projects/AgentSetup";
 import { DeleteProjectDialog } from "@/features/projects/DeleteProjectDialog";
@@ -60,7 +60,7 @@ export function ProjectsPage() {
                     <Clock className="size-4 text-muted-foreground" /> Recents
                 </Link>
                 <div className="mt-auto flex flex-col gap-2">
-                    <PrinterPicker variant="card" />
+                    <DefaultPrinterPicker />
                     {config.signIn.required && <AccountMenu />}
                 </div>
             </nav>

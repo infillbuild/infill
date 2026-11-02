@@ -1,17 +1,17 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { useSuspenseQuery, type UseMutationResult } from "@tanstack/react-query";
+import type { PrinterProfile, ProfileReply, ProjectDetail } from "@infill/schemas";
 import { Printer } from "lucide-react";
 import { z } from "zod";
-import { projectListQuery } from "@/api/projects";
-import { profileQuery, useSetProfile } from "@/api/profile";
+import { useSetProjectProfile } from "@/api/projects";
+import { profileQuery, useSetDefaultProfile } from "@/api/profile";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { useLive } from "@/stores/live";
 
 const schema = z.object({
     printerId: z.string().min(1, "Pick a printer"),
@@ -19,30 +19,75 @@ const schema = z.object({
 });
 type Values = z.infer<typeof schema>;
 
-/**
- * The active printer and material: switching rebuilds the open project (its clearances, checks and plates follow), so
- * it goes through a confirmation. A card on the projects page, a few lines in the editor's inspector.
- */
-export function PrinterPicker({ variant }: { variant: "card" | "inline" }) {
+/** The printer and material a project builds for, in the editor's inspector. Switching rebuilds the project. */
+export function ProjectPrinterPicker({ project }: { project: ProjectDetail }) {
+    const setProfile = useSetProjectProfile(project.id);
+    return (
+        <PrinterPicker
+            variant="inline"
+            title="Printer and material"
+            current={project.profile}
+            save={setProfile}
+            confirmLabel="Switch and rebuild"
+            description={(changed) =>
+                changed ? (
+                    <>
+                        “{project.name}” is rebuilt now as a new version: clearances, printability checks and the plate layout follow the printer and material.
+                        The agent is told about the change.
+                    </>
+                ) : (
+                    "Clearances, printability checks and the plate layout follow the printer and material. Pick another one to switch; the project is then rebuilt."
+                )
+            }
+        />
+    );
+}
+
+/** The printer and material new projects start with: a card on the projects page. */
+export function DefaultPrinterPicker() {
     const { data } = useSuspenseQuery(profileQuery);
-    const { data: projects } = useQuery(projectListQuery);
-    const viewing = useLive((s) => s.viewing);
-    const openProject = projects?.find((p) => p.id === viewing) ?? null;
-    const current = data.profile;
-    const setProfile = useSetProfile();
+    const setDefault = useSetDefaultProfile();
+    return (
+        <PrinterPicker
+            variant="card"
+            title="Printer for new projects"
+            current={data.profile}
+            save={setDefault}
+            confirmLabel="Save"
+            description={() => "New projects start with this printer and material. Each project keeps its own, which you change in its inspector."}
+        />
+    );
+}
+
+type PickerProps = {
+    variant: "card" | "inline";
+    title: string;
+    current: PrinterProfile;
+    save: UseMutationResult<ProfileReply, Error, Values>;
+    confirmLabel: string;
+    /** Under the fields, for a pick that differs from `current` or not. */
+    description: (changed: boolean) => ReactNode;
+};
+
+/**
+ * A printer and material, and a dialog to pick others: a card on the projects page (the default for new projects), a
+ * few lines in the editor's inspector (the project's own).
+ */
+function PrinterPicker({ variant, title, current, save, confirmLabel, description }: PickerProps) {
+    const { data } = useSuspenseQuery(profileQuery);
     const [open, setOpen] = useState(false);
     const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: { printerId: current.printer.id, materialId: current.material.id } });
     const [printerId, materialId] = useWatch({ control: form.control, name: ["printerId", "materialId"] });
     const changed = printerId !== current.printer.id || materialId !== current.material.id;
 
     const start = () => {
-        setProfile.reset();
+        save.reset();
         form.reset({ printerId: current.printer.id, materialId: current.material.id });
         setOpen(true);
     };
     const submit = form.handleSubmit((values) => {
         if (!changed) return setOpen(false);
-        setProfile.mutate({ ...values, projectId: openProject?.id }, { onSuccess: () => setOpen(false) });
+        save.mutate(values, { onSuccess: () => setOpen(false) });
     });
 
     const summary = (
@@ -59,7 +104,7 @@ export function PrinterPicker({ variant }: { variant: "card" | "inline" }) {
         <div className={cn(variant === "card" && "rounded-lg border bg-background p-3")}>
             {variant === "card" && (
                 <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium">
-                    <Printer className="size-3.5 text-muted-foreground" /> Printer
+                    <Printer className="size-3.5 text-muted-foreground" /> {title}
                 </div>
             )}
             <div className="flex items-center gap-2">
@@ -70,11 +115,11 @@ export function PrinterPicker({ variant }: { variant: "card" | "inline" }) {
             </div>
             <ConfirmDialog
                 open={open}
-                title="Printer and material"
-                confirmLabel={openProject ? "Switch and rebuild" : "Switch"}
+                title={title}
+                confirmLabel={confirmLabel}
                 confirmDisabled={!changed}
-                busy={setProfile.isPending}
-                error={setProfile.error?.message ?? null}
+                busy={save.isPending}
+                error={save.error?.message ?? null}
                 form="printer-form"
                 onCancel={() => setOpen(false)}
             >
@@ -140,20 +185,7 @@ export function PrinterPicker({ variant }: { variant: "card" | "inline" }) {
                                 </Field>
                             )}
                         />
-                        <FieldDescription>
-                            {changed ? (
-                                <>
-                                    {openProject ? (
-                                        <>“{openProject.name}” is rebuilt now as a new version, and other projects on their next build: </>
-                                    ) : (
-                                        "Projects use it from their next build: "
-                                    )}
-                                    clearances, printability checks and the plate layout follow the printer and material. The agent is told about the change.
-                                </>
-                            ) : (
-                                "Clearances, printability checks and the plate layout follow the printer and material. Pick another one to switch; the open project is then rebuilt."
-                            )}
-                        </FieldDescription>
+                        <FieldDescription>{description(changed)}</FieldDescription>
                     </FieldGroup>
                 </form>
             </ConfirmDialog>

@@ -38,7 +38,7 @@ The order puts the changes that touch the most code first, while they are still 
 
 - **Users are Better Auth's** `user` table, in `infill.db` (§4 has the decision). A built-in local user, `local@infill.invalid`, owns everything while sign-in is off; it has no password or account, so nobody can sign in as it.
 - **Every project has an owner** (`projects.owner_id`); versions, files, meshes, links and changes belong to their project. `Workspace.resolveProject(user, ref)` is the access check, and a project that isn't the caller's gets the same "No project" answer as one that doesn't exist. Links check their project the same way.
-- **The key/value `state` table is gone:** the printer and material are per user (`user_settings`), the edit lock is columns on `projects`, and the `since_last` cursor is per user and project (`agent_cursors`).
+- **The key/value `state` table is gone:** the printer and material are per project, with each user's default for new projects in `user_settings`, the edit lock is columns on `projects`, and the `since_last` cursor is per user and project (`agent_cursors`).
 - **Events** are addressed to the users who may see them, and each WebSocket subscribes as its user.
 - **Who is calling:** the local user while sign-in is off; with `INFILL_SIGN_IN=1`, the Better Auth session for the browser API and WebSocket (401 without one). `/mcp` acts for the local user, or with sign-in required for the user of the OAuth access token (step 4).
 - **Ids** are UUIDv7 strings made by the server (since 2026-11-01): projects, links, changes, and Better Auth's users and sessions. Projects made before keep their name-based ids.

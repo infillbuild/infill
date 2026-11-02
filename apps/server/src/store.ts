@@ -33,13 +33,13 @@ export type StoredLink = {
 };
 
 /** Something the human did to a project (or globally, projectId null), reported to agents in since_last. */
-export type ChangeRecord = { id: string; projectId: string | null; at: string; kind: ChangeKind; text: string };
+export type ChangeRecord = { id: string; projectId: string; at: string; kind: ChangeKind; text: string };
 
 /** Who changed a project's files last: the agent or a person, as which user, and when. Drives the edit lock. */
 export type LastEdit = { by: Author; userId: string | null; at: string };
 
-/** A user's printer and material, by id. */
-export type UserSettings = { printer: string; material: string };
+/** A printer and material, by id: a project's, or a user's default for new projects. */
+export type PrinterChoice = { printer: string; material: string };
 
 /**
  * The store, on the shared Kysely database (db.ts). Users are Better Auth's, in the same database; every project has
@@ -117,10 +117,22 @@ export class Store {
         return row?.owner_id ?? null;
     }
 
-    async createProject(id: string, ownerId: string, name: string): Promise<ProjectSummary> {
+    async createProject(id: string, ownerId: string, name: string, printer: PrinterChoice): Promise<ProjectSummary> {
         const now = new Date().toISOString();
-        await this.db.insertInto("projects").values({ id, owner_id: ownerId, name, created_at: now, updated_at: now }).execute();
+        await this.db
+            .insertInto("projects")
+            .values({ id, owner_id: ownerId, name, created_at: now, updated_at: now, ...printer })
+            .execute();
         return (await this.getProject(id))!;
+    }
+
+    async projectPrinter(id: string): Promise<PrinterChoice | null> {
+        const row = await this.db.selectFrom("projects").select(["printer", "material"]).where("id", "=", id).executeTakeFirst();
+        return row ?? null;
+    }
+
+    async setProjectPrinter(id: string, printer: PrinterChoice): Promise<void> {
+        await this.db.updateTable("projects").set(printer).where("id", "=", id).execute();
     }
 
     async renameProject(id: string, name: string): Promise<void> {
@@ -162,16 +174,17 @@ export class Store {
 
     // -- users ------------------------------------------------------------------
 
-    async getSettings(userId: string): Promise<UserSettings | null> {
+    /** The user's default printer and material, which new projects start with; null until they pick one. */
+    async defaultPrinter(userId: string): Promise<PrinterChoice | null> {
         const row = await this.db.selectFrom("user_settings").select(["printer", "material"]).where("user_id", "=", userId).executeTakeFirst();
         return row ?? null;
     }
 
-    async setSettings(userId: string, settings: UserSettings): Promise<void> {
+    async setDefaultPrinter(userId: string, printer: PrinterChoice): Promise<void> {
         await this.db
             .insertInto("user_settings")
-            .values({ user_id: userId, ...settings })
-            .onConflict((oc) => oc.column("user_id").doUpdateSet(settings))
+            .values({ user_id: userId, ...printer })
+            .onConflict((oc) => oc.column("user_id").doUpdateSet(printer))
             .execute();
     }
 
@@ -294,20 +307,20 @@ export class Store {
 
     // -- human changes (since_last) ---------------------------------------------
 
-    /** A change the user made, in a project or (projectId null) for themselves, such as their printer. */
-    async addChange(projectId: string | null, userId: string, kind: ChangeKind, text: string): Promise<ChangeRecord> {
+    /** A change the user made in a project. */
+    async addChange(projectId: string, userId: string, kind: ChangeKind, text: string): Promise<ChangeRecord> {
         const change = { id: newId(), projectId, at: new Date().toISOString(), kind, text };
         await this.db.insertInto("changes").values({ id: change.id, project_id: projectId, user_id: userId, at: change.at, kind, text }).execute();
         return change;
     }
 
-    /** Changes after `cursor` in one project, plus the user's own changes outside projects (their printer). */
-    async changesSince(cursor: string, projectId: string, userId: string): Promise<ChangeRecord[]> {
+    /** Changes after `cursor` in one project. */
+    async changesSince(cursor: string, projectId: string): Promise<ChangeRecord[]> {
         const rows = await this.db
             .selectFrom("changes")
             .select(["id", "project_id", "at", "kind", "text"])
             .where("id", ">", cursor)
-            .where((eb) => eb.or([eb("project_id", "=", projectId), eb.and([eb("project_id", "is", null), eb("user_id", "=", userId)])]))
+            .where("project_id", "=", projectId)
             .orderBy("id")
             .execute();
         return rows.map((r) => ({ id: r.id, projectId: r.project_id, at: r.at, kind: r.kind, text: r.text }));

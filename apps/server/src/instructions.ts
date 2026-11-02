@@ -20,7 +20,7 @@ MODELING CONVENTIONS (docs topics "model", "orientation", "joints")
 - Define model() returning infill.Assembly("Name", items, joints=[...]). Items: infill.Part("Body", shape, print_down="-Z", spares=0, color="#4C8BF5") (one instance where modeled) or part.at(Pos(...) * Rot(...)) for copies. Count = instances.
 - Model parts anywhere: in place in the assembly, or once and placed with .at(). Each copy is put on the plate automatically.
 - print_down is the part's own axis that faces the build plate: "-Z" as modeled, "+Z" upside down, "-X"/"+X"/"-Y"/"+Y" on a side. Choose it for overhangs, a flat face on the plate and strength.
-- Declare an infill.Joint for parts that touch: "press" | "snug" | "sliding" | "loose" fits (size holes and slots with infill.clearance(kind); it follows the user's printer and material), "glue", "screw", "rest", or "hinge" with axis= and range=. Fix joints the build reports as wrong.
+- Declare an infill.Joint for parts that touch: "press" | "snug" | "sliding" | "loose" fits (size holes and slots with infill.clearance(kind); it follows the project's printer and material), "glue", "screw", "rest", or "hinge" with axis= and range=. Fix joints the build reports as wrong.
 - Declare dimensions the user may tune with infill.param("wall", 2.4, unit="mm", min=1.2, max=6, doc="...").
 - Scripts and query code run in a sandbox: no network, no other programs, no files beyond the project's own (put data in project files), and a memory and time limit per build.
 

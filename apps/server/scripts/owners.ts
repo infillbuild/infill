@@ -40,7 +40,7 @@ const { app, workspace, auth, localUser } = infill;
 {
     const db = new DatabaseSync(path.join(home, "infill.db"), { readOnly: true });
     const applied = (db.prepare(`SELECT name FROM kysely_migration ORDER BY name`).all() as { name: string }[]).map((r) => r.name);
-    check("a new database gets the initial schema", applied.join() === "0001_initial", applied);
+    check("a new database gets every migration", applied.join() === "0001_initial,0002_project_printer", applied);
     db.close();
 }
 // The local user owns a project too, which no signed-in user may see.
@@ -111,7 +111,7 @@ const forBob: Inject[] = [
     { method: "POST", url: `${p}/revert`, payload: { version: 1 } },
     { method: "POST", url: `${p}/describe`, payload: { version: 1, entities: [{ part, kind: "face", id: 0 }] } },
     { method: "POST", url: `${p}/links`, payload: { version: 1, entities: [{ part, kind: "face", id: 0 }] } },
-    { method: "PUT", url: "/api/profile", payload: { printerId: "bambu-a1", materialId: "pla", projectId: project.id } },
+    { method: "PUT", url: `${p}/profile`, payload: { printerId: "bambu-a1", materialId: "pla" } },
 ];
 /** A 404 problem (RFC 9457) whose detail starts with `detail`. */
 const isNotFound = (res: Awaited<ReturnType<typeof as>>, detail: string) => {
@@ -133,8 +133,8 @@ for (const url of [`/api/links/${link.id}`, `/l/${link.id}`]) {
     check(`Bob: GET ${url.replace(link.id, ":link")}`, isNotFound(res, "No link"), res.body);
 }
 check("Alice's project is untouched", (await workspace.detail(project.id)).name === "Alice bracket" && (await workspace.files(project.id))["model.py"] !== "x");
-const bobPrinterNow = (await workspace.profile(bobUser)).printer.id;
-check("a refused request changed nothing: Bob's printer stays", bobPrinterNow === "bambu-p1s", bobPrinterNow);
+const alicePrinterNow = (await workspace.projectProfile(project.id)).printer.id;
+check("a refused request changed nothing: Alice's project keeps its printer", alicePrinterNow === "bambu-p1s", alicePrinterNow);
 
 for (const url of ["/api/projects", `/api/projects/${project.id}`, "/api/profile"]) {
     const res = await as(null, { method: "GET", url });
@@ -170,6 +170,7 @@ const expected = [
     "/api/projects/{id}/links",
     "/api/projects/{id}/params",
     "/api/projects/{id}/preview",
+    "/api/projects/{id}/profile",
     "/api/projects/{id}/revert",
     "/api/projects/{id}/takeover",
     "/api/projects/{id}/versions/{seq}/mesh",
@@ -378,14 +379,50 @@ check("Bob heard none of Alice's events", heard.bob === 0 && heard.alice > 0, he
 // The first call starts Alice's since_last cursor on her project.
 await aliceMcp.callTool({ name: "get_project", arguments: { project: project.id } });
 const bobPrinter = await as(bob.cookie, { method: "PUT", url: "/api/profile", payload: { printerId: "bambu-h2d", materialId: "tpu" } });
-check("Bob changes his printer", bobPrinter.statusCode === 200, bobPrinter.body);
-const alicePrinterNow = (await workspace.profile(aliceUser)).printer.id;
-check("Alice's printer stays", alicePrinterNow === "bambu-p1s", alicePrinterNow);
+check("Bob changes his default printer", bobPrinter.statusCode === 200, bobPrinter.body);
+const aliceDefault = (await workspace.defaultProfile(aliceUser)).printer.id;
+check("Alice's default printer stays", aliceDefault === "bambu-p1s", aliceDefault);
 const quiet = text(await aliceMcp.callTool({ name: "get_project", arguments: { project: project.id } }));
 check("Alice's agent doesn't hear about Bob's printer", !quiet.includes("since_last"), quiet.split("\n")[0]);
-await as(alice.cookie, { method: "PUT", url: "/api/profile", payload: { printerId: "bambu-a1", materialId: "pla" } });
+
+// Each project has its own printer; the default is what new projects start with.
+await as(alice.cookie, { method: "PUT", url: "/api/profile", payload: { printerId: "bambu-a1-mini", materialId: "petg" } });
+const keeps = (await workspace.projectProfile(project.id)).printer.id;
+check("a new default leaves Alice's project alone", keeps === "bambu-p1s", keeps);
+const stillQuiet = text(await aliceMcp.callTool({ name: "get_project", arguments: { project: project.id } }));
+check("…and isn't news to her agent there", !stillQuiet.includes("since_last"), stillQuiet.split("\n")[0]);
+const fresh = await workspace.createProject(aliceUser, "Fresh");
+const freshProfile = await workspace.projectProfile(fresh.id);
+check("a new project starts with the default", freshProfile.printer.id === "bambu-a1-mini" && freshProfile.material.id === "petg", freshProfile.printer.id);
+const agentDefault = text(await aliceMcp.callTool({ name: "get_printer_profile", arguments: {} }));
+check(
+    "get_printer_profile without a project gives the default",
+    agentDefault.includes("Bambu Lab A1 mini") && agentDefault.includes("PETG"),
+    agentDefault.split("\n")[0],
+);
+
+const switched = await as(alice.cookie, { method: "PUT", url: `${p}/profile`, payload: { printerId: "bambu-a1", materialId: "pla" } });
+check("Alice switches her project's printer", switched.statusCode === 200 && switched.json().profile.printer.id === "bambu-a1", switched.body);
 const told = text(await aliceMcp.callTool({ name: "get_project", arguments: { project: project.id } }));
-check("…but does hear about her own", told.includes("since_last") && told.includes("Bambu Lab A1"), told.split("\n").slice(0, 2).join(" / "));
+check(
+    "…and her agent hears about it there",
+    told.includes("since_last") && told.includes("changed the printer profile to Bambu Lab A1"),
+    told.split("\n").slice(0, 2).join(" / "),
+);
+const agentProject = text(await aliceMcp.callTool({ name: "get_printer_profile", arguments: { project: project.id } }));
+check(
+    "get_printer_profile with the project gives its printer",
+    agentProject.includes("Bambu Lab A1,") && agentProject.includes("PLA"),
+    agentProject.split("\n")[0],
+);
+const otherProject = (await workspace.projectProfile(fresh.id)).printer.id;
+check("her other project keeps its own", otherProject === "bambu-a1-mini", otherProject);
+let rebuilt = null as string | null;
+for (let i = 0; i < 120 && !rebuilt; i++) {
+    await new Promise((r) => setTimeout(r, 250));
+    rebuilt = (await workspace.versions(project.id)).find((v) => v.summary.startsWith("Rebuilt for"))?.summary ?? null;
+}
+check("the project is rebuilt for its new printer", rebuilt === "Rebuilt for Bambu Lab A1 · PLA", rebuilt);
 await aliceMcp.close();
 check("Bob still heard nothing", heard.bob === 1, heard); // his own printer change: profile.changed, to him
 

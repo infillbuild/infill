@@ -86,7 +86,7 @@ const hingeBox = fs.readFileSync(path.join(fixtures, "hinge_box.py"), "utf8");
 const slideBox = fs.readFileSync(path.join(root, "examples/slide_box.py"), "utf8");
 
 // Reference tools
-await call("get_printer_profile", {}, { includes: ["Clearance per side"] });
+await call("get_printer_profile", { project: undefined }, { includes: ["Clearance per side"] });
 await call("docs", {}, { includes: ["pitfalls"] });
 await call("docs", { topic: "printing" }, { includes: ["Overhangs"] });
 await call("docs", { topic: "joints" }, { includes: ["hinge", "right-hand rule"] });
@@ -278,10 +278,10 @@ await call(
 );
 await call("undo_edit", {});
 await call("build", { summary: "Hinge axis restored", render: false }, { includes: ["swings freely from 0° to 110°"], excludes: ["PROBLEMS"] });
-// Picking another printer in the browser rebuilds the open project, so its plates follow the build volume.
-const startProfile = (await rest("GET", "/api/profile")).json.profile;
+// Picking another printer for a project rebuilds it, so its plates follow the build volume.
+const startProfile = (await rest("GET", `/api/projects/${hingedId}`)).json.profile;
 const otherPrinter = startProfile.printer.id === "bambu-a1-mini" ? "bambu-p1s" : "bambu-a1-mini";
-await rest("PUT", "/api/profile", { printerId: otherPrinter, materialId: startProfile.material.id, projectId: hingedId });
+await rest("PUT", `/api/projects/${hingedId}/profile`, { printerId: otherPrinter, materialId: startProfile.material.id });
 let rebuilt: any = null;
 for (let i = 0; i < 60 && !rebuilt; i++) {
     await new Promise((r) => setTimeout(r, 500));
@@ -289,12 +289,12 @@ for (let i = 0; i < 60 && !rebuilt; i++) {
 }
 const rebuiltMesh = rebuilt ? await fetch(`${base}/api/projects/${hingedId}/versions/${rebuilt.seq}/mesh`).then((r) => r.json() as Promise<any>) : null;
 const expectedPlate = otherPrinter === "bambu-a1-mini" ? 180 : 256;
-check("printer change rebuilds the open project for its plate", rebuilt?.author === "user" && rebuiltMesh?.plates?.[0]?.size?.[0] === expectedPlate, {
+check("printer change rebuilds the project for its plate", rebuilt?.author === "user" && rebuiltMesh?.plates?.[0]?.size?.[0] === expectedPlate, {
     rebuilt: rebuilt?.summary,
     plate: rebuiltMesh?.plates?.[0]?.size,
 });
 await call("list_versions", {}, { includes: ["since_last", "changed the printer profile", "rebuilt the project for"] });
-await rest("PUT", "/api/profile", { printerId: startProfile.printer.id, materialId: startProfile.material.id });
+await call("get_printer_profile", {}, { includes: [otherPrinter === "bambu-a1-mini" ? "Bambu Lab A1 mini" : "Bambu Lab P1S"] });
 
 // The converted sliding-lid example: a flat fit, judged against clearance("sliding").
 await call(

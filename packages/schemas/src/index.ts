@@ -183,6 +183,81 @@ export const WorkerBuildResultSchema = BuildChecksSchema.extend({
 export type WorkerBuildResult = z.infer<typeof WorkerBuildResultSchema>;
 
 // ---------------------------------------------------------------------------
+// Printer profiles
+// ---------------------------------------------------------------------------
+
+export type FitKind = "press" | "snug" | "sliding" | "loose";
+
+export const PrinterSchema = z.object({ id: z.string(), name: z.string(), buildVolume: Vec3Schema });
+export type Printer = z.infer<typeof PrinterSchema>;
+
+export const MaterialSchema = z.object({
+    id: z.string(),
+    name: z.string(),
+    /** Clearance per side, in mm, between mating printed parts. */
+    clearances: z.object({ press: z.number(), snug: z.number(), sliding: z.number(), loose: z.number() }),
+});
+export type Material = z.infer<typeof MaterialSchema>;
+
+/** A project's printer, nozzle and material (each project has its own), sent to the worker with every build. */
+export const PrinterProfileSchema = z.object({
+    printer: PrinterSchema,
+    material: MaterialSchema,
+    nozzle: z.number(),
+    layerHeight: z.number(),
+    /** Walls thinner than this get a warning (2 extrusion lines). */
+    minWall: z.number(),
+    /** Overhangs steeper than this, measured from vertical, get a warning. */
+    maxOverhangDeg: z.number(),
+});
+export type PrinterProfile = z.infer<typeof PrinterProfileSchema>;
+
+export const PRINTERS: Printer[] = [
+    { id: "bambu-a1-mini", name: "Bambu Lab A1 mini", buildVolume: [180, 180, 180] },
+    { id: "bambu-a1", name: "Bambu Lab A1", buildVolume: [256, 256, 256] },
+    { id: "bambu-p1s", name: "Bambu Lab P1S / P1P", buildVolume: [256, 256, 256] },
+    { id: "bambu-x1c", name: "Bambu Lab X1 Carbon", buildVolume: [256, 256, 256] },
+    { id: "bambu-h2d", name: "Bambu Lab H2D (single nozzle)", buildVolume: [325, 320, 325] },
+];
+
+// Starting points for a well-tuned Bambu printer. Calibrate with test coupons and adjust.
+export const MATERIALS: Material[] = [
+    { id: "pla", name: "PLA", clearances: { press: 0.1, snug: 0.15, sliding: 0.2, loose: 0.3 } },
+    { id: "petg", name: "PETG", clearances: { press: 0.15, snug: 0.2, sliding: 0.25, loose: 0.35 } },
+    { id: "abs", name: "ABS / ASA", clearances: { press: 0.15, snug: 0.2, sliding: 0.25, loose: 0.35 } },
+    { id: "tpu", name: "TPU", clearances: { press: 0.0, snug: 0.1, sliding: 0.25, loose: 0.4 } },
+];
+
+export function makeProfile(printerId: string, materialId: string, nozzle = 0.4): PrinterProfile {
+    const printer = PRINTERS.find((p) => p.id === printerId) ?? PRINTERS[2]!;
+    const material = MATERIALS.find((m) => m.id === materialId) ?? MATERIALS[0]!;
+    return {
+        printer,
+        material,
+        nozzle,
+        layerHeight: Math.round(nozzle * 0.5 * 100) / 100,
+        minWall: Math.round(nozzle * 2 * 100) / 100,
+        maxOverhangDeg: 45,
+    };
+}
+
+export const DEFAULT_PROFILE: PrinterProfile = makeProfile("bambu-p1s", "pla");
+
+export function profileKey(p: PrinterProfile): string {
+    return `${p.printer.id}/${p.material.id}/${p.nozzle}`;
+}
+
+export function describeProfile(p: PrinterProfile): string {
+    const c = p.material.clearances;
+    return [
+        `Printer: ${p.printer.name}, build volume ${p.printer.buildVolume.join(" × ")} mm, ${p.nozzle} mm nozzle, ${p.layerHeight} mm layers`,
+        `Material: ${p.material.name}`,
+        `Clearance per side: press ${c.press} mm, snug ${c.snug} mm, sliding ${c.sliding} mm, loose ${c.loose} mm (use clearance("sliding") etc. in model code)`,
+        `Checks: walls under ${p.minWall} mm and overhangs steeper than ${p.maxOverhangDeg}° from vertical are flagged`,
+    ].join("\n");
+}
+
+// ---------------------------------------------------------------------------
 // Projects and versions
 // ---------------------------------------------------------------------------
 
@@ -236,6 +311,8 @@ export const ProjectDetailSchema = ProjectSummarySchema.extend({
     versions: z.array(VersionSummarySchema),
     /** Set while the agent has unbuilt edits: the browser editor and sliders are read-only until it builds or the user takes over. */
     editLock: EditLockSchema.nullable(),
+    /** The printer and material the project builds for. */
+    profile: PrinterProfileSchema,
 });
 export type ProjectDetail = z.infer<typeof ProjectDetailSchema>;
 
@@ -330,84 +407,10 @@ export type ServerEvent =
     | { type: "build.started"; projectId: string }
     | { type: "build.finished"; projectId: string; ok: boolean; version: number | null; error: BuildError | null }
     | { type: "activity"; projectId: string | null; tool: string; detail: string; at: string }
+    /** The user's default printer and material, for new projects. */
     | { type: "profile.changed"; profile: PrinterProfile }
     /** Edit lock or other project state changed; refetch the project. */
     | { type: "project.changed"; projectId: string };
-
-// ---------------------------------------------------------------------------
-// Printer profiles
-// ---------------------------------------------------------------------------
-
-export type FitKind = "press" | "snug" | "sliding" | "loose";
-
-export const PrinterSchema = z.object({ id: z.string(), name: z.string(), buildVolume: Vec3Schema });
-export type Printer = z.infer<typeof PrinterSchema>;
-
-export const MaterialSchema = z.object({
-    id: z.string(),
-    name: z.string(),
-    /** Clearance per side, in mm, between mating printed parts. */
-    clearances: z.object({ press: z.number(), snug: z.number(), sliding: z.number(), loose: z.number() }),
-});
-export type Material = z.infer<typeof MaterialSchema>;
-
-/** The active combination of printer, nozzle and material, sent to the worker with every build. */
-export const PrinterProfileSchema = z.object({
-    printer: PrinterSchema,
-    material: MaterialSchema,
-    nozzle: z.number(),
-    layerHeight: z.number(),
-    /** Walls thinner than this get a warning (2 extrusion lines). */
-    minWall: z.number(),
-    /** Overhangs steeper than this, measured from vertical, get a warning. */
-    maxOverhangDeg: z.number(),
-});
-export type PrinterProfile = z.infer<typeof PrinterProfileSchema>;
-
-export const PRINTERS: Printer[] = [
-    { id: "bambu-a1-mini", name: "Bambu Lab A1 mini", buildVolume: [180, 180, 180] },
-    { id: "bambu-a1", name: "Bambu Lab A1", buildVolume: [256, 256, 256] },
-    { id: "bambu-p1s", name: "Bambu Lab P1S / P1P", buildVolume: [256, 256, 256] },
-    { id: "bambu-x1c", name: "Bambu Lab X1 Carbon", buildVolume: [256, 256, 256] },
-    { id: "bambu-h2d", name: "Bambu Lab H2D (single nozzle)", buildVolume: [325, 320, 325] },
-];
-
-// Starting points for a well-tuned Bambu printer. Calibrate with test coupons and adjust.
-export const MATERIALS: Material[] = [
-    { id: "pla", name: "PLA", clearances: { press: 0.1, snug: 0.15, sliding: 0.2, loose: 0.3 } },
-    { id: "petg", name: "PETG", clearances: { press: 0.15, snug: 0.2, sliding: 0.25, loose: 0.35 } },
-    { id: "abs", name: "ABS / ASA", clearances: { press: 0.15, snug: 0.2, sliding: 0.25, loose: 0.35 } },
-    { id: "tpu", name: "TPU", clearances: { press: 0.0, snug: 0.1, sliding: 0.25, loose: 0.4 } },
-];
-
-export function makeProfile(printerId: string, materialId: string, nozzle = 0.4): PrinterProfile {
-    const printer = PRINTERS.find((p) => p.id === printerId) ?? PRINTERS[2]!;
-    const material = MATERIALS.find((m) => m.id === materialId) ?? MATERIALS[0]!;
-    return {
-        printer,
-        material,
-        nozzle,
-        layerHeight: Math.round(nozzle * 0.5 * 100) / 100,
-        minWall: Math.round(nozzle * 2 * 100) / 100,
-        maxOverhangDeg: 45,
-    };
-}
-
-export const DEFAULT_PROFILE: PrinterProfile = makeProfile("bambu-p1s", "pla");
-
-export function profileKey(p: PrinterProfile): string {
-    return `${p.printer.id}/${p.material.id}/${p.nozzle}`;
-}
-
-export function describeProfile(p: PrinterProfile): string {
-    const c = p.material.clearances;
-    return [
-        `Printer: ${p.printer.name}, build volume ${p.printer.buildVolume.join(" × ")} mm, ${p.nozzle} mm nozzle, ${p.layerHeight} mm layers`,
-        `Material: ${p.material.name}`,
-        `Clearance per side: press ${c.press} mm, snug ${c.snug} mm, sliding ${c.sliding} mm, loose ${c.loose} mm (use clearance("sliding") etc. in model code)`,
-        `Checks: walls under ${p.minWall} mm and overhangs steeper than ${p.maxOverhangDeg}° from vertical are flagged`,
-    ].join("\n");
-}
 
 // ---------------------------------------------------------------------------
 // Browser API replies (the server declares them as response schemas; the web app reads their types)
@@ -427,7 +430,7 @@ export const ServerConfigSchema = z.object({
 });
 export type ServerConfig = z.infer<typeof ServerConfigSchema>;
 
-/** GET /api/profile: the caller's printer profile and what can be picked. */
+/** GET /api/profile: the caller's default printer and material, which new projects start with, and what can be picked. */
 export const ProfileStateSchema = z.object({ profile: PrinterProfileSchema, printers: z.array(PrinterSchema), materials: z.array(MaterialSchema) });
 export type ProfileState = z.infer<typeof ProfileStateSchema>;
 
