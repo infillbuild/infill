@@ -296,6 +296,46 @@ check("printer change rebuilds the project for its plate", rebuilt?.author === "
 await call("list_versions", {}, { includes: ["since_last", "changed the printer profile", "rebuilt the project for"] });
 await call("get_printer_profile", {}, { includes: [otherPrinter === "bambu-a1-mini" ? "Bambu Lab A1 mini" : "Bambu Lab P1S"] });
 
+// A printer too small for a part: the rebuild flags it, the agent hears so, and exports say what they leave off.
+const trayModel = `from build123d import *
+import infill
+
+def model():
+    tray = infill.Part("Tray", Box(200, 120, 20, align=(Align.CENTER, Align.CENTER, Align.MIN)), print_down="-Z")
+    peg = infill.Part("Peg", Box(20, 20, 20, align=(Align.CENTER, Align.CENTER, Align.MIN)).moved(Location((150, 0, 0))), print_down="-Z")
+    return infill.Assembly("Tray and peg", [tray, peg])
+`;
+const trayed = await call("create_project", { name: "Smoke test tray", model: trayModel }, { includes: ["Tray", "Peg"] });
+const trayId = trayed.match(/\(id: ([^)]+)\)/)?.[1] ?? "";
+project = trayId;
+/** Switches the project's printer and waits for the rebuild; the latest version. */
+async function switchPrinter(id: string, printerId: string): Promise<any> {
+    const before = (await rest("GET", `/api/projects/${id}`)).json;
+    if (before.profile.printer.id === printerId) return before.versions[0];
+    await rest("PUT", `/api/projects/${id}/profile`, { printerId, materialId: before.profile.material.id });
+    for (let i = 0; i < 60; i++) {
+        await new Promise((r) => setTimeout(r, 500));
+        const latest = (await rest("GET", `/api/projects/${id}`)).json.versions[0];
+        if (latest.seq > before.versions[0].seq) return latest;
+    }
+    return null;
+}
+// It fits a 256 mm bed; whatever the default printer is, start from one.
+await switchPrinter(trayId, "bambu-p1s");
+await call("list_versions", {});
+const small = await switchPrinter(trayId, "bambu-a1-mini");
+check(
+    "a part too big for the new printer is a problem of the rebuild",
+    small?.problems?.some((p: string) => p.startsWith("Tray:") && p.includes("doesn't fit")) ?? false,
+    small?.problems,
+);
+await call("list_versions", {}, { includes: ["rebuilt the project for Bambu Lab A1 mini", "PROBLEMS:", "Tray: 200.0 × 120.0 × 20.0 mm"] });
+await call("export", { format: "3mf" }, { includes: ["(Peg)", "NOT on the plate: Tray, too big for the Bambu Lab A1 mini's build volume"] });
+const leftOff = await rest("POST", `/api/projects/${trayId}/exports`, { format: "stl" });
+check("the browser's export names the part it left off", leftOff.status === 201 && leftOff.json.tooBig?.join() === "Tray", leftOff.json);
+const assembled = await rest("POST", `/api/projects/${trayId}/exports`, { format: "step" });
+check("…and the assembled STEP leaves nothing off", assembled.status === 201 && assembled.json.tooBig?.length === 0, assembled.json);
+
 // The converted sliding-lid example: a flat fit, judged against clearance("sliding").
 await call(
     "create_project",

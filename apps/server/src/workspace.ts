@@ -238,8 +238,11 @@ export class Workspace {
             if (!(await this.store.getProject(projectId)) || !(await this.store.latestSeq(projectId)) || (await this.editLock(projectId))) return null;
             const p = await this.projectProfile(projectId);
             const outcome = await this.buildNow(user, projectId, `Rebuilt for ${p.printer.name} · ${p.material.name}`, "user");
+            // The agent doesn't see this build's result, so it hears what the new printer broke (a part too big for its bed).
+            const problems = outcome.version ? outcome.result.problems : [];
+            const detail = problems.length ? `PROBLEMS:\n${problems.map((x) => `- ${x}`).join("\n")}` : "";
             if (!outcome.unchanged)
-                await this.recordHumanBuild(user, projectId, "profile", `rebuilt the project for ${p.printer.name} · ${p.material.name}`, outcome);
+                await this.recordHumanBuild(user, projectId, "profile", `rebuilt the project for ${p.printer.name} · ${p.material.name}`, outcome, detail);
             return outcome;
         });
     }
@@ -637,7 +640,8 @@ export class Workspace {
     /**
      * 3MF and STL hold one plate laid out for printing (default: plate 1); STEP holds the assembly as placed,
      * or one plate when plate is given. parts limits the export to one copy of each named part. The file gets a link
-     * (exports.ts) that works without a session, for a day.
+     * (exports.ts) that works without a session, for a day. `tooBig` names the parts a plate export leaves off because
+     * they don't fit the printer's build volume.
      */
     async export(user: User, projectId: string, format: "3mf" | "stl" | "step", seq?: number, parts?: string[], plate?: number) {
         const v = await this.version(projectId, seq);
@@ -649,7 +653,8 @@ export class Workspace {
         const file = this.exports.create(projectId, `${slugify(project.name)}-v${v.seq}${suffix}.${format}`);
         try {
             const out = await this.geometry.export(projectId, v.files, v.overrides, v.profile, format, file.path, parts, plate);
-            return { ...out, url: file.url, version: v.seq };
+            const tooBig = onPlate ? v.parts.filter((x) => !x.fitsBuildVolume && (!parts?.length || parts.includes(x.name))).map((x) => x.name) : [];
+            return { ...out, url: file.url, version: v.seq, tooBig, printer: v.profile.printer.name };
         } catch (err) {
             const e = workerFailure(err);
             throw new UserFacingError(`Export failed. ${e.type}: ${e.message}`);

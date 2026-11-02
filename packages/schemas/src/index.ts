@@ -243,6 +243,17 @@ export function makeProfile(printerId: string, materialId: string, nozzle = 0.4)
 
 export const DEFAULT_PROFILE: PrinterProfile = makeProfile("bambu-p1s", "pla");
 
+/**
+ * Whether a part this size as printed fits the build volume, turned a quarter on the plate if need be: the worker's
+ * check (printability.py), for the browser to ask about another printer before switching.
+ */
+export function fitsBuildVolume(size: readonly number[], volume: readonly number[]): boolean {
+    const [sx = 0, sy = 0, sz = 0] = size;
+    const [w = 0, d = 0, h = 0] = volume;
+    const e = 1e-6;
+    return sz <= h + e && ((sx <= w + e && sy <= d + e) || (sy <= w + e && sx <= d + e));
+}
+
 export function profileKey(p: PrinterProfile): string {
     return `${p.printer.id}/${p.material.id}/${p.nozzle}`;
 }
@@ -469,6 +480,8 @@ export const ExportReplySchema = z.object({
     plate: z.number().int().nullable(),
     plates: z.number().int(),
     parts: z.array(z.string()),
+    /** Parts a plate export leaves off: they don't fit the build volume of the printer the version was built for. */
+    tooBig: z.array(z.string()),
 });
 export type ExportReply = z.infer<typeof ExportReplySchema>;
 

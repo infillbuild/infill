@@ -403,7 +403,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             const p = await call.project(project);
             await ws.activity(user, p.id, "export", plate ? `${format}, plate ${plate}` : format);
             const out = await ws.export(user, p.id, format, version, parts, plate);
-            return `Exported v${out.version} ${exportScope(out)} (${out.parts.join(", ")}), ${Math.round(out.bytes / 1024)} KB: ${out.url}${presetNote(out)}`;
+            return `Exported v${out.version} ${exportScope(out)} (${out.parts.join(", ")}), ${Math.round(out.bytes / 1024)} KB: ${out.url}${presetNote(out)}${tooBigNote(out)}`;
         },
     );
 
@@ -421,7 +421,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             await ws.activity(user, p.id, "open_in_slicer", plate ? `Bambu Studio, plate ${plate}` : "Bambu Studio");
             const out = await ws.export(user, p.id, "3mf", version, parts, plate);
             return [
-                `v${out.version} ${exportScope(out)} is ready for Bambu Studio.${presetNote(out)} Give the user the link for their computer (it lasts a day):`,
+                `v${out.version} ${exportScope(out)} is ready for Bambu Studio.${presetNote(out)}${tooBigNote(out)} Give the user the link for their computer (it lasts a day):`,
                 `- macOS: ${bambuStudioLink(out.url, "macos")}`,
                 `- Windows or Linux: ${bambuStudioLink(out.url, "other")}`,
                 `Bambu Studio downloads the file (it asks first whether to trust this site). The file itself: ${out.url}`,
@@ -643,6 +643,12 @@ function formatAssembly(r: BuildOutcome["result"]): string[] {
 function exportScope(out: ExportResult): string {
     if (out.plate === null) return "assembled";
     return out.plates > 1 ? `plate ${out.plate} of ${out.plates}` : "plate 1";
+}
+
+/** Parts a plate export left off, so the agent doesn't hand over a plate without them unawares. */
+function tooBigNote(out: { tooBig: string[]; printer: string }): string {
+    if (!out.tooBig.length) return "";
+    return ` NOT on the plate: ${out.tooBig.join(", ")}, too big for the ${out.printer}'s build volume (see the version's problems).`;
 }
 
 function presetNote(out: ExportResult): string {

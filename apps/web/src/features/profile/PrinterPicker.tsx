@@ -2,16 +2,17 @@ import { useState, type ReactNode } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useSuspenseQuery, type UseMutationResult } from "@tanstack/react-query";
-import type { PrinterProfile, ProfileReply, ProjectDetail } from "@infill/schemas";
-import { Printer } from "lucide-react";
+import { fitsBuildVolume, type PartSummary, type PrinterProfile, type ProfileReply, type ProjectDetail } from "@infill/schemas";
+import { AlertTriangle, Printer } from "lucide-react";
 import { z } from "zod";
 import { useSetProjectProfile } from "@/api/projects";
 import { profileQuery, useSetDefaultProfile } from "@/api/profile";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { cn } from "@/lib/utils";
+import { cn, mm } from "@/lib/utils";
 
 const schema = z.object({
     printerId: z.string().min(1, "Pick a printer"),
@@ -27,6 +28,7 @@ export function ProjectPrinterPicker({ project }: { project: ProjectDetail }) {
             variant="inline"
             title="Printer and material"
             current={project.profile}
+            parts={project.versions[0]?.parts}
             save={setProfile}
             confirmLabel="Switch and rebuild"
             description={(changed) =>
@@ -63,6 +65,8 @@ type PickerProps = {
     variant: "card" | "inline";
     title: string;
     current: PrinterProfile;
+    /** The project's parts as last built: the dialog names those too big for the printer picked. */
+    parts?: PartSummary[];
     save: UseMutationResult<ProfileReply, Error, Values>;
     confirmLabel: string;
     /** Under the fields, for a pick that differs from `current` or not. */
@@ -73,12 +77,14 @@ type PickerProps = {
  * A printer and material, and a dialog to pick others: a card on the projects page (the default for new projects), a
  * few lines in the editor's inspector (the project's own).
  */
-function PrinterPicker({ variant, title, current, save, confirmLabel, description }: PickerProps) {
+function PrinterPicker({ variant, title, current, parts, save, confirmLabel, description }: PickerProps) {
     const { data } = useSuspenseQuery(profileQuery);
     const [open, setOpen] = useState(false);
     const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: { printerId: current.printer.id, materialId: current.material.id } });
     const [printerId, materialId] = useWatch({ control: form.control, name: ["printerId", "materialId"] });
     const changed = printerId !== current.printer.id || materialId !== current.material.id;
+    const picked = data.printers.find((p) => p.id === printerId) ?? null;
+    const tooBig = picked && printerId !== current.printer.id ? (parts ?? []).filter((p) => !fitsBuildVolume(p.printSize, picked.buildVolume)) : [];
 
     const start = () => {
         save.reset();
@@ -185,6 +191,19 @@ function PrinterPicker({ variant, title, current, save, confirmLabel, descriptio
                                 </Field>
                             )}
                         />
+                        {picked && tooBig.length > 0 && (
+                            <Alert variant="warning" className="px-3 py-2 text-xs">
+                                <AlertTriangle />
+                                <AlertTitle>
+                                    {tooBig.length === 1 ? `${tooBig[0]!.name} doesn't fit` : `${tooBig.length} parts don't fit`} the {picked.name}
+                                </AlertTitle>
+                                <AlertDescription className="text-xs">
+                                    {tooBig.map((p) => `${p.name}: ${p.printSize.map(mm).join(" × ")} mm as printed`).join("; ")}, on a{" "}
+                                    {picked.buildVolume.map(mm).join(" × ")} mm build volume. {tooBig.length === 1 ? "It's" : "They're"} left off the plates, so
+                                    Bambu Studio and the 3MF and STL won't include {tooBig.length === 1 ? "it" : "them"} until the model changes.
+                                </AlertDescription>
+                            </Alert>
+                        )}
                         <FieldDescription>{description(changed)}</FieldDescription>
                     </FieldGroup>
                 </form>

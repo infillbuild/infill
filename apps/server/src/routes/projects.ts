@@ -147,10 +147,16 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
             const { format, version, plate } = req.body;
             const out = await workspace.export(req.user, req.project.id, format, version, undefined, plate);
             const name = path.basename(out.path);
-            return reply
-                .code(201)
-                .header("location", out.url)
-                .send({ url: out.url, name, bytes: out.bytes, version: out.version, plate: out.plate, plates: out.plates, parts: out.parts });
+            return reply.code(201).header("location", out.url).send({
+                url: out.url,
+                name,
+                bytes: out.bytes,
+                version: out.version,
+                plate: out.plate,
+                plates: out.plates,
+                parts: out.parts,
+                tooBig: out.tooBig,
+            });
         },
     );
 

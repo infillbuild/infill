@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { ProjectDetail } from "@infill/schemas";
-import { ArrowLeft, Check, ChevronDown, Download, ExternalLink, Link2, Pencil, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, ChevronDown, Download, ExternalLink, Link2, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { projectListQuery, useRenameProject } from "@/api/projects";
 import { WithTooltip } from "@/components/WithTooltip";
@@ -173,12 +173,15 @@ export function ExportFooter({
     onOpenInSlicer,
     opening,
     downloads,
+    tooBig,
 }: {
     /** "plate 2 of 3" when there are several plates. */
     plateLabel: string | null;
     onOpenInSlicer: () => void;
     opening: boolean;
     downloads: { label: string; href: string }[];
+    /** Parts too big for the printer: no plate holds them. */
+    tooBig: string[];
 }) {
     return (
         <div className="shrink-0 border-t p-3">
@@ -186,6 +189,15 @@ export function ExportFooter({
                 <span className="font-medium">Export</span>
                 {plateLabel && <span className="text-muted-foreground">{plateLabel}</span>}
             </div>
+            {tooBig.length > 0 && (
+                <p className="mb-2 flex gap-1.5 text-xs text-muted-foreground">
+                    <AlertTriangle className="mt-px size-3.5 shrink-0 text-warning" />
+                    <span>
+                        Not on any plate: {tooBig.join(", ")}, too big for the printer. Bambu Studio, 3MF and STL leave {tooBig.length === 1 ? "it" : "them"}{" "}
+                        out; STEP has the whole assembly.
+                    </span>
+                </p>
+            )}
             <Button className="w-full" size="sm" onClick={onOpenInSlicer} disabled={opening}>
                 {opening ? <Spinner /> : <ExternalLink />}
                 Open in Bambu Studio

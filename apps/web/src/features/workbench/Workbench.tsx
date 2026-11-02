@@ -457,6 +457,7 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
                             onOpenInSlicer={sendToSlicer}
                             opening={openInSlicer.isPending}
                             downloads={downloads}
+                            tooBig={shownVersion?.parts.filter((p) => !p.fitsBuildVolume).map((p) => p.name) ?? []}
                         />
                     )}
                 </Panel>
