@@ -60,7 +60,7 @@ Browser ◀──WebSocket─────┘ live events, meshes
     - `docs(topic)`: the model API, print orientation, joints, build123d cheat sheet, printing rules, silent pitfalls. Every example in it is executed by `npm run check-docs`.
     - `get_printer_profile`: the printer and material picked in the browser, with fit clearances
     - `resolve_link(url)`: what a link you pasted points at (see below)
-    - `create_project`, `get_project`, `list_projects`, `list_versions`, `revert`, `export` (3MF/STL per plate, STEP of the assembly; the 3MF is a Bambu Studio project with printer, process and filament preselected; returns a download link that lasts a day), `open_in_slicer` (per plate; on a server elsewhere, a link that opens Bambu Studio)
+    - `create_project`, `get_project`, `list_projects`, `list_versions`, `revert`, `export` (3MF/STL per plate, STEP of the assembly; the 3MF is a Bambu Studio project with printer, process and filament preselected; returns a download link that lasts a day), `open_in_slicer` (per plate: a link that opens it in Bambu Studio)
     - Every tool takes the project as an argument; the server keeps no state per connection.
     - Every result about a project starts with `since_last` when you changed something there since the agent's previous call on it: slider changes, code edits, reverts.
 - **You point, the agent acts.** Click faces, edges or vertices in the viewport (shift-click for more) and press ⌘L, or right-click → Copy link. Paste the text into the chat with your instruction, e.g. _"make this 2 mm thicker"_:
@@ -136,7 +136,6 @@ npm run worker:image # builds the worker's container image, for INFILL_SANDBOX=d
 | `BETTER_AUTH_SECRET`                 | generated into the data folder                          | Signs sessions and OAuth requests; set it when the data folder isn't kept                            |
 | `INFILL_ALLOWED_HOSTS`               | none                                                    | More host names the server answers to (comma-separated), besides the public URL's and localhost      |
 | `INFILL_HOME`                        | `~/Library/Application Support/Infill`                  | Data folder (database, exports)                                                                      |
-| `INFILL_SLICER`                      | `BambuStudio`                                           | App "Open in slicer" opens while Infill runs on your Mac (e.g. `OrcaSlicer`)                         |
 | `INFILL_BAMBU_PROFILES`              | installed Bambu Studio's (the worker image has its own) | `BBL` system profiles folder the 3MF export takes its presets from                                   |
 | `INFILL_BUILD_TIMEOUT_MS`            | `120000`                                                | Build timeout before the worker is restarted                                                         |
 | `INFILL_WORKERS`                     | `2`                                                     | Geometry workers that build at once                                                                  |

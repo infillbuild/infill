@@ -11,14 +11,12 @@ export const serverRoutes: FastifyPluginAsyncZod = async (app) => {
         {
             schema: {
                 tags: ["server"],
-                summary: "Where agents connect, how exports reach the slicer, and how people sign in",
+                summary: "Where agents connect, and how people sign in",
                 response: replies({ 200: ServerConfigSchema }),
             },
         },
         () => ({
             mcpUrl: `${config.publicUrl}/mcp`,
-            slicerApp: config.slicerApp,
-            opensSlicer: config.opensSlicer,
             signIn: { required: config.signIn, providers: signInProviders },
         }),
     );

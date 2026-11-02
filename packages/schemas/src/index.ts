@@ -417,15 +417,12 @@ export const SIGN_IN_PROVIDERS = ["github", "google"] as const;
 export type SignInProvider = (typeof SIGN_IN_PROVIDERS)[number];
 
 /**
- * GET /api/config: how this server is set up, for the app: where agents connect, how exports reach the slicer, and how
- * people sign in. `opensSlicer`: the server opens it itself (Infill runs on the user's machine); otherwise the browser
- * opens a link. `signIn.required` false: nobody signs in (the built-in local user); `providers`: social sign-in offered
- * besides email and password.
+ * GET /api/config: how this server is set up, for the app: where agents connect, and how people sign in.
+ * `signIn.required` false: nobody signs in (the built-in local user); `providers`: social sign-in offered besides email
+ * and password.
  */
 export const ServerConfigSchema = z.object({
     mcpUrl: z.string(),
-    slicerApp: z.string(),
-    opensSlicer: z.boolean(),
     signIn: z.object({ required: z.boolean(), providers: z.array(z.enum(SIGN_IN_PROVIDERS)) }),
 });
 export type ServerConfig = z.infer<typeof ServerConfigSchema>;
@@ -471,9 +468,6 @@ export const ExportReplySchema = z.object({
     parts: z.array(z.string()),
 });
 export type ExportReply = z.infer<typeof ExportReplySchema>;
-
-export const SlicerReplySchema = z.object({ version: z.number().int(), plate: z.number().int().nullable(), plates: z.number().int() });
-export type SlicerReply = z.infer<typeof SlicerReplySchema>;
 
 /**
  * The link that opens a downloadable 3MF in Bambu Studio, which fetches it itself (asking first whether to trust a site

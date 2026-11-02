@@ -8,7 +8,6 @@ import {
     type ProjectDetail,
     type ProjectListItem,
     type ProjectSummary,
-    type SlicerReply,
 } from "@infill/schemas";
 import { apiUrl, request } from "@/api/client";
 import { IS_APPLE } from "@/lib/platform";
@@ -101,14 +100,10 @@ export function useRevert(id: string) {
     return useMutation({ mutationFn: (version: number) => request<BuildReply>("POST", `/api/projects/${id}/revert`, { version }) });
 }
 
-/**
- * Opens a plate in the slicer: the server opens it when Infill runs on this Mac (`opensSlicer`), else the browser opens
- * Bambu Studio's link to an export, and Bambu Studio downloads it.
- */
-export function useOpenInSlicer(id: string, opensSlicer: boolean) {
+/** Opens a plate in Bambu Studio: the browser opens Bambu Studio's link to an export, and Bambu Studio downloads it. */
+export function useOpenInSlicer(id: string) {
     return useMutation({
-        mutationFn: async ({ version, plate }: { version?: number; plate?: number }): Promise<SlicerReply> => {
-            if (opensSlicer) return request<SlicerReply>("POST", `/api/projects/${id}/open-in-slicer`, { version, plate });
+        mutationFn: async ({ version, plate }: { version?: number; plate?: number }): Promise<ExportReply> => {
             const out = await request<ExportReply>("POST", `/api/projects/${id}/exports`, { format: "3mf", version, plate });
             window.location.href = bambuStudioLink(out.url, IS_APPLE ? "macos" : "other");
             return out;

@@ -109,7 +109,7 @@ One package draws the model, for both the browser viewport and the agent's rende
     - **Why a browser:** there's no mature browser-free option today. headless-gl only supports WebGL 1, which three.js dropped in r163. Running three.js's WebGPU renderer on Node's WebGPU bindings (Dawn) is experimental.
     - **Kept lightweight:** uses Playwright's headless shell build, or an installed Chrome.
     - **Swappable:** sits behind a small interface (`render(options) → PNG`), so a browser-free renderer can replace it later without touching the scene package.
-- **Slicer handoff:** where Infill runs on the user's Mac (its public URL is localhost), the server opens the 3MF itself (`open -a`). Anywhere else the browser opens Bambu Studio's link to an export (`bambustudioopen://<url>` on macOS, `bambustudio://open?file=<url>` on Windows and Linux); Bambu Studio downloads the file, asking first whether to trust the site. `open_in_slicer` then answers the agent with the same links, for the user to click.
+- **Slicer handoff:** the same everywhere, local or hosted: the browser opens Bambu Studio's link to an export (`bambustudioopen://<url>` on macOS, `bambustudio://open?file=<url>` on Windows and Linux), and Bambu Studio downloads the file, asking first whether to trust the site. `open_in_slicer` answers the agent with the same links, for the user to click. The server never opens apps itself, so there is no second path for when it runs on the user's machine.
 
 ### Geometry worker (Python)
 
@@ -342,7 +342,7 @@ Infill is headed to be a hosted, multi-user app. [hosting.md](hosting.md) has wh
 | Geometry workers | a pool of Python workers (2), each in macOS's sandbox: no network, files only in scratch, memory and time limits                          | the same pool in containers under gVisor, with CPU limits; more workers as users grow             |
 | Agent renderer   | local headless Chrome                                                                                                                     | headless Chromium in containers, software rendering                                               |
 | Agent            | external via MCP (stateless; as the local user, or signed in over OAuth with sign-in required)                                            | built-in agent (Claude API, text editor tool) + remote MCP with OAuth                             |
-| Slicer handoff   | `open -a "Bambu Studio"`, presets from the installed Bambu Studio                                                                         | Bambu Studio's link to the export, presets from the worker image (a pinned Bambu Studio release)  |
+| Slicer handoff   | Bambu Studio's link to the export, presets from the installed Bambu Studio                                                                | the same link, presets from the worker image (a pinned Bambu Studio release)                      |
 | Links            | `INFILL_PUBLIC_URL/l/<id>`, only for the project's owner                                                                                  | shareable URL with access control                                                                 |
 
 ## 8. MVP feature cut

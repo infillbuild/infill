@@ -104,8 +104,6 @@ const forBob: Inject[] = [
     { method: "GET", url: `${p}/versions/1/mesh` },
     { method: "GET", url: `${p}/download?format=stl` },
     { method: "POST", url: `${p}/exports`, payload: {} },
-    // Only where the server opens the slicer itself (Infill on this Mac).
-    ...(config.opensSlicer ? [{ method: "POST", url: `${p}/open-in-slicer`, payload: {} } as const] : []),
     { method: "POST", url: `${p}/preview`, payload: { overrides: {} } },
     { method: "POST", url: `${p}/params`, payload: { name: "wall", value: 3 } },
     { method: "PUT", url: `${p}/files`, payload: { files: [{ path: "model.py", content: "x", base: null }], force: true } },
@@ -170,8 +168,6 @@ const expected = [
     "/api/projects/{id}/exports",
     "/api/projects/{id}/files",
     "/api/projects/{id}/links",
-    // Only where the server opens the slicer itself (Infill on this Mac).
-    ...(config.opensSlicer ? ["/api/projects/{id}/open-in-slicer"] : []),
     "/api/projects/{id}/params",
     "/api/projects/{id}/preview",
     "/api/projects/{id}/revert",
