@@ -104,7 +104,7 @@ One package draws the model, for both the browser viewport and the agent's rende
         - nothing SQLite-only: no `rowid`, no `INSERT OR REPLACE` (use `onConflict`), no `json_*` or date functions in queries (do that in TypeScript), no reliance on SQLite's loose typing
         - aggregates other than `max` over integer columns come back as strings on Postgres (`count` is a bigint): convert in TypeScript
         - migrations through Kysely's schema builder, append-only; where SQLite can't `ALTER` something, rebuild the table so the result is the same on both
-        - the one exception today: `changes.id` is `AUTOINCREMENT`, which Postgres spells as an identity column (#17 shows how)
+        - ids are UUIDv7 strings made in TypeScript (`ids.ts`, also for Better Auth's rows), stored as `text`: the database numbers nothing, and ids still sort by time (`since_last`'s cursor relies on that)
 - **Agent renderer:** a headless Chromium (via Playwright), kept warm, that loads a minimal render page built from the shared scene package. It receives the cached meshes and view options, renders, and returns a PNG. It only ever loads this app's own page. The page asks for meshes by their API URL; the renderer answers those requests itself from the store (`page.route`), since it isn't anyone signed in.
     - **Why a browser:** there's no mature browser-free option today. headless-gl only supports WebGL 1, which three.js dropped in r163. Running three.js's WebGPU renderer on Node's WebGPU bindings (Dawn) is experimental.
     - **Kept lightweight:** uses Playwright's headless shell build, or an installed Chrome.
@@ -301,7 +301,7 @@ Clicking in the UI only selects things on screen. It never changes what an exter
 
 1. Select faces, edges, a region, a measurement or an annotation, then **Copy link** (⌘L or right-click).
 2. The server stores an immutable link record and puts readable text plus a URL on the clipboard:
-   `Body · top face (planar, +Z, 60×40 mm) http://localhost:7777/l/k3f9x2`
+   `Body · top face (planar, +Z, 60×40 mm) http://localhost:7777/l/019a4f6e-2b7c-7d3e-9f10-5c8a1e2d3b4f`
 3. You paste it into Claude Code with your instruction ("make this 2 mm thicker").
 4. The agent calls `resolve_link(url)` and gets the project, the version the link was made on, the entity descriptions, and a render with the entities highlighted.
 5. Opening the URL in a browser shows the same thing highlighted. That's useful for sharing in the hosted version.
@@ -309,7 +309,7 @@ Clicking in the UI only selects things on screen. It never changes what an exter
 ### Link record
 
 ```
-id: k3f9x2 · project: bracket · version: v17
+id: 019a4f6e-2b7c-7d3e-9f10-5c8a1e2d3b4f · project: Bracket · version: v17
 entities:
   - part: Body · type: planar face · normal: +Z · area: 2400 mm² · center: (0, 0, 20)
     bbox: 60×40 · adjacent: 4 side faces · selector hint: body.faces().sort_by(Axis.Z)[-1]
@@ -441,7 +441,7 @@ How M3 was built, and where it differs from the plan above:
     - Click selects, shift- or ⌘-click adds, right-click opens a menu (copy link, clear, measure), Esc clears. Selected edges are drawn as thin tubes and vertices as dots, sized in screen pixels; highlights for the agent use the same yellow.
 - **Links.**
     - The worker describes each picked entity (`entities.py`): type, label ("hole Ø4 mm (axis Z, 10 mm deep)", "top face (planar, +Z, 59 × 38.87 mm)"), center, a point on the entity, bounding box, area/length, normal or axis, radius, concave or convex, adjacent faces, and a selector that runs in `query`. The selector is the simplest form that is verified to select exactly that entity (`.sort_by(Axis.Z)[-1]`, `.filter_by(GeomType.CYLINDER).sort_by(Axis.X)[0]`), else nearest-center.
-    - The server stores the descriptors plus the camera of the view the link was made in. The clipboard gets `Body · top face (planar, +Z, 60 × 40 mm) http://localhost:7777/l/k3f9x2`. When the browser refuses the clipboard (embedded browsers do), the link is shown in a field to copy by hand.
+    - The server stores the descriptors plus the camera of the view the link was made in. The clipboard gets `Body · top face (planar, +Z, 60 × 40 mm) http://localhost:7777/l/019a4f6e-2b7c-7d3e-9f10-5c8a1e2d3b4f`. When the browser refuses the clipboard (embedded browsers do), the link is shown in a field to copy by hand.
     - Matching after a rebuild scores candidates of the same type by position (in absolute terms or relative to the part's bounding box, whichever is closer, so a parametric resize still matches), size, radius and orientation. Results are `same`, `changed` (with what changed, e.g. "moved +2 mm in Z") or `missing`, and flag near-ties as ambiguous.
     - `resolve_link` returns the link's project id, which the agent passes to the other tools. Its render shows the latest version from the link's camera ("user's view") plus front, top (or bottom, for downward faces) and right; highlighted edges and vertices also show faintly through the model. `render(link=…)` gives the same image.
     - `/l/<id>` serves the app to browsers (the link's version, entities selected, from the link's camera) and the record to JSON clients.

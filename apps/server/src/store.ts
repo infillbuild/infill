@@ -12,6 +12,7 @@ import {
 } from "@infill/schemas";
 import type { Selectable } from "kysely";
 import type { Author, ChangeKind, Database, Db } from "./db.ts";
+import { newId } from "./ids.ts";
 
 export type VersionRecord = VersionSummary & {
     files: Record<string, string>;
@@ -32,7 +33,7 @@ export type StoredLink = {
 };
 
 /** Something the human did to a project (or globally, projectId null), reported to agents in since_last. */
-export type ChangeRecord = { id: number; projectId: string | null; at: string; kind: ChangeKind; text: string };
+export type ChangeRecord = { id: string; projectId: string | null; at: string; kind: ChangeKind; text: string };
 
 /** Who changed a project's files last: the agent or a person, as which user, and when. Drives the edit lock. */
 export type LastEdit = { by: Author; userId: string | null; at: string };
@@ -295,17 +296,13 @@ export class Store {
 
     /** A change the user made, in a project or (projectId null) for themselves, such as their printer. */
     async addChange(projectId: string | null, userId: string, kind: ChangeKind, text: string): Promise<ChangeRecord> {
-        const at = new Date().toISOString();
-        const { id } = await this.db
-            .insertInto("changes")
-            .values({ project_id: projectId, user_id: userId, at, kind, text })
-            .returning("id")
-            .executeTakeFirstOrThrow();
-        return { id, projectId, at, kind, text };
+        const change = { id: newId(), projectId, at: new Date().toISOString(), kind, text };
+        await this.db.insertInto("changes").values({ id: change.id, project_id: projectId, user_id: userId, at: change.at, kind, text }).execute();
+        return change;
     }
 
     /** Changes after `cursor` in one project, plus the user's own changes outside projects (their printer). */
-    async changesSince(cursor: number, projectId: string, userId: string): Promise<ChangeRecord[]> {
+    async changesSince(cursor: string, projectId: string, userId: string): Promise<ChangeRecord[]> {
         const rows = await this.db
             .selectFrom("changes")
             .select(["id", "project_id", "at", "kind", "text"])
@@ -316,16 +313,17 @@ export class Store {
         return rows.map((r) => ({ id: r.id, projectId: r.project_id, at: r.at, kind: r.kind, text: r.text }));
     }
 
-    async latestChangeId(): Promise<number> {
+    /** The newest change's id; "" (before every id) while there is none. */
+    async latestChangeId(): Promise<string> {
         const row = await this.db
             .selectFrom("changes")
             .select((eb) => eb.fn.max("id").as("id"))
             .executeTakeFirst();
-        return row?.id ?? 0;
+        return row?.id ?? "";
     }
 
     /** The last change the user's agent was told about in the project; null before its first call there. */
-    async cursor(userId: string, projectId: string): Promise<number | null> {
+    async cursor(userId: string, projectId: string): Promise<string | null> {
         const row = await this.db
             .selectFrom("agent_cursors")
             .select("change_id")
@@ -335,7 +333,7 @@ export class Store {
         return row?.change_id ?? null;
     }
 
-    async setCursor(userId: string, projectId: string, changeId: number): Promise<void> {
+    async setCursor(userId: string, projectId: string, changeId: string): Promise<void> {
         await this.db
             .insertInto("agent_cursors")
             .values({ user_id: userId, project_id: projectId, change_id: changeId })
