@@ -97,7 +97,12 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             await ws.activity(user, p.id, "get_project", p.name);
             const files = Object.keys(await ws.files(p.id));
             const latest = p.latestVersion ? await ws.version(p.id) : null;
-            const lines = [`Project "${p.name}" (id: ${p.id}). Viewer: ${viewerUrl(p.id)}`, `Files: ${files.join(", ")}`];
+            const profile = await ws.projectProfile(p.id);
+            const lines = [
+                `Project "${p.name}" (id: ${p.id}). Viewer: ${viewerUrl(p.id)}`,
+                `Files: ${files.join(", ")}`,
+                `Printer: ${profile.printer.name} · ${profile.material.name} (get_printer_profile has the clearances)`,
+            ];
             if (latest) {
                 lines.push(`Latest version: v${latest.seq} "${latest.summary}"`);
                 lines.push(formatParts(latest.parts));
@@ -269,7 +274,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             const index = plate ?? 1;
             if (onPlate && index > plates) throw new UserFacingError(`There is no plate ${index}; v${v.seq} has ${plates} plate${plates === 1 ? "" : "s"}.`);
             await ws.activity(user, p.id, "render", [onPlate ? `plate ${index}` : "", ...(views ?? ["all views"])].filter(Boolean).join(", "));
-            const display: DisplayOptions = { section: section ?? null, overhangs, highlight, labels, overhangDeg: (await ws.profile(user)).maxOverhangDeg };
+            const display: DisplayOptions = { section: section ?? null, overhangs, highlight, labels, overhangDeg: v.profile.maxOverhangDeg };
             const chosen = (views ?? (overhangs ? ["iso", "front", "bottom", "right"] : undefined)) as ViewName[] | undefined;
             const single = chosen?.length === 1;
             const png = await renderer.render({
@@ -375,8 +380,11 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
         async ({ topic }) => (topic ? DOCS[topic] : docsIndex()),
     );
 
-    tool("get_printer_profile", "The active printer, nozzle, material and fit clearances. The user picks these in the browser.", {}, async () =>
-        describeProfile(await ws.profile(user)),
+    tool(
+        "get_printer_profile",
+        "The printer, nozzle, material and fit clearances a project builds for; each project has its own, which the user picks in the browser. Without project: the user's default, which new projects start with.",
+        { project: projectArg.optional() },
+        async ({ project }, call) => describeProfile(project ? await ws.projectProfile((await call.project(project)).id) : await ws.defaultProfile(user)),
     );
 
     // -- output ---------------------------------------------------------------
@@ -395,7 +403,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             const p = await call.project(project);
             await ws.activity(user, p.id, "export", plate ? `${format}, plate ${plate}` : format);
             const out = await ws.export(user, p.id, format, version, parts, plate);
-            return `Exported v${out.version} ${exportScope(out)} (${out.parts.join(", ")}), ${Math.round(out.bytes / 1024)} KB: ${out.url}${presetNote(out)}`;
+            return `Exported v${out.version} ${exportScope(out)} (${out.parts.join(", ")}), ${Math.round(out.bytes / 1024)} KB: ${out.url}${presetNote(out)}${tooBigNote(out)}`;
         },
     );
 
@@ -413,7 +421,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             await ws.activity(user, p.id, "open_in_slicer", plate ? `Bambu Studio, plate ${plate}` : "Bambu Studio");
             const out = await ws.export(user, p.id, "3mf", version, parts, plate);
             return [
-                `v${out.version} ${exportScope(out)} is ready for Bambu Studio.${presetNote(out)} Give the user the link for their computer (it lasts a day):`,
+                `v${out.version} ${exportScope(out)} is ready for Bambu Studio.${presetNote(out)}${tooBigNote(out)} Give the user the link for their computer (it lasts a day):`,
                 `- macOS: ${bambuStudioLink(out.url, "macos")}`,
                 `- Windows or Linux: ${bambuStudioLink(out.url, "other")}`,
                 `Bambu Studio downloads the file (it asks first whether to trust this site). The file itself: ${out.url}`,
@@ -635,6 +643,12 @@ function formatAssembly(r: BuildOutcome["result"]): string[] {
 function exportScope(out: ExportResult): string {
     if (out.plate === null) return "assembled";
     return out.plates > 1 ? `plate ${out.plate} of ${out.plates}` : "plate 1";
+}
+
+/** Parts a plate export left off, so the agent doesn't hand over a plate without them unawares. */
+function tooBigNote(out: { tooBig: string[]; printer: string }): string {
+    if (!out.tooBig.length) return "";
+    return ` NOT on the plate: ${out.tooBig.join(", ")}, too big for the ${out.printer}'s build volume (see the version's problems).`;
 }
 
 function presetNote(out: ExportResult): string {

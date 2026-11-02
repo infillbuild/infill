@@ -199,10 +199,10 @@ import infill
 \`\`\`
 
 - infill.param(name, default, unit="mm", min=..., max=..., choices=[...], doc="...") → the value (a plain number or string). Declares a user-tunable parameter shown as a slider. Values are clamped to min/max. Units: "mm", "deg", or none.
-- infill.clearance(fit) → gap per side (mm) for the active printer and material. fit: "press", "snug", "sliding", "loose". Applies to holes, slots and sleeves alike.
+- infill.clearance(fit) → gap per side (mm) for the project's printer and material. fit: "press", "snug", "sliding", "loose". Applies to holes, slots and sleeves alike.
   Example: a hole for a 3 mm pin that should turn freely → radius = 1.5 + infill.clearance("sliding").
 - infill.Part, part.at, infill.Joint, infill.Assembly → docs topics "model", "orientation" and "joints".
-- infill.profile() → active printer: .name, .build_volume, .nozzle, .layer_height, .material, .clearances, .min_wall, .max_overhang_deg.
+- infill.profile() → the project's printer: .name, .build_volume, .nozzle, .layer_height, .material, .clearances, .min_wall, .max_overhang_deg.
 - infill.interference(a, b) → overlap volume in mm³ (0.0 when the shapes don't intersect).
 - infill.distance(a, b) → smallest distance in mm (0.0 when touching or overlapping).
 

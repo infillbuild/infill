@@ -11,6 +11,7 @@ import {
     LinkRecordSchema,
     MeshPayloadSchema,
     PreviewReplySchema,
+    ProfileReplySchema,
     ProjectDetailSchema,
     ProjectSummarySchema,
     type ProjectSummary,
@@ -59,6 +60,24 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
             },
         },
         async (req) => workspace.renameProject(req.user, req.project.id, req.body.name),
+    );
+
+    app.put(
+        "/profile",
+        {
+            schema: {
+                tags,
+                summary: "Pick the printer and material the project builds for; it is rebuilt for them",
+                body: z.object({ printerId: z.string(), materialId: z.string() }),
+                response: replies({ 200: ProfileReplySchema }),
+            },
+        },
+        async (req) => {
+            const { profile, changed } = await workspace.setProjectProfile(req.user, req.project.id, req.body.printerId, req.body.materialId);
+            // Its plates and clearances depend on the printer and material. The build reports through events.
+            if (changed) workspace.rebuildForProfile(req.user, req.project.id).catch((err) => req.log.warn({ err }, "rebuild for the new printer failed"));
+            return { profile };
+        },
     );
 
     app.delete(
@@ -128,10 +147,16 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
             const { format, version, plate } = req.body;
             const out = await workspace.export(req.user, req.project.id, format, version, undefined, plate);
             const name = path.basename(out.path);
-            return reply
-                .code(201)
-                .header("location", out.url)
-                .send({ url: out.url, name, bytes: out.bytes, version: out.version, plate: out.plate, plates: out.plates, parts: out.parts });
+            return reply.code(201).header("location", out.url).send({
+                url: out.url,
+                name,
+                bytes: out.bytes,
+                version: out.version,
+                plate: out.plate,
+                plates: out.plates,
+                parts: out.parts,
+                tooBig: out.tooBig,
+            });
         },
     );
 

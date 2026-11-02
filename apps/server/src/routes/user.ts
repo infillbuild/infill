@@ -1,11 +1,11 @@
 import { z } from "zod";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
-import { MATERIALS, PRINTERS, ProfileReplySchema, ProfileStateSchema, ProjectListItemSchema, profileKey } from "@infill/schemas";
+import { MATERIALS, PRINTERS, ProfileReplySchema, ProfileStateSchema, ProjectListItemSchema } from "@infill/schemas";
 import { replies } from "./replies.ts";
 
 const tags = ["user"];
 
-/** What belongs to the caller as a whole: their projects, their printer and material. */
+/** What belongs to the caller as a whole: their projects, and the printer and material new ones start with. */
 export const userRoutes: FastifyPluginAsyncZod = async (app) => {
     const { workspace } = app;
     app.addHook("onRequest", app.authenticate);
@@ -24,8 +24,14 @@ export const userRoutes: FastifyPluginAsyncZod = async (app) => {
 
     app.get(
         "/api/profile",
-        { schema: { tags, summary: "The caller's printer and material, and what can be picked", response: replies({ 200: ProfileStateSchema }) } },
-        async (req) => ({ profile: await workspace.profile(req.user), printers: PRINTERS, materials: MATERIALS }),
+        {
+            schema: {
+                tags,
+                summary: "The printer and material the caller's new projects start with, and what can be picked",
+                response: replies({ 200: ProfileStateSchema }),
+            },
+        },
+        async (req) => ({ profile: await workspace.defaultProfile(req.user), printers: PRINTERS, materials: MATERIALS }),
     );
 
     app.put(
@@ -33,22 +39,11 @@ export const userRoutes: FastifyPluginAsyncZod = async (app) => {
         {
             schema: {
                 tags,
-                summary: "Pick the printer and material; the open project (projectId) is rebuilt for them",
-                body: z.object({ printerId: z.string(), materialId: z.string(), projectId: z.string().optional() }),
+                summary: "Pick the printer and material new projects start with (existing projects keep theirs)",
+                body: z.object({ printerId: z.string(), materialId: z.string() }),
                 response: replies({ 200: ProfileReplySchema }),
             },
         },
-        async (req) => {
-            const { printerId, materialId } = req.body;
-            // Check the project before changing anything, so a refused request changes nothing.
-            const projectId = req.body.projectId ? (await workspace.resolveProject(req.user, req.body.projectId)).id : null;
-            const before = profileKey(await workspace.profile(req.user));
-            const profile = await workspace.setProfile(req.user, printerId, materialId);
-            // The open project follows the selection: its plates and clearances depend on it. The build reports through events.
-            if (projectId && profileKey(profile) !== before) {
-                workspace.rebuildForProfile(req.user, projectId).catch((err) => req.log.warn({ err }, "rebuild for the new printer failed"));
-            }
-            return { profile };
-        },
+        async (req) => ({ profile: await workspace.setDefaultProfile(req.user, req.body.printerId, req.body.materialId) }),
     );
 };

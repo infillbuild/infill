@@ -22,14 +22,18 @@ export interface Database {
         last_edit_by: Author | null;
         last_edit_user_id: string | null;
         last_edit_at: string | null;
+        /** The printer and material the project builds for, by id. */
+        printer: string;
+        material: string;
     };
     files: { project_id: string; path: string; content: string };
     /** A successful build: the file snapshot, the overrides and the build result as JSON. */
     versions: { project_id: string; seq: number; author: Author; summary: string; created_at: string; files: string; overrides: string; result: string };
     meshes: { project_id: string; seq: number; data: string };
     links: { id: string; project_id: string; seq: number; created_at: string; label: string; entities: string; camera: string | null };
-    /** What people changed, for since_last. Without a project, it's the user's own (their printer). Ids sort by time. */
-    changes: { id: string; project_id: string | null; user_id: string | null; at: string; kind: ChangeKind; text: string };
+    /** What people changed in a project, for since_last. Ids sort by time. */
+    changes: { id: string; project_id: string; user_id: string | null; at: string; kind: ChangeKind; text: string };
+    /** The user's default printer and material, which new projects start with. */
     user_settings: { user_id: string; printer: string; material: string };
     /** The last change an agent acting for the user was told about in the project. */
     agent_cursors: { user_id: string; project_id: string; change_id: string };
@@ -124,6 +128,47 @@ const migrations: Record<string, Migration> = {
                 .addColumn("change_id", "text", (c) => c.notNull())
                 .addPrimaryKeyConstraint("agent_cursors_pk", ["user_id", "project_id"])
                 .execute();
+        },
+    },
+    // Each project builds for its own printer and material, and the user's pick becomes the default for new projects:
+    // existing projects start with their owner's. Printer switches were the only changes without a project, so those go
+    // and changes.project_id becomes required (SQLite can't add NOT NULL to a column, so the table is rebuilt).
+    "0002_project_printer": {
+        async up(db: Kysely<any>) {
+            await db.transaction().execute(async (trx) => {
+                await trx.schema
+                    .alterTable("projects")
+                    .addColumn("printer", "text", (c) => c.notNull().defaultTo("bambu-p1s"))
+                    .execute();
+                await trx.schema
+                    .alterTable("projects")
+                    .addColumn("material", "text", (c) => c.notNull().defaultTo("pla"))
+                    .execute();
+                const owners = trx.selectFrom("user_settings as s").whereRef("s.user_id", "=", "projects.owner_id");
+                await trx
+                    .updateTable("projects")
+                    .set({ printer: owners.select("s.printer"), material: owners.select("s.material") })
+                    .where((eb) => eb.exists(owners.select("s.user_id")))
+                    .execute();
+
+                await trx.schema
+                    .createTable("changes_new")
+                    .addColumn("id", "text", (c) => c.primaryKey())
+                    .addColumn("project_id", "text", (c) => c.notNull())
+                    .addColumn("at", "text", (c) => c.notNull())
+                    .addColumn("kind", "text", (c) => c.notNull())
+                    .addColumn("text", "text", (c) => c.notNull())
+                    .addColumn("user_id", "text", (c) => c.references("user.id").onDelete("set null"))
+                    .execute();
+                const columns = ["id", "project_id", "at", "kind", "text", "user_id"] as const;
+                await trx
+                    .insertInto("changes_new")
+                    .columns(columns)
+                    .expression(trx.selectFrom("changes").select(columns).where("project_id", "is not", null))
+                    .execute();
+                await trx.schema.dropTable("changes").execute();
+                await trx.schema.alterTable("changes_new").renameTo("changes").execute();
+            });
         },
     },
 };

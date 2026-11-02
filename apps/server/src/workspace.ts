@@ -1,4 +1,5 @@
 import {
+    DEFAULT_PROFILE,
     MATERIALS,
     PRINTERS,
     makeProfile,
@@ -131,21 +132,24 @@ export class Workspace {
         const trimmed = name.trim();
         if (!trimmed) throw new UserFacingError("Project name must not be empty.");
         const id = newId();
-        const project = await this.store.createProject(id, user.id, trimmed);
+        const { printer, material } = await this.defaultProfile(user);
+        const project = await this.store.createProject(id, user.id, trimmed, { printer: printer.id, material: material.id });
         await this.store.putFile(id, "model.py", model ?? STARTER_MODEL);
         events.emit({ type: "projects.changed" }, [user.id]);
         return project;
     }
 
     async detail(projectId: string): Promise<ProjectDetail> {
-        const [project, versions, files, editLock] = await Promise.all([
+        const [project, versions, files, editLock, printer] = await Promise.all([
             this.store.getProject(projectId),
             this.store.listVersions(projectId),
             this.store.getFiles(projectId),
             this.editLock(projectId),
+            this.store.projectPrinter(projectId),
         ]);
-        if (!project) throw new NotFoundError(`No project "${projectId}".`);
-        return { ...project, files, versions: versions.map(({ files: _f, overrides: _o, profile: _p, ...v }) => v), editLock };
+        if (!project || !printer) throw new NotFoundError(`No project "${projectId}".`);
+        const profile = makeProfile(printer.printer, printer.material);
+        return { ...project, files, versions: versions.map(({ files: _f, overrides: _o, profile: _p, ...v }) => v), editLock, profile };
     }
 
     /** The user renames a project. The agent hears about it in since_last; the id (and so every URL) stays. */
@@ -182,42 +186,63 @@ export class Workspace {
 
     // -- printer profile --------------------------------------------------------
 
-    /** The printer and material the user picked; builds and checks for them use it. */
-    async profile(user: User): Promise<PrinterProfile> {
-        const settings = await this.store.getSettings(user.id);
-        return makeProfile(settings?.printer ?? "bambu-p1s", settings?.material ?? "pla");
+    /** The printer and material the project builds for; its builds and checks use them. */
+    async projectProfile(projectId: string): Promise<PrinterProfile> {
+        const printer = await this.store.projectPrinter(projectId);
+        if (!printer) throw new NotFoundError(`No project "${projectId}".`);
+        return makeProfile(printer.printer, printer.material);
     }
 
-    async setProfile(user: User, printerId: string, materialId: string): Promise<PrinterProfile> {
-        if (!PRINTERS.some((p) => p.id === printerId)) throw new UserFacingError(`Unknown printer "${printerId}".`);
-        if (!MATERIALS.some((m) => m.id === materialId)) throw new UserFacingError(`Unknown material "${materialId}".`);
-        const before = await this.profile(user);
-        await this.store.setSettings(user.id, { printer: printerId, material: materialId });
-        const profile = await this.profile(user);
-        if (profileKey(before) !== profileKey(profile)) {
-            const c = profile.material.clearances;
-            await this.store.addChange(
-                null,
-                user.id,
-                "profile",
-                `changed the printer profile to ${profile.printer.name} · ${profile.material.name} (clearance per side: press ${c.press}, snug ${c.snug}, sliding ${c.sliding}, loose ${c.loose} mm; build volume ${profile.printer.buildVolume.join(" × ")} mm). The next build uses it.`,
-            );
-        }
+    /** The user's default printer and material, which their new projects start with. */
+    async defaultProfile(user: User): Promise<PrinterProfile> {
+        const printer = await this.store.defaultPrinter(user.id);
+        return printer ? makeProfile(printer.printer, printer.material) : DEFAULT_PROFILE;
+    }
+
+    /** The user picks the printer and material their new projects start with. Existing projects keep theirs. */
+    async setDefaultProfile(user: User, printerId: string, materialId: string): Promise<PrinterProfile> {
+        assertKnown(printerId, materialId);
+        await this.store.setDefaultPrinter(user.id, { printer: printerId, material: materialId });
+        const profile = makeProfile(printerId, materialId);
         events.emit({ type: "profile.changed", profile }, [user.id]);
         return profile;
     }
 
     /**
-     * After the user picks another printer or material in the browser: rebuild the open project, so its plates and
-     * clearances match what is selected. Skipped while the agent has unbuilt edits (its next build uses the profile).
+     * The user picks another printer or material for a project. The agent hears about it in since_last; `changed` says
+     * whether it was a change, after which the caller rebuilds the project (rebuildForProfile).
+     */
+    async setProjectProfile(user: User, projectId: string, printerId: string, materialId: string): Promise<{ profile: PrinterProfile; changed: boolean }> {
+        assertKnown(printerId, materialId);
+        const before = await this.projectProfile(projectId);
+        const profile = makeProfile(printerId, materialId);
+        if (profileKey(before) === profileKey(profile)) return { profile, changed: false };
+        await this.store.setProjectPrinter(projectId, { printer: printerId, material: materialId });
+        const c = profile.material.clearances;
+        await this.store.addChange(
+            projectId,
+            user.id,
+            "profile",
+            `changed the printer profile to ${profile.printer.name} · ${profile.material.name} (clearance per side: press ${c.press}, snug ${c.snug}, sliding ${c.sliding}, loose ${c.loose} mm; build volume ${profile.printer.buildVolume.join(" × ")} mm). The next build uses it.`,
+        );
+        events.emit({ type: "project.changed", projectId }, await this.audience(projectId));
+        return { profile, changed: true };
+    }
+
+    /**
+     * After the user picks another printer or material for a project: rebuild it, so its plates and clearances match.
+     * Skipped while the agent has unbuilt edits (its next build uses the profile).
      */
     rebuildForProfile(user: User, projectId: string): Promise<BuildOutcome | null> {
         return this.withLock(projectId, async () => {
             if (!(await this.store.getProject(projectId)) || !(await this.store.latestSeq(projectId)) || (await this.editLock(projectId))) return null;
-            const p = await this.profile(user);
+            const p = await this.projectProfile(projectId);
             const outcome = await this.buildNow(user, projectId, `Rebuilt for ${p.printer.name} · ${p.material.name}`, "user");
+            // The agent doesn't see this build's result, so it hears what the new printer broke (a part too big for its bed).
+            const problems = outcome.version ? outcome.result.problems : [];
+            const detail = problems.length ? `PROBLEMS:\n${problems.map((x) => `- ${x}`).join("\n")}` : "";
             if (!outcome.unchanged)
-                await this.recordHumanBuild(user, projectId, "profile", `rebuilt the project for ${p.printer.name} · ${p.material.name}`, outcome);
+                await this.recordHumanBuild(user, projectId, "profile", `rebuilt the project for ${p.printer.name} · ${p.material.name}`, outcome, detail);
             return outcome;
         });
     }
@@ -358,7 +383,7 @@ export class Workspace {
 
     /** A temporary build with parameter overrides, for live slider previews. Nothing is saved. */
     async preview(user: User, projectId: string, overrides: Record<string, unknown>): Promise<WorkerBuildResult> {
-        const [files, profile] = await Promise.all([this.store.getFiles(projectId), this.profile(user)]);
+        const [files, profile] = await Promise.all([this.store.getFiles(projectId), this.projectProfile(projectId)]);
         try {
             return await this.geometry.build(projectId, files, overrides, profile, true);
         } catch (err) {
@@ -450,13 +475,13 @@ export class Workspace {
     }
 
     /**
-     * For since_last: what people changed in a project, plus the user's own printer changes, since the previous call on it
-     * by an agent acting for this user; marks them as told. The cursor is per user and project, so it needs no
-     * connection state. The first call starts from now.
+     * For since_last: what people changed in a project since the previous call on it by an agent acting for this user;
+     * marks them as told. The cursor is per user and project, so it needs no connection state. The first call starts
+     * from now.
      */
     async catchUp(user: User, projectId: string): Promise<ChangeRecord[]> {
         const seen = await this.store.cursor(user.id, projectId);
-        const changes = seen === null ? [] : await this.store.changesSince(seen, projectId, user.id);
+        const changes = seen === null ? [] : await this.store.changesSince(seen, projectId);
         await this.store.setCursor(user.id, projectId, await this.store.latestChangeId());
         return changes;
     }
@@ -529,9 +554,9 @@ export class Workspace {
         });
     }
 
-    /** Build the working files with the user's printer profile. Callers hold the project lock. */
+    /** Build the working files for the project's printer and material. Callers hold the project lock. */
     private async buildNow(user: User, projectId: string, summary: string, author: Author): Promise<BuildOutcome> {
-        const [files, profile, to] = await Promise.all([this.store.getFiles(projectId), this.profile(user), this.audience(projectId)]);
+        const [files, profile, to] = await Promise.all([this.store.getFiles(projectId), this.projectProfile(projectId), this.audience(projectId)]);
         events.emit({ type: "build.started", projectId }, to);
         let result: WorkerBuildResult;
         try {
@@ -615,7 +640,8 @@ export class Workspace {
     /**
      * 3MF and STL hold one plate laid out for printing (default: plate 1); STEP holds the assembly as placed,
      * or one plate when plate is given. parts limits the export to one copy of each named part. The file gets a link
-     * (exports.ts) that works without a session, for a day.
+     * (exports.ts) that works without a session, for a day. `tooBig` names the parts a plate export leaves off because
+     * they don't fit the printer's build volume.
      */
     async export(user: User, projectId: string, format: "3mf" | "stl" | "step", seq?: number, parts?: string[], plate?: number) {
         const v = await this.version(projectId, seq);
@@ -627,7 +653,8 @@ export class Workspace {
         const file = this.exports.create(projectId, `${slugify(project.name)}-v${v.seq}${suffix}.${format}`);
         try {
             const out = await this.geometry.export(projectId, v.files, v.overrides, v.profile, format, file.path, parts, plate);
-            return { ...out, url: file.url, version: v.seq };
+            const tooBig = onPlate ? v.parts.filter((x) => !x.fitsBuildVolume && (!parts?.length || parts.includes(x.name))).map((x) => x.name) : [];
+            return { ...out, url: file.url, version: v.seq, tooBig, printer: v.profile.printer.name };
         } catch (err) {
             const e = workerFailure(err);
             throw new UserFacingError(`Export failed. ${e.type}: ${e.message}`);
@@ -708,6 +735,11 @@ function matchLines(content: string, needle: string): number[] {
         i = content.indexOf(needle, i + 1);
     }
     return out;
+}
+
+function assertKnown(printerId: string, materialId: string): void {
+    if (!PRINTERS.some((p) => p.id === printerId)) throw new UserFacingError(`Unknown printer "${printerId}".`);
+    if (!MATERIALS.some((m) => m.id === materialId)) throw new UserFacingError(`Unknown material "${materialId}".`);
 }
 
 function sameFiles(a: Record<string, string>, b: Record<string, string>): boolean {
