@@ -335,7 +335,10 @@ check(
     asAlice.ok && asAliceBody.includes("Alice bracket") && !asAliceBody.includes("Local bracket"),
     asAliceBody.slice(0, 300),
 );
-const forged = await mcpPost(`Bearer ${tokens.access_token?.replace(/.$/, (c) => (c === "A" ? "B" : "A"))}`);
+// A character in the middle of the signature (the last one may only carry padding bits).
+const [head, payload, signature = ""] = (tokens.access_token ?? "").split(".");
+const flipped = `${signature.slice(0, 10)}${signature[10] === "A" ? "B" : "A"}${signature.slice(11)}`;
+const forged = await mcpPost(`Bearer ${head}.${payload}.${flipped}`);
 check("a tampered token is a 401", forged.status === 401, forged.status);
 
 // -- MCP as Bob and as Alice -------------------------------------------------------------
