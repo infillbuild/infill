@@ -66,7 +66,7 @@ except Exception as exc:
 raise RuntimeError("REACHED")`);
 
 // Files outside every worker's scratch folder: one in the home folder, one in the temporary folder.
-const outsideHome = fs.mkdtempSync(path.join(os.homedir(), "Library", "Caches", "infill-isolation-"));
+const outsideHome = fs.mkdtempSync(path.join(os.homedir(), ".infill-isolation-"));
 const outsideTmp = fs.mkdtempSync(path.join(os.tmpdir(), "infill-isolation-"));
 const secret = randomBytes(8).toString("hex");
 for (const dir of [outsideHome, outsideTmp]) fs.writeFileSync(path.join(dir, "secret.txt"), secret);
