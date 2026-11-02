@@ -30,8 +30,47 @@ jobs:
             - run: npm run format:check
             - run: npm run build
 
+    # Which of the slower jobs a pull request needs, from the files it touches. Pushes to main run them all.
+    changes:
+        name: Changed files
+        runs-on: ubuntu-24.04
+        outputs:
+            server: ${{ steps.paths.outputs.server }}
+            sandbox: ${{ steps.paths.outputs.sandbox }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  fetch-depth: 2
+            - id: paths
+              run: |
+                  if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+                      echo "server=true" >> "$GITHUB_OUTPUT"
+                      echo "sandbox=true" >> "$GITHUB_OUTPUT"
+                      exit 0
+                  fi
+                  server=false
+                  sandbox=false
+                  # A pull request runs on its merge commit, whose first parent is the base branch.
+                  while IFS= read -r file; do
+                      echo "$file"
+                      case "$file" in
+                          # Agent skills, prose and editor, format and lint settings: nothing the server runs.
+                          .agents/* | .claude/* | skills-lock.json | *.md | .editorconfig | .gitignore | .prettierignore | .prettierrc.json | .oxlintrc.json | .git-blame-ignore-revs) ;;
+                          *) server=true ;;
+                      esac
+                      case "$file" in
+                          # What the worker image and the isolation script are built from.
+                          worker/* | apps/server/* | packages/* | package.json | package-lock.json | .nvmrc | tsconfig.base.json | .github/workflows/*) sandbox=true ;;
+                      esac
+                  done < <(git diff --name-only HEAD^1 HEAD)
+                  echo "server=$server sandbox=$sandbox"
+                  echo "server=$server" >> "$GITHUB_OUTPUT"
+                  echo "sandbox=$sandbox" >> "$GITHUB_OUTPUT"
+
     server:
         name: Owners, docs, smoke, UI smoke
+        needs: changes
+        if: needs.changes.outputs.server == 'true'
         runs-on: ubuntu-24.04
         env:
             # No sandbox on Linux without containers; the sandbox job checks those.
@@ -72,6 +111,8 @@ jobs:
 
     sandbox:
         name: Worker sandbox (containers, gVisor)
+        needs: changes
+        if: needs.changes.outputs.sandbox == 'true'
         runs-on: ubuntu-24.04
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
