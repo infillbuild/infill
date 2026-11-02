@@ -66,7 +66,7 @@ Browser ◀──WebSocket─────┘ live events, meshes
 - **You point, the agent acts.** Click faces, edges or vertices in the viewport (shift-click for more) and press ⌘L, or right-click → Copy link. Paste the text into the chat with your instruction, e.g. _"make this 2 mm thicker"_:
 
     ```
-    Bracket · top face (planar, +Z, 59 × 38.87 mm) http://localhost:7777/l/k3f9x2
+    Bracket · top face (planar, +Z, 59 × 38.87 mm) http://localhost:7777/l/019a4f6e-2b7c-7d3e-9f10-5c8a1e2d3b4f
     ```
 
     The agent calls `resolve_link` and gets the entities described (type, size, normal or axis, a selector for its code), found again in the latest version if the model changed, and a render from your view with them highlighted. The agent never sees what you select otherwise.

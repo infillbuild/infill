@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import {
     MATERIALS,
@@ -22,6 +21,7 @@ import { config } from "./config.ts";
 import { changedRanges, compactDiff, diffLines } from "./diff.ts";
 import { events } from "./events.ts";
 import { Exports } from "./exports.ts";
+import { newId } from "./ids.ts";
 import { GeometryWorker, WorkerError } from "./geometry.ts";
 import { Store, type ChangeRecord, type StoredLink, type VersionRecord } from "./store.ts";
 import type { Author } from "./db.ts";
@@ -62,7 +62,6 @@ export type BuildOutcome = {
 };
 
 const MAX_UNDO = 50;
-const ID_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789";
 
 /**
  * The workspace service: the one place that reads and writes projects.
@@ -132,8 +131,7 @@ export class Workspace {
     async createProject(user: User, name: string, model?: string): Promise<ProjectSummary> {
         const trimmed = name.trim();
         if (!trimmed) throw new UserFacingError("Project name must not be empty.");
-        // Ids are in every URL and link: long enough that they can't be guessed.
-        const id = `${slugify(trimmed)}-${randomId(10)}`;
+        const id = newId();
         const project = await this.store.createProject(id, user.id, trimmed);
         await this.store.putFile(id, "model.py", model ?? STARTER_MODEL);
         events.emit({ type: "projects.changed" }, [user.id]);
@@ -481,9 +479,15 @@ export class Workspace {
         if (entities.length === 0) throw new UserFacingError("Select at least one face, edge or vertex.");
         if (entities.length > 50) throw new UserFacingError("A link can hold at most 50 entities.");
         const descriptors = await this.describe(user, projectId, seq, entities);
-        let id = randomId(6);
-        while (await this.store.getLink(id)) id = randomId(6);
-        const stored: StoredLink = { id, projectId, seq, createdAt: new Date().toISOString(), label: linkLabel(descriptors), entities: descriptors, camera };
+        const stored: StoredLink = {
+            id: newId(),
+            projectId,
+            seq,
+            createdAt: new Date().toISOString(),
+            label: linkLabel(descriptors),
+            entities: descriptors,
+            camera,
+        };
         await this.store.addLink(stored);
         return this.toLinkRecord(stored);
     }
@@ -492,7 +496,7 @@ export class Workspace {
     async link(user: User, id: string): Promise<LinkRecord> {
         const stored = await this.store.getLink(id);
         if (!stored || !(await this.canAccess(user, stored.projectId))) {
-            throw new NotFoundError(`No link "${id}". Links look like ${config.publicUrl}/l/k3f9x2.`);
+            throw new NotFoundError(`No link "${id}". Links look like ${config.publicUrl}/l/<id>.`);
         }
         return this.toLinkRecord(stored);
     }
@@ -739,12 +743,6 @@ function slugify(s: string): string {
 
 function capitalize(s: string): string {
     return s.charAt(0).toUpperCase() + s.slice(1);
-}
-
-/** Random lowercase letters and digits, without look-alikes (32 symbols: 5 bits each). */
-function randomId(length: number): string {
-    const bytes = randomBytes(length);
-    return Array.from(bytes, (b) => ID_ALPHABET[b % ID_ALPHABET.length]).join("");
 }
 
 /** "Body · top face (planar, +Z, 60 × 40 mm)", or a count for several entities. */

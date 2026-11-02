@@ -147,7 +147,7 @@ const linked = await rest("POST", `/api/projects/${projectId}/links`, {
     ],
     camera,
 });
-check("copy link (browser API)", linked.status === 201 && /\/l\/[a-z0-9]+$/.test(linked.json?.url ?? ""), linked.json);
+check("copy link (browser API)", linked.status === 201 && /\/l\/[0-9a-f-]{36}$/.test(linked.json?.url ?? ""), linked.json);
 const linkUrl: string = linked.json?.url ?? "";
 const described = await rest("POST", `/api/projects/${projectId}/describe`, { version: 2, entities: [{ part: "Bracket", kind: "vertex", id: 0 }] });
 check("describe selection", described.status === 200 && described.json?.entities?.[0]?.label?.startsWith("vertex at"), described.json);

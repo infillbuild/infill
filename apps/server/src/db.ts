@@ -3,7 +3,7 @@
 // queries stay database-agnostic (docs/architecture.md, under Store, has the rules).
 import { DatabaseSync } from "node:sqlite";
 import { NodeSqliteDialect } from "@better-auth/kysely-adapter/node-sqlite-dialect";
-import { Kysely, sql, type Generated } from "kysely";
+import { Kysely, sql } from "kysely";
 import { Migrator, type Migration } from "kysely/migration";
 
 export type Author = "agent" | "user";
@@ -28,11 +28,11 @@ export interface Database {
     versions: { project_id: string; seq: number; author: Author; summary: string; created_at: string; files: string; overrides: string; result: string };
     meshes: { project_id: string; seq: number; data: string };
     links: { id: string; project_id: string; seq: number; created_at: string; label: string; entities: string; camera: string | null };
-    /** What people changed, for since_last. Without a project, it's the user's own (their printer). */
-    changes: { id: Generated<number>; project_id: string | null; user_id: string | null; at: string; kind: ChangeKind; text: string };
+    /** What people changed, for since_last. Without a project, it's the user's own (their printer). Ids sort by time. */
+    changes: { id: string; project_id: string | null; user_id: string | null; at: string; kind: ChangeKind; text: string };
     user_settings: { user_id: string; printer: string; material: string };
     /** The last change an agent acting for the user was told about in the project. */
-    agent_cursors: { user_id: string; project_id: string; change_id: number };
+    agent_cursors: { user_id: string; project_id: string; change_id: string };
 }
 
 export type Db = Kysely<Database>;
@@ -104,8 +104,7 @@ const migrations: Record<string, Migration> = {
                 .execute();
             await db.schema
                 .createTable("changes")
-                // The one SQLite-only spelling: Postgres needs an identity column here (branch postgres).
-                .addColumn("id", "integer", (c) => c.primaryKey().autoIncrement())
+                .addColumn("id", "text", (c) => c.primaryKey())
                 .addColumn("project_id", "text")
                 .addColumn("at", "text", (c) => c.notNull())
                 .addColumn("kind", "text", (c) => c.notNull())
@@ -122,7 +121,7 @@ const migrations: Record<string, Migration> = {
                 .createTable("agent_cursors")
                 .addColumn("user_id", "text", (c) => c.notNull().references("user.id").onDelete("cascade"))
                 .addColumn("project_id", "text", (c) => c.notNull().references("projects.id").onDelete("cascade"))
-                .addColumn("change_id", "integer", (c) => c.notNull())
+                .addColumn("change_id", "text", (c) => c.notNull())
                 .addPrimaryKeyConstraint("agent_cursors_pk", ["user_id", "project_id"])
                 .execute();
         },

@@ -41,7 +41,7 @@ The order puts the changes that touch the most code first, while they are still 
 - **The key/value `state` table is gone:** the printer and material are per user (`user_settings`), the edit lock is columns on `projects`, and the `since_last` cursor is per user and project (`agent_cursors`).
 - **Events** are addressed to the users who may see them, and each WebSocket subscribes as its user.
 - **Who is calling:** the local user while sign-in is off; with `INFILL_SIGN_IN=1`, the Better Auth session for the browser API and WebSocket (401 without one). `/mcp` acts for the local user, or with sign-in required for the user of the OAuth access token (step 4).
-- **Project ids** are the name plus 10 random characters.
+- **Ids** are UUIDv7 strings made by the server (since 2026-11-01): projects, links, changes, and Better Auth's users and sessions. Projects made before keep their name-based ids.
 - **Mesh responses** are cached privately; the agent renderer serves its page's mesh requests itself, so they never reach the access-checked route.
 
 **Checked by** `npm run owners`: the whole server in-process with sign-in required, a new database, and two users who can't see each other's projects through any API route, MCP tool or event, or change each other's printer or `since_last`. Plus the smoke tests with sign-in off.

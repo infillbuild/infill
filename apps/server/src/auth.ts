@@ -13,6 +13,7 @@ import { getMigrations } from "better-auth/db/migration";
 import { jwt } from "better-auth/plugins";
 import type { SignInProvider } from "@infill/schemas";
 import { config } from "./config.ts";
+import { newId } from "./ids.ts";
 import type { Db } from "./db.ts";
 import type { User } from "./users.ts";
 
@@ -45,6 +46,8 @@ function authOptions(db: Db) {
         // The store's database and connection: users sit next to what they own.
         database: { db, type: "sqlite" as const },
         emailAndPassword: { enabled: true },
+        // Users, sessions and OAuth records get our ids too (session tokens and secrets stay Better Auth's random ones).
+        advanced: { database: { generateId: () => newId() } },
         socialProviders: { ...(github && { github }), ...(google && { google }) },
         plugins: [
             // Access tokens are JWTs, checked against Better Auth's keys (requireMcpAuth), so they aren't stored.

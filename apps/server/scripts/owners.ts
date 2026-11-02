@@ -71,9 +71,14 @@ events.subscribe(bob.id, () => heard.bob++);
 const project = await workspace.createProject(aliceUser, "Alice bracket");
 const built = await workspace.build(aliceUser, project.id, "Starter model", "agent");
 check("Alice's project builds", built.result.ok && built.version?.seq === 1, built.result.error);
-check("new project ids can't be guessed", /-[a-z2-9]{10}$/.test(project.id), project.id);
 const part = built.result.parts[0]?.name ?? "";
 const link = await workspace.createLink(aliceUser, project.id, 1, [{ part, kind: "face", id: 0 }], null);
+const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+check(
+    "ids are UUIDv7: a project, a link, a user (Better Auth's)",
+    [project.id, link.id, alice.id].every((id) => UUID_V7.test(id)),
+    [project.id, link.id, alice.id],
+);
 
 type Inject = { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; url: string; payload?: unknown };
 const as = (cookie: string | null, r: Inject) =>
