@@ -20,7 +20,9 @@
         "ui-smoke": "tsx apps/server/scripts/ui-smoke.ts",
         "owners": "tsx apps/server/scripts/owners.ts",
         "examples": "tsx apps/server/scripts/examples.ts",
-        "check-docs": "tsx apps/server/scripts/check-docs.ts"
+        "check-docs": "tsx apps/server/scripts/check-docs.ts",
+        "isolation": "tsx apps/server/scripts/isolation.ts",
+        "worker:image": "docker build --load -t infill-worker:dev worker"
     },
     "engines": {
         "node": ">=22"

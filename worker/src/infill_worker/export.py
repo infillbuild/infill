@@ -1,10 +1,15 @@
 """Export a build: one plate as 3MF or STL (in print orientation), or the assembly as STEP.
 
 A 3MF for a Bambu printer is a Bambu Studio project that opens with the printer, process and filament
-preselected (see bambu.py), when this machine has Bambu Studio's profiles. Otherwise it is a plain 3MF."""
+preselected (see bambu.py), when this machine has Bambu Studio's profiles. Otherwise it is a plain 3MF.
+
+The file is written in the worker's scratch folder and sent back in the reply (base64): the worker
+doesn't share a folder with the server."""
 
 from __future__ import annotations
 
+import base64
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +27,6 @@ def export(
     overrides: dict[str, Any],
     profile: dict[str, Any] | None,
     fmt: str,
-    path: str,
     part_names: list[str] | None = None,
     plate: int | None = None,
 ) -> dict[str, Any]:
@@ -41,8 +45,7 @@ def export(
         chosen = [known[n] for n in part_names]
         design = Design(design.name, chosen, [_first(design, p) for p in chosen], [])
 
-    target = Path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
+    target = Path(tempfile.mkdtemp(prefix="infill-export-")) / f"export.{fmt}"
     plates = layout(design, _profile(profile), spares=not part_names)
     chosen_plate: dict[str, Any] | None = None
 
@@ -84,7 +87,10 @@ def export(
     else:
         export_step(shapes[0] if len(shapes) == 1 else Compound(children=shapes), str(target))
 
-    return {"path": str(target), "parts": names, "bytes": target.stat().st_size, **plate_info}
+    data = target.read_bytes()
+    target.unlink()
+    target.parent.rmdir()
+    return {"data": base64.b64encode(data).decode("ascii"), "parts": names, **plate_info}
 
 
 def _bambu_presets(profile: dict[str, Any] | None, plate: dict[str, Any]) -> bambu.Presets | None:

@@ -2,7 +2,10 @@
 
 Speaks newline-delimited JSON on a private copy of stdout:
     request:  {"id": 1, "method": "build", "params": {...}}
-    response: {"id": 1, "result": {...}}  or  {"id": 1, "error": {"message": "..."}}
+    response: {"id": 1, "result": {...}, "peak_mb": 412.5}  or  {"id": 1, "error": {"message": "..."}, "peak_mb": ...}
+
+peak_mb is the most memory the process has held so far, so the server can tell a job that went over its limit
+between two of its memory checks.
 
 File descriptor 1 is redirected to stderr at startup, so anything the kernel or
 a model script prints can never corrupt the protocol stream.
@@ -12,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import resource
 import sys
 import traceback
 from typing import Any
@@ -25,10 +29,15 @@ def main() -> None:
 
     # Import after the redirect: OCCT can print during import.
     from infill_worker import build as builder
+    from infill_worker import guard
     from infill_worker.export import export
     from infill_worker.params import ParamEditError, set_param_default
 
+    guard.install()
+
     def send(msg: dict[str, Any]) -> None:
+        if "event" not in msg:
+            msg["peak_mb"] = peak_mb()
         out.write(json.dumps(msg, separators=(",", ":")) + "\n")
         out.flush()
 
@@ -73,7 +82,6 @@ def main() -> None:
                     params.get("overrides", {}),
                     params.get("profile"),
                     params["format"],
-                    params["path"],
                     params.get("parts"),
                     params.get("plate"),
                 )
@@ -88,6 +96,12 @@ def main() -> None:
             send({"id": rid, "error": {"message": str(exc), "user": True}})
         except Exception as exc:  # noqa: BLE001
             send({"id": rid, "error": {"message": f"{type(exc).__name__}: {exc}", "traceback": traceback.format_exc()}})
+
+
+def peak_mb() -> float:
+    """The most memory (resident) this process has held so far: ru_maxrss is in bytes on macOS, KB on Linux."""
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return peak / (1024 * 1024 if sys.platform == "darwin" else 1024)
 
 
 if __name__ == "__main__":

@@ -122,6 +122,8 @@ npm run lint         # oxlint, with the React Compiler, hooks and TanStack rules
 npm run smoke        # drives a running server through MCP and the browser API (add --images <dir> to keep renders)
 npm run ui-smoke     # drives the web app in headless Chrome (pass the server URL, e.g. http://localhost:7777)
 npm run check-docs   # runs every code example in the docs tool through the worker
+npm run isolation    # checks the worker sandboxes (network, files, programs, memory, time) and times them
+npm run worker:image # builds the worker's container image, for INFILL_SANDBOX=docker (needs Docker)
 ```
 
 | Variable                  | Default                                | Purpose                                                             |
@@ -131,6 +133,12 @@ npm run check-docs   # runs every code example in the docs tool through the work
 | `INFILL_SLICER`           | `BambuStudio`                          | App opened by "Open in slicer" (e.g. `OrcaSlicer`)                  |
 | `INFILL_BAMBU_PROFILES`   | installed Bambu Studio's               | `BBL` system profiles folder the 3MF export takes its presets from  |
 | `INFILL_BUILD_TIMEOUT_MS` | `120000`                               | Build timeout before the worker is restarted                        |
+| `INFILL_WORKERS`          | `2`                                    | Geometry workers that build at once                                 |
+| `INFILL_SANDBOX`          | `macos` on a Mac, else `off`           | How workers are sandboxed: `macos`, `docker` or `off`               |
+| `INFILL_WORKER_MEMORY_MB` | `2048`                                 | Memory a worker may use before its job is stopped                   |
+| `INFILL_WORKER_IMAGE`     | `infill-worker:dev`                    | Container image for `INFILL_SANDBOX=docker`                         |
+| `INFILL_WORKER_CPUS`      | `1`                                    | CPUs per worker container                                           |
+| `INFILL_WORKER_RUNTIME`   | Docker's default                       | Container runtime, e.g. `runsc` for gVisor                          |
 | `INFILL_CHROME`           | installed Google Chrome                | Chrome/Chromium binary for agent renders                            |
 | `INFILL_DEBUG_WORKER`     | unset                                  | Print worker stderr                                                 |
 | `INFILL_WEB_DIST`         | `apps/web/dist`                        | Built web app to serve (e.g. a test build next to a running server) |
