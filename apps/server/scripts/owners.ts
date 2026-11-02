@@ -18,6 +18,7 @@ function check(label: string, ok: boolean, detail: unknown = ""): void {
     console.log(`── ${label} ${ok ? "✓" : `✗ ${typeof detail === "string" ? detail : JSON.stringify(detail).slice(0, 400)}`}`);
 }
 
+const { config } = await import("../src/config.ts");
 const { createApp } = await import("../src/app.ts");
 const { createMcpServer } = await import("../src/mcp.ts");
 const { events } = await import("../src/events.ts");
@@ -87,7 +88,9 @@ const forBob: Inject[] = [
     { method: "DELETE", url: p },
     { method: "GET", url: `${p}/versions/1/mesh` },
     { method: "GET", url: `${p}/download?format=stl` },
-    { method: "POST", url: `${p}/open-in-slicer`, payload: {} },
+    { method: "POST", url: `${p}/exports`, payload: {} },
+    // Only where the server opens the slicer itself (Infill on this Mac).
+    ...(config.opensSlicer ? [{ method: "POST", url: `${p}/open-in-slicer`, payload: {} } as const] : []),
     { method: "POST", url: `${p}/preview`, payload: { overrides: {} } },
     { method: "POST", url: `${p}/params`, payload: { name: "wall", value: 3 } },
     { method: "PUT", url: `${p}/files`, payload: { files: [{ path: "model.py", content: "x", base: null }], force: true } },
@@ -142,15 +145,18 @@ const doc = (await app.inject({ method: "GET", url: "/api/openapi.json" })).json
 const documented = Object.keys(doc.paths).toSorted();
 const expected = [
     "/api/config",
+    "/api/exports/{projectId}/{token}/{name}",
     "/api/links/{id}",
     "/api/profile",
     "/api/projects",
     "/api/projects/{id}",
     "/api/projects/{id}/describe",
     "/api/projects/{id}/download",
+    "/api/projects/{id}/exports",
     "/api/projects/{id}/files",
     "/api/projects/{id}/links",
-    "/api/projects/{id}/open-in-slicer",
+    // Only where the server opens the slicer itself (Infill on this Mac).
+    ...(config.opensSlicer ? ["/api/projects/{id}/open-in-slicer"] : []),
     "/api/projects/{id}/params",
     "/api/projects/{id}/preview",
     "/api/projects/{id}/revert",
@@ -158,6 +164,66 @@ const expected = [
     "/api/projects/{id}/versions/{seq}/mesh",
 ];
 check("OpenAPI 3.1 lists the browser API and nothing else", doc.openapi.startsWith("3.1") && documented.join() === expected.join(), documented);
+
+// -- the edge: hosts and origins, export links ------------------------------------------------
+
+const hostile = await app.inject({ method: "GET", url: "/api/config", headers: { host: "rebound.example:7777" } });
+check("a Host that isn't this server's is a 403", hostile.statusCode === 403 && hostile.json().code === "forbidden", hostile.body);
+const elsewhere = await app.inject({
+    method: "POST",
+    url: `${p}/exports`,
+    payload: {},
+    headers: { cookie: alice.cookie, origin: "https://elsewhere.example" },
+});
+check("a request from a page elsewhere is a 403", elsewhere.statusCode === 403 && elsewhere.json().code === "forbidden", elsewhere.body);
+const fromOrigin = (origin: string) => app.inject({ method: "GET", url: "/api/config", headers: { cookie: alice.cookie, host: "localhost:7777", origin } });
+const sameOrigin = await fromOrigin("http://localhost:7777");
+const otherPort = await fromOrigin("http://localhost:3000");
+check("same-origin requests pass, another local port's don't", sameOrigin.statusCode === 200 && otherPort.statusCode === 403, [
+    sameOrigin.statusCode,
+    otherPort.statusCode,
+]);
+
+const exported = await as(alice.cookie, { method: "POST", url: `${p}/exports`, payload: { format: "stl" } });
+const exportReply = exported.json() as { url: string; name: string; bytes: number };
+check(
+    "an export is 201 with its link as Location",
+    exported.statusCode === 201 &&
+        exported.headers.location === exportReply.url &&
+        exportReply.url.startsWith(`${config.publicUrl}/api/exports/${project.id}/`),
+    exported.body,
+);
+const exportPath = new URL(exportReply.url).pathname;
+const fetched = await app.inject({ method: "GET", url: exportPath });
+check(
+    "the link downloads the file without a session",
+    fetched.statusCode === 200 && fetched.rawPayload.length === exportReply.bytes && fetched.headers["content-type"] === "model/stl",
+    `${fetched.statusCode} ${fetched.headers["content-type"]}`,
+);
+const [, , , , token] = exportPath.split("/");
+for (const [label, url] of [
+    ["another token", exportPath.replace(token, "A".repeat(22))],
+    ["a path out of the folder", exportPath.replace(exportReply.name, "..%2F..%2F..%2Finfill.db")],
+] as const) {
+    const res = await app.inject({ method: "GET", url });
+    check(`an export link with ${label} is a 404`, isNotFound(res, "No such export"), `${res.statusCode} ${res.body}`);
+}
+const folder = path.join(home, "exports", project.id, token);
+const dayAgo = new Date(Date.now() - 25 * 60 * 60 * 1000);
+fs.utimesSync(folder, dayAgo, dayAgo);
+const stale = await app.inject({ method: "GET", url: exportPath });
+check("an export link expires after a day", isNotFound(stale, "No such export") && !fs.existsSync(folder), stale.statusCode);
+const throwaway = await workspace.createProject(aliceUser, "Throwaway");
+await workspace.build(aliceUser, throwaway.id, "Starter model", "agent");
+const doomed = await workspace.export(aliceUser, throwaway.id, "stl");
+await workspace.deleteProject(throwaway.id);
+const afterDelete = await app.inject({ method: "GET", url: new URL(doomed.url).pathname });
+check(
+    "deleting a project removes its exports",
+    isNotFound(afterDelete, "No such export") && !fs.existsSync(path.join(home, "exports", throwaway.id)),
+    afterDelete.statusCode,
+);
+
 const anonymousMcp = await app.inject({
     method: "POST",
     url: "/mcp",

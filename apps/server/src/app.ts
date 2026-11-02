@@ -9,10 +9,11 @@ import { GeometryWorker } from "./geometry.ts";
 import { serveOpenApi } from "./openapi.ts";
 import { authentication } from "./plugins/authentication.ts";
 import { errors } from "./plugins/errors.ts";
-import { localOnly } from "./plugins/guard.ts";
+import { allowedHosts } from "./plugins/guard.ts";
 import { services } from "./plugins/services.ts";
 import { AgentRenderer } from "./renderer.ts";
 import { authRoutes } from "./routes/auth.ts";
+import { exportRoutes } from "./routes/exports.ts";
 import { linkRoutes } from "./routes/links.ts";
 import { liveRoutes } from "./routes/live.ts";
 import { mcpRoutes } from "./routes/mcp.ts";
@@ -62,7 +63,7 @@ export async function createApp(options: { web?: boolean } = {}): Promise<Infill
     const renderer = new AgentRenderer((projectId, seq) => workspace.meshJson(projectId, seq), app.log);
 
     await app.register(services, { workspace, betterAuth: auth, localUser, renderer });
-    await app.register(localOnly);
+    await app.register(allowedHosts);
     await app.register(errors);
     await app.register(authentication);
     await app.register(websocket);
@@ -72,6 +73,7 @@ export async function createApp(options: { web?: boolean } = {}): Promise<Infill
     if (config.signIn) await app.register(authRoutes);
     await app.register(userRoutes);
     await app.register(projectRoutes, { prefix: "/api/projects/:id" });
+    await app.register(exportRoutes);
     await app.register(liveRoutes);
     const servePage = await serveWebApp(app, options.web ?? true);
     await app.register(linkRoutes, { servePage });

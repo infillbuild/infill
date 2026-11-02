@@ -25,8 +25,8 @@ export const userRoutes: FastifyPluginAsyncZod = async (app) => {
 
     app.get(
         "/api/config",
-        { schema: { tags: ["server"], summary: "Where agents connect, and which slicer opens exports", response: replies({ 200: ServerConfigSchema }) } },
-        () => ({ mcpUrl: `${config.publicUrl}/mcp`, slicerApp: config.slicerApp }),
+        { schema: { tags: ["server"], summary: "Where agents connect, and how exports reach the slicer", response: replies({ 200: ServerConfigSchema }) } },
+        () => ({ mcpUrl: `${config.publicUrl}/mcp`, slicerApp: config.slicerApp, opensSlicer: config.opensSlicer }),
     );
 
     app.get(

@@ -107,7 +107,7 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
     const setCodeOpen = useWorkbench((s) => s.setCodeOpen);
     const params = usePreview(projectId);
     const revert = useRevert(projectId);
-    const openInSlicer = useOpenInSlicer(projectId);
+    const openInSlicer = useOpenInSlicer(projectId, config.opensSlicer);
     const stage = useRef<ViewportApi>(null);
     const [orientation, setOrientation] = useState(() => new THREE.Quaternion());
     // Once opened, the code editor stays mounted (hidden when closed) so unsaved edits survive.
@@ -173,7 +173,8 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
         [layout, plateCount],
     );
     const plate = shownLayout.kind === "plate" ? shownLayout.index : 1;
-    const slicerName = config.slicerApp === "BambuStudio" ? "Bambu Studio" : config.slicerApp;
+    // Without the server opening it, the link is Bambu Studio's.
+    const slicerName = !config.opensSlicer || config.slicerApp === "BambuStudio" ? "Bambu Studio" : config.slicerApp;
     const version = viewingSeq ?? undefined;
 
     // The part the inspector shows: picked in the tree, or the part of the faces and edges picked on the stage.
@@ -195,7 +196,7 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
             {
                 onSuccess: (out) => {
                     const which = out.plates > 1 ? ` plate ${out.plate} of ${out.plates}` : "";
-                    toast.success(`Opened v${out.version}${which} in ${slicerName}`);
+                    toast.success(config.opensSlicer ? `Opened v${out.version}${which} in ${slicerName}` : `Sent v${out.version}${which} to ${slicerName}`);
                 },
             },
         );

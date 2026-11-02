@@ -1,6 +1,4 @@
 import { randomBytes } from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
 import { spawn } from "node:child_process";
 import {
     MATERIALS,
@@ -23,6 +21,7 @@ import {
 import { config } from "./config.ts";
 import { changedRanges, compactDiff, diffLines } from "./diff.ts";
 import { events } from "./events.ts";
+import { Exports } from "./exports.ts";
 import { GeometryWorker, WorkerError } from "./geometry.ts";
 import { Store, type ChangeRecord, type StoredLink, type VersionRecord } from "./store.ts";
 import type { Author } from "./db.ts";
@@ -81,6 +80,7 @@ export class Workspace {
     private undo = new Map<string, string[]>();
     private locks = new Map<string, Promise<unknown>>();
     private fileLocks = new Map<string, Promise<unknown>>();
+    readonly exports = new Exports(config.exportDir);
 
     constructor(
         readonly store: Store,
@@ -165,7 +165,7 @@ export class Workspace {
     }
 
     /**
-     * Permanently delete a project with all its versions and links. Exported files are kept.
+     * Permanently delete a project with all its versions, links and exports.
      * Only the browser can do this: agents deliberately get no delete tool.
      */
     deleteProject(projectId: string): Promise<ProjectSummary> {
@@ -175,6 +175,7 @@ export class Workspace {
             if (!project) throw new NotFoundError(`No project "${projectId}".`);
             const to = await this.audience(projectId);
             await this.store.deleteProject(projectId);
+            this.exports.removeProject(projectId);
             for (const key of [...this.undo.keys()]) if (key.startsWith(`${projectId}:`)) this.undo.delete(key);
             events.emit({ type: "project.deleted", projectId }, to);
             events.emit({ type: "projects.changed" }, to);
@@ -610,7 +611,8 @@ export class Workspace {
 
     /**
      * 3MF and STL hold one plate laid out for printing (default: plate 1); STEP holds the assembly as placed,
-     * or one plate when plate is given. parts limits the export to one copy of each named part.
+     * or one plate when plate is given. parts limits the export to one copy of each named part. The file gets a link
+     * (exports.ts) that works without a session, for a day.
      */
     async export(user: User, projectId: string, format: "3mf" | "stl" | "step", seq?: number, parts?: string[], plate?: number) {
         const v = await this.version(projectId, seq);
@@ -619,17 +621,17 @@ export class Workspace {
         const onPlate = format !== "step" || plate !== undefined;
         let suffix = parts?.length ? `-${parts.map(slugify).join("+")}` : "";
         if (onPlate && !parts?.length && plateCount > 1) suffix += `-plate${plate ?? 1}`;
-        const outPath = path.join(config.exportDir, `${slugify(project.name)}-v${v.seq}${suffix}.${format}`);
-        fs.mkdirSync(config.exportDir, { recursive: true });
+        const file = this.exports.create(projectId, `${slugify(project.name)}-v${v.seq}${suffix}.${format}`);
         try {
-            const out = await this.geometry.export(projectId, v.files, v.overrides, v.profile, format, outPath, parts, plate);
-            return { ...out, version: v.seq };
+            const out = await this.geometry.export(projectId, v.files, v.overrides, v.profile, format, file.path, parts, plate);
+            return { ...out, url: file.url, version: v.seq };
         } catch (err) {
             const e = workerFailure(err);
             throw new UserFacingError(`Export failed. ${e.type}: ${e.message}`);
         }
     }
 
+    /** Exports a plate as 3MF and opens it in the slicer on this machine: only on a Mac Infill is used on (config.opensSlicer). */
     async openInSlicer(user: User, projectId: string, seq?: number, parts?: string[], plate?: number) {
         const out = await this.export(user, projectId, "3mf", seq, parts, plate);
         await new Promise<void>((resolve, reject) => {
