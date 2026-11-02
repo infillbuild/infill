@@ -13,3 +13,6 @@ __pycache__/
 
 # TanStack Router build cache
 .tanstack/
+
+# Local settings and secrets (see .env.example)
+.env

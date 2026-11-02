@@ -26,15 +26,7 @@ const LOCAL_EMAIL = "local@infill.invalid";
 /** The MCP endpoint as an OAuth protected resource: access tokens are bound to it. */
 export const mcpResource = `${config.publicUrl}/mcp`;
 
-/** A social provider's OAuth app (INFILL_GITHUB_CLIENT_ID and INFILL_GITHUB_CLIENT_SECRET, likewise Google), if configured. */
-function oauthApp(provider: SignInProvider) {
-    const prefix = `INFILL_${provider.toUpperCase()}`;
-    const clientId = process.env[`${prefix}_CLIENT_ID`];
-    const clientSecret = process.env[`${prefix}_CLIENT_SECRET`];
-    return clientId && clientSecret ? { clientId, clientSecret } : undefined;
-}
-const github = oauthApp("github");
-const google = oauthApp("google");
+const { github, google } = config.oauthApps;
 
 /** The social providers people can sign in with, besides email and password. */
 export const signInProviders: SignInProvider[] = [...(github ? ["github" as const] : []), ...(google ? ["google" as const] : [])];
@@ -42,7 +34,7 @@ export const signInProviders: SignInProvider[] = [...(github ? ["github" as cons
 function authOptions(db: Db) {
     return {
         baseURL: config.publicUrl,
-        secret: process.env.BETTER_AUTH_SECRET ?? storedSecret(),
+        secret: config.authSecret ?? storedSecret(),
         // The store's database and connection: users sit next to what they own.
         database: { db, type: "sqlite" as const },
         emailAndPassword: { enabled: true },

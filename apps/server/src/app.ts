@@ -44,7 +44,7 @@ export async function createApp(options: { web?: boolean } = {}): Promise<Infill
     // Fastify's own detail).
     const app = Fastify({
         logger: {
-            level: process.env.INFILL_LOG ?? "info",
+            level: config.logLevel,
             transport: process.stdout.isTTY ? { target: "pino-pretty", options: { translateTime: "SYS:HH:MM:ss", ignore: "pid,hostname" } } : undefined,
         },
         logController: new LogController({ disableRequestLogging: true }),
