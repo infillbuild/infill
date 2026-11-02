@@ -1,8 +1,10 @@
-// Owners test: a user sees only their own projects, through the browser API, MCP and live events. Runs the whole server
-// in-process with sign-in required, against a temporary data folder (nothing on the network, no test-only routes).
+// Owners test: a user sees only their own projects, through the browser API, MCP (also over OAuth, as an MCP client
+// signs in) and live events. Runs the whole server in-process with sign-in required, against a temporary data folder,
+// listening on a free local port only because MCP checks access tokens against the server's own published keys.
 //   npx tsx apps/server/scripts/owners.ts
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -11,6 +13,13 @@ import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "infill-owners-"));
 process.env.INFILL_HOME = home;
 process.env.INFILL_SIGN_IN = "1";
+const port = await new Promise<number>((resolve) => {
+    const probe = net.createServer().listen(0, "127.0.0.1", () => {
+        const { port: free } = probe.address() as net.AddressInfo;
+        probe.close(() => resolve(free));
+    });
+});
+process.env.INFILL_PORT = String(port);
 
 let failures = 0;
 function check(label: string, ok: boolean, detail: unknown = ""): void {
@@ -23,6 +32,7 @@ const { createApp } = await import("../src/app.ts");
 const { createMcpServer } = await import("../src/mcp.ts");
 const { events } = await import("../src/events.ts");
 const infill = await createApp({ web: false });
+await infill.app.listen({ port, host: "127.0.0.1" });
 const { app, workspace, auth, localUser } = infill;
 
 // -- a new database ------------------------------------------------------------------
@@ -38,7 +48,7 @@ await workspace.createProject(localUser, "Local bracket");
 
 // -- two users -------------------------------------------------------------------------
 
-async function signUp(name: string): Promise<{ id: string; cookie: string }> {
+async function signUp(name: string): Promise<{ id: string; cookie: string; email: string; password: string }> {
     const password = randomBytes(12).toString("base64url");
     const res = await auth.api.signUpEmail({ body: { email: `${name.toLowerCase()}@example.test`, password, name }, asResponse: true });
     const body = (await res.json()) as { user: { id: string } };
@@ -46,7 +56,7 @@ async function signUp(name: string): Promise<{ id: string; cookie: string }> {
         .getSetCookie()
         .map((c) => c.split(";")[0])
         .join("; ");
-    return { id: body.user.id, cookie };
+    return { id: body.user.id, cookie, email: `${name.toLowerCase()}@example.test`, password };
 }
 
 const alice = await signUp("Alice");
@@ -224,13 +234,112 @@ check(
     afterDelete.statusCode,
 );
 
-const anonymousMcp = await app.inject({
-    method: "POST",
-    url: "/mcp",
-    headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
-    payload: { jsonrpc: "2.0", id: 1, method: "tools/list" },
+// -- MCP over OAuth: a client signs Alice in, she allows it, and it calls a tool as her ---------------------
+// Over HTTP, as a client would (inject can't take Better Auth's empty redirects).
+
+const resource = `${config.publicUrl}/mcp`;
+const http = (url: string, init: RequestInit = {}) => fetch(new URL(url, config.publicUrl), { redirect: "manual", ...init });
+/** A POST from the sign-in and consent pages, which run on the public URL (Better Auth checks the Origin). */
+const json = (body: unknown) => ({ method: "POST", headers: { "content-type": "application/json", origin: config.publicOrigin }, body: JSON.stringify(body) });
+const mcpPost = (authorization?: string) =>
+    http("/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...(authorization ? { authorization } : {}) },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_projects", arguments: {} } }),
+    });
+const anonymousMcp = await mcpPost();
+const challenge = anonymousMcp.headers.get("www-authenticate") ?? "";
+check(
+    "without a token, /mcp is a 401 that says where to sign in",
+    anonymousMcp.status === 401 && challenge.includes(`resource_metadata="${config.publicUrl}/.well-known/oauth-protected-resource/mcp"`),
+    challenge,
+);
+const protectedResource = (await (await http("/.well-known/oauth-protected-resource/mcp")).json()) as { resource: string; authorization_servers: string[] };
+const authServer = (await (await http("/.well-known/oauth-authorization-server/api/auth")).json()) as Record<string, unknown>;
+check(
+    "discovery: /mcp names Better Auth, which takes client ID metadata documents and has no open registration",
+    protectedResource.resource === resource &&
+        protectedResource.authorization_servers[0] === `${config.publicUrl}/api/auth` &&
+        authServer.client_id_metadata_document_supported === true &&
+        !("registration_endpoint" in authServer),
+    { protectedResource, registration: authServer.registration_endpoint },
+);
+
+const redirectUri = "http://127.0.0.1:53999/callback";
+const oauthClient = await auth.api.adminCreateOAuthClient({
+    body: {
+        redirect_uris: [redirectUri],
+        token_endpoint_auth_method: "none",
+        client_name: "Owners test",
+        // A local app with a loopback redirect, like Claude Code.
+        application_type: "native",
+        grant_types: ["authorization_code", "refresh_token"],
+    },
+    // Registering a client takes a session; an MCP client registers itself instead, by its metadata document.
+    headers: new Headers({ cookie: alice.cookie }),
 });
-check("with sign-in required, /mcp is refused (MCP clients can't sign in yet)", anonymousMcp.statusCode === 401, anonymousMcp.statusCode);
+const verifier = randomBytes(32).toString("base64url");
+const authorize = new URLSearchParams({
+    response_type: "code",
+    client_id: oauthClient.client_id,
+    redirect_uri: redirectUri,
+    scope: "openid offline_access",
+    code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+    code_challenge_method: "S256",
+    state: "owners",
+    resource,
+});
+/** The query of the page a redirect (or a reply's `url`) points at. */
+const queryOf = (url: string) => new URL(url, config.publicUrl).search.slice(1);
+// A browser gets a redirect; a fetch (as here: Node's fetch says it is one) gets the same URL as JSON.
+const toSignIn = await http(`/api/auth/oauth2/authorize?${authorize}`);
+const signInAt = toSignIn.headers.get("location") ?? ((await toSignIn.json()) as { url?: string }).url ?? "";
+check(
+    "authorizing without a session goes to the sign-in page",
+    new URL(signInAt, config.publicUrl).pathname === "/sign-in" && signInAt.includes("sig="),
+    signInAt,
+);
+const signedIn = await http("/api/auth/sign-in/email", json({ email: alice.email, password: alice.password, oauth_query: queryOf(signInAt) }));
+const consentAt = ((await signedIn.json()) as { url?: string }).url ?? "";
+check("signing in there continues to the consent page", signedIn.ok && new URL(consentAt, config.publicUrl).pathname === "/consent", consentAt);
+const sessionCookie = signedIn.headers
+    .getSetCookie()
+    .map((c) => c.split(";")[0])
+    .join("; ");
+const consentInit = json({ accept: true, oauth_query: queryOf(consentAt) });
+const allowed = await http("/api/auth/oauth2/consent", { ...consentInit, headers: { ...consentInit.headers, cookie: sessionCookie } });
+const callback = new URL(((await allowed.json()) as { url?: string }).url ?? "http://invalid/");
+check(
+    "allowing it sends the client its code",
+    callback.origin + callback.pathname === redirectUri && callback.searchParams.get("state") === "owners",
+    callback.href,
+);
+const tokenReply = await http("/api/auth/oauth2/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+        grant_type: "authorization_code",
+        code: callback.searchParams.get("code") ?? "",
+        redirect_uri: redirectUri,
+        client_id: oauthClient.client_id,
+        code_verifier: verifier,
+        resource,
+    }),
+});
+const tokens = (await tokenReply.json()) as { access_token?: string; refresh_token?: string };
+check("the code buys an access token (and a refresh token)", Boolean(tokens.access_token && tokens.refresh_token), tokens);
+const asAlice = await mcpPost(`Bearer ${tokens.access_token}`);
+const asAliceBody = await asAlice.text();
+check(
+    "with it, /mcp acts for Alice: her project, not the local user's",
+    asAlice.ok && asAliceBody.includes("Alice bracket") && !asAliceBody.includes("Local bracket"),
+    asAliceBody.slice(0, 300),
+);
+// A character in the middle of the signature (the last one may only carry padding bits).
+const [head, payload, signature = ""] = (tokens.access_token ?? "").split(".");
+const flipped = `${signature.slice(0, 10)}${signature[10] === "A" ? "B" : "A"}${signature.slice(11)}`;
+const forged = await mcpPost(`Bearer ${head}.${payload}.${flipped}`);
+check("a tampered token is a 401", forged.status === 401, forged.status);
 
 // -- MCP as Bob and as Alice -------------------------------------------------------------
 

@@ -18,6 +18,7 @@ import { linkRoutes } from "./routes/links.ts";
 import { liveRoutes } from "./routes/live.ts";
 import { mcpRoutes } from "./routes/mcp.ts";
 import { projectRoutes } from "./routes/projects.ts";
+import { serverRoutes } from "./routes/server.ts";
 import { userRoutes } from "./routes/user.ts";
 import { Store } from "./store.ts";
 import type { User } from "./users.ts";
@@ -71,6 +72,7 @@ export async function createApp(options: { web?: boolean } = {}): Promise<Infill
 
     await app.register(mcpRoutes);
     if (config.signIn) await app.register(authRoutes);
+    await app.register(serverRoutes);
     await app.register(userRoutes);
     await app.register(projectRoutes, { prefix: "/api/projects/:id" });
     await app.register(exportRoutes);

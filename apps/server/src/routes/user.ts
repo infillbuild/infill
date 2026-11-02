@@ -1,12 +1,11 @@
 import { z } from "zod";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
-import { MATERIALS, PRINTERS, ProfileReplySchema, ProfileStateSchema, ProjectListItemSchema, ServerConfigSchema, profileKey } from "@infill/schemas";
-import { config } from "../config.ts";
+import { MATERIALS, PRINTERS, ProfileReplySchema, ProfileStateSchema, ProjectListItemSchema, profileKey } from "@infill/schemas";
 import { replies } from "./replies.ts";
 
 const tags = ["user"];
 
-/** What belongs to the caller as a whole (their projects, their printer and material), and the server's setup. */
+/** What belongs to the caller as a whole: their projects, their printer and material. */
 export const userRoutes: FastifyPluginAsyncZod = async (app) => {
     const { workspace } = app;
     app.addHook("onRequest", app.authenticate);
@@ -21,12 +20,6 @@ export const userRoutes: FastifyPluginAsyncZod = async (app) => {
             },
         },
         async (req) => workspace.listProjectItems(req.user),
-    );
-
-    app.get(
-        "/api/config",
-        { schema: { tags: ["server"], summary: "Where agents connect, and how exports reach the slicer", response: replies({ 200: ServerConfigSchema }) } },
-        () => ({ mcpUrl: `${config.publicUrl}/mcp`, slicerApp: config.slicerApp, opensSlicer: config.opensSlicer }),
     );
 
     app.get(

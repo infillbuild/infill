@@ -99,7 +99,7 @@ Browser ◀──WebSocket─────┘ live events, meshes
 - **Agent code only runs in the Python worker.** The server holds all state. The worker isn't sandboxed: model scripts run with your user's rights, like any script you run yourself.
 - **The agent sees what you see.** Its renders come from the same three.js scene package as the browser viewport, run in headless Chrome.
 - **Data** lives in `~/Library/Application Support/Infill` (override with `INFILL_HOME`).
-- **Users.** Every project has an owner. Locally a built-in user owns everything and nobody signs in. `INFILL_SIGN_IN=1` requires sign-in: the browser API needs a [Better Auth](https://better-auth.com) session. Sign-in pages and MCP sign-in come later ([docs/hosting.md](docs/hosting.md), step 4).
+- **Users.** Every project has an owner. Locally a built-in user owns everything and nobody signs in. `INFILL_SIGN_IN=1` requires sign-in, through [Better Auth](https://better-auth.com): people sign in on `/sign-in` with email and password, or with GitHub or Google where those are configured, and MCP clients sign in as a person over OAuth (Claude Code opens the browser for it the first time).
 
 ## Repository layout
 
@@ -126,21 +126,25 @@ npm run isolation    # checks the worker sandboxes (network, files, programs, me
 npm run worker:image # builds the worker's container image, for INFILL_SANDBOX=docker (needs Docker)
 ```
 
-| Variable                  | Default                                                 | Purpose                                                                                            |
-| ------------------------- | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `INFILL_PORT`             | `7777`                                                  | Server port                                                                                        |
-| `INFILL_PUBLIC_URL`       | `http://localhost:<port>`                               | Where people and agents reach the server (links, the MCP URL, exports); not localhost means hosted |
-| `INFILL_ALLOWED_HOSTS`    | none                                                    | More host names the server answers to (comma-separated), besides the public URL's and localhost    |
-| `INFILL_HOME`             | `~/Library/Application Support/Infill`                  | Data folder (database, exports)                                                                    |
-| `INFILL_SLICER`           | `BambuStudio`                                           | App "Open in slicer" opens while Infill runs on your Mac (e.g. `OrcaSlicer`)                       |
-| `INFILL_BAMBU_PROFILES`   | installed Bambu Studio's (the worker image has its own) | `BBL` system profiles folder the 3MF export takes its presets from                                 |
-| `INFILL_BUILD_TIMEOUT_MS` | `120000`                                                | Build timeout before the worker is restarted                                                       |
-| `INFILL_WORKERS`          | `2`                                                     | Geometry workers that build at once                                                                |
-| `INFILL_SANDBOX`          | `macos` on a Mac, else `off`                            | How workers are sandboxed: `macos`, `docker` or `off`                                              |
-| `INFILL_WORKER_MEMORY_MB` | `2048`                                                  | Memory a worker may use before its job is stopped                                                  |
-| `INFILL_WORKER_IMAGE`     | `infill-worker:dev`                                     | Container image for `INFILL_SANDBOX=docker`                                                        |
-| `INFILL_WORKER_CPUS`      | `1`                                                     | CPUs per worker container                                                                          |
-| `INFILL_WORKER_RUNTIME`   | Docker's default                                        | Container runtime, e.g. `runsc` for gVisor                                                         |
-| `INFILL_CHROME`           | installed Google Chrome                                 | Chrome/Chromium binary for agent renders                                                           |
-| `INFILL_DEBUG_WORKER`     | unset                                                   | Print worker stderr                                                                                |
-| `INFILL_WEB_DIST`         | `apps/web/dist`                                         | Built web app to serve (e.g. a test build next to a running server)                                |
+| Variable                             | Default                                                 | Purpose                                                                                              |
+| ------------------------------------ | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `INFILL_PORT`                        | `7777`                                                  | Server port                                                                                          |
+| `INFILL_PUBLIC_URL`                  | `http://localhost:<port>`                               | Where people and agents reach the server (links, the MCP URL, exports); not localhost means hosted   |
+| `INFILL_SIGN_IN`                     | unset                                                   | `1` requires sign-in (otherwise a built-in user owns everything)                                     |
+| `INFILL_GITHUB_CLIENT_ID`, `_SECRET` | unset                                                   | A GitHub OAuth app: offers "Continue with GitHub" (callback `<public URL>/api/auth/callback/github`) |
+| `INFILL_GOOGLE_CLIENT_ID`, `_SECRET` | unset                                                   | The same for Google (callback `<public URL>/api/auth/callback/google`)                               |
+| `BETTER_AUTH_SECRET`                 | generated into the data folder                          | Signs sessions and OAuth requests; set it when the data folder isn't kept                            |
+| `INFILL_ALLOWED_HOSTS`               | none                                                    | More host names the server answers to (comma-separated), besides the public URL's and localhost      |
+| `INFILL_HOME`                        | `~/Library/Application Support/Infill`                  | Data folder (database, exports)                                                                      |
+| `INFILL_SLICER`                      | `BambuStudio`                                           | App "Open in slicer" opens while Infill runs on your Mac (e.g. `OrcaSlicer`)                         |
+| `INFILL_BAMBU_PROFILES`              | installed Bambu Studio's (the worker image has its own) | `BBL` system profiles folder the 3MF export takes its presets from                                   |
+| `INFILL_BUILD_TIMEOUT_MS`            | `120000`                                                | Build timeout before the worker is restarted                                                         |
+| `INFILL_WORKERS`                     | `2`                                                     | Geometry workers that build at once                                                                  |
+| `INFILL_SANDBOX`                     | `macos` on a Mac, else `off`                            | How workers are sandboxed: `macos`, `docker` or `off`                                                |
+| `INFILL_WORKER_MEMORY_MB`            | `2048`                                                  | Memory a worker may use before its job is stopped                                                    |
+| `INFILL_WORKER_IMAGE`                | `infill-worker:dev`                                     | Container image for `INFILL_SANDBOX=docker`                                                          |
+| `INFILL_WORKER_CPUS`                 | `1`                                                     | CPUs per worker container                                                                            |
+| `INFILL_WORKER_RUNTIME`              | Docker's default                                        | Container runtime, e.g. `runsc` for gVisor                                                           |
+| `INFILL_CHROME`                      | installed Google Chrome                                 | Chrome/Chromium binary for agent renders                                                             |
+| `INFILL_DEBUG_WORKER`                | unset                                                   | Print worker stderr                                                                                  |
+| `INFILL_WEB_DIST`                    | `apps/web/dist`                                         | Built web app to serve (e.g. a test build next to a running server)                                  |

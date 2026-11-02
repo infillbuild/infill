@@ -9,7 +9,7 @@ console.log(`
   Infill is running at ${config.publicUrl}${config.signIn ? " (sign-in required)" : ""}
 
   Connect Claude Code:
-    claude mcp add --transport http infill ${config.publicUrl}/mcp
+    claude mcp add --transport http infill ${config.publicUrl}/mcp${config.signIn ? "\n    (it asks you to sign in in the browser the first time)" : ""}
 
   Data: ${config.dataDir}
 `);
