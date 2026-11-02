@@ -14,13 +14,13 @@ This document says where the code stands (assessed 2026-10-25, updated as steps 
 - **MCP.** MCP TypeScript SDK v2, speaking the 2026-07-28 protocol and answering 2025-era clients too. No session: a fresh server per request, every tool takes the project, and the `since_last` cursor lives in the store. Links, viewer URLs and the MCP URL come from `INFILL_PUBLIC_URL`.
 - **The trust boundary.** The server never runs agent-written code; the worker gets files in, sends results out and holds no state. Hosting changes how strongly the worker is isolated, not where the boundary is.
 - **Users and owners (step 1).** Users are Better Auth's, in the same database; every project has an owner, and every API route, MCP tool and event is scoped to who may see it. Locally a built-in user owns everything and nobody signs in; with `INFILL_SIGN_IN=1`, people sign in on the web app and MCP clients sign in as them over OAuth (step 4).
-- **Async store (step 2).** Kysely over `node:sqlite`: typed queries, one connection shared with Better Auth, Kysely's migrator. Postgres is a dialect behind the same instance.
+- **Async store (step 2).** Kysely, shared with Better Auth: typed queries and Kysely's migrator, over SQLite or, with `INFILL_DATABASE_URL`, Postgres. The tests pass on both.
 - **Worker isolation (step 3, prototype).** A pool of geometry workers, each in a sandbox (macOS's locally, a container for hosting) with no network, no files outside its scratch folder, and memory and time limits; exports come back over the protocol.
 - **Sign-in and the edge (step 4).** People sign in on the web app (email and password, GitHub and Google where configured), and MCP clients sign in as them over OAuth. The server answers to the hosts its configuration names (the public URL's, localhost, `INFILL_ALLOWED_HOSTS`) and only same-origin or public-URL pages. Exports are links that need no session and last a day, so a remote agent or Bambu Studio can download them; a server elsewhere opens Bambu Studio through its link instead of `open -a`, and the worker image carries Bambu Studio's presets.
 
 ### Not ready
 
-- **Storage.** File snapshots and meshes are JSON in the database, and the Postgres dialect hasn't been tried. Exports are files in the data folder (`exports/<project>/<token>/`), served by the app server; object storage with signed URLs can take them over.
+- **Storage.** File snapshots and meshes are JSON in the database (SQLite or Postgres). Exports are files in the data folder (`exports/<project>/<token>/`), served by the app server; object storage with signed URLs can take them over.
 - **One server process.** Per-project build locks and undo stacks are in-memory maps in `Workspace`, events go through an in-process bus, and the worker caches the last build. The MCP endpoint keeps no session, but the server as a whole does, so only one instance can run. That is enough for a first launch.
 - **Geometry worker in production.** The prototype (step 3) sandboxes workers locally (macOS's sandbox) and in containers; gVisor hasn't been tried on a Linux host yet, and the app server starts containers through a local Docker CLI.
 - **Agent renders.** Headless Chrome through `playwright-core`, with a SwiftShader fallback for machines without a GPU. The fallback is untested, and hosted containers have no GPU.
@@ -46,7 +46,7 @@ The order puts the changes that touch the most code first, while they are still 
 
 **Checked by** `npm run owners`: the whole server in-process with sign-in required, a new database, and two users who can't see each other's projects through any API route, MCP tool or event, or change each other's printer or `since_last`. Plus the smoke tests with sign-in off.
 
-### Step 2: Make the store async (mostly done 2026-10-25)
+### Step 2: Make the store async (done 2026-11-01, but for blobs)
 
 **Why now:** with one implementation and one main caller, this is a mechanical change; later it is spread through more code.
 
@@ -56,7 +56,9 @@ The order puts the changes that touch the most code first, while they are still 
 - **The store and the workspace are async**; MCP tools and routes await them. Each read-then-write of a project's files runs whole through a per-project queue, separate from the build queue, so an agent's edit and a person's save can't interleave now that there are awaits in between.
 - **Kysely's migrator** records migrations by name; `0001_initial` creates today's schema.
 
-**Left:** meshes and exports behind a small blob interface (a local folder now, object storage hosted), and trying the Postgres dialect.
+- **Postgres** (2026-11-01): `INFILL_DATABASE_URL=postgres://…` puts the store and Better Auth on a `pg` pool instead of SQLite, through the same Kysely instance and the same queries; the first migration spells the one auto-numbered key per database. `owners`, `smoke` and `ui-smoke` pass on Postgres 17, and CI runs them on both databases.
+
+**Left:** meshes and exports behind a small blob interface (a local folder now, object storage hosted).
 
 **Done when:** Postgres is a dialect behind the same instance, not a second store.
 

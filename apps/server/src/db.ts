@@ -1,9 +1,11 @@
-// The database: one Kysely instance over node:sqlite, shared by the store and Better Auth (one connection), and the
-// schema migrations. Postgres later is another dialect behind the same instance.
+// The database: one Kysely instance shared by the store and Better Auth, and the schema migrations. SQLite in the data
+// folder (node:sqlite, one connection) unless INFILL_DATABASE_URL names a Postgres database (a connection pool); the
+// store's queries are the same for both.
 import { DatabaseSync } from "node:sqlite";
 import { NodeSqliteDialect } from "@better-auth/kysely-adapter/node-sqlite-dialect";
-import { Kysely, sql, type Generated } from "kysely";
+import { Kysely, PostgresDialect, sql, type Generated } from "kysely";
 import { Migrator, type Migration } from "kysely/migration";
+import { Pool } from "pg";
 
 export type Author = "agent" | "user";
 export type ChangeKind = "param" | "code" | "revert" | "takeover" | "profile" | "rename";
@@ -35,22 +37,28 @@ export interface Database {
 }
 
 export type Db = Kysely<Database>;
+export type DatabaseType = "sqlite" | "postgres";
 
-export async function openDatabase(path: string): Promise<Db> {
+/** Postgres when `url` names one (postgres://…), else SQLite at `path`. */
+export async function openDatabase(url: string | null, path: string): Promise<{ db: Db; type: DatabaseType }> {
+    if (url) return { db: new Kysely<Database>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: url }) }) }), type: "postgres" };
     const db = new Kysely<Database>({ dialect: new NodeSqliteDialect({ database: new DatabaseSync(path) }) });
     await sql`PRAGMA journal_mode = WAL`.execute(db);
-    return db;
+    return { db, type: "sqlite" };
 }
 
 /** Brings our tables up to date. Runs after Better Auth's migrations: our tables reference its `user` table. */
-export async function migrate(db: Db): Promise<void> {
-    const migrator = new Migrator({ db, provider: { getMigrations: async () => migrations } });
+export async function migrate(db: Db, type: DatabaseType): Promise<void> {
+    const migrator = new Migrator({ db, provider: { getMigrations: async () => migrations(type) } });
     const { error } = await migrator.migrateToLatest();
     if (error) throw error;
 }
 
-/** Append only: Kysely records each by name and runs the ones a database hasn't had, in order. */
-const migrations: Record<string, Migration> = {
+/**
+ * Append only: Kysely records each by name and runs the ones a database hasn't had, in order. The same schema for both
+ * databases; where they spell it differently (an auto-numbered key), by `type`.
+ */
+const migrations = (type: DatabaseType): Record<string, Migration> => ({
     "0001_initial": {
         async up(db: Kysely<any>) {
             await db.schema
@@ -103,7 +111,7 @@ const migrations: Record<string, Migration> = {
                 .execute();
             await db.schema
                 .createTable("changes")
-                .addColumn("id", "integer", (c) => c.primaryKey().autoIncrement())
+                .addColumn("id", "integer", (c) => (type === "postgres" ? c.primaryKey().generatedByDefaultAsIdentity() : c.primaryKey().autoIncrement()))
                 .addColumn("project_id", "text")
                 .addColumn("at", "text", (c) => c.notNull())
                 .addColumn("kind", "text", (c) => c.notNull())
@@ -125,4 +133,4 @@ const migrations: Record<string, Migration> = {
                 .execute();
         },
     },
-};
+});

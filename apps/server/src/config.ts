@@ -50,6 +50,8 @@ export const config = {
     publicOrigin: new URL(publicUrl).origin,
     dataDir,
     dbPath: path.join(dataDir, "infill.db"),
+    /** A Postgres database for the store and Better Auth (postgres://…) instead of SQLite at dbPath. */
+    databaseUrl: process.env.INFILL_DATABASE_URL || null,
     exportDir: path.join(dataDir, "exports"),
     repoRoot,
     workerDir: path.join(repoRoot, "worker"),

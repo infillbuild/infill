@@ -135,6 +135,7 @@ npm run worker:image # builds the worker's container image, for INFILL_SANDBOX=d
 | `INFILL_GOOGLE_CLIENT_ID`, `_SECRET` | unset                                                   | The same for Google (callback `<public URL>/api/auth/callback/google`)                               |
 | `BETTER_AUTH_SECRET`                 | generated into the data folder                          | Signs sessions and OAuth requests; set it when the data folder isn't kept                            |
 | `INFILL_ALLOWED_HOSTS`               | none                                                    | More host names the server answers to (comma-separated), besides the public URL's and localhost      |
+| `INFILL_DATABASE_URL`                | unset (SQLite in the data folder)                       | A Postgres database (`postgres://…`) for projects and users instead                                  |
 | `INFILL_HOME`                        | `~/Library/Application Support/Infill`                  | Data folder (database, exports)                                                                      |
 | `INFILL_SLICER`                      | `BambuStudio`                                           | App "Open in slicer" opens while Infill runs on your Mac (e.g. `OrcaSlicer`)                         |
 | `INFILL_BAMBU_PROFILES`              | installed Bambu Studio's (the worker image has its own) | `BBL` system profiles folder the 3MF export takes its presets from                                   |

@@ -84,8 +84,11 @@ try {
         await header(page).getByRole("button", { name: "UI smoke bracket" }).click();
         const input = page.getByRole("textbox", { name: "Project name" });
         await input.fill("UI smoke bracket renamed");
+        // The name shows at once; the server has it once the PATCH is answered.
+        const saved = page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().endsWith(`/api/projects/${projectId}`));
         await input.press("Enter");
         await header(page).getByText("UI smoke bracket renamed").waitFor();
+        await saved;
         const detail = await rest("GET", `/api/projects/${projectId}`);
         if (detail.name !== "UI smoke bracket renamed") throw new Error(`server has "${detail.name}"`);
     });

@@ -4,7 +4,7 @@ import websocket from "@fastify/websocket";
 import { serializerCompiler, validatorCompiler, type ZodTypeProvider } from "fastify-type-provider-zod";
 import { setupAuth, type Auth } from "./auth.ts";
 import { config } from "./config.ts";
-import { migrate, openDatabase } from "./db.ts";
+import { migrate, openDatabase, type Db } from "./db.ts";
 import { GeometryWorker } from "./geometry.ts";
 import { serveOpenApi } from "./openapi.ts";
 import { authentication } from "./plugins/authentication.ts";
@@ -28,6 +28,7 @@ import { Workspace } from "./workspace.ts";
 export type InfillApp = {
     app: FastifyInstance;
     workspace: Workspace;
+    db: Db;
     auth: Auth;
     /** The built-in user that owns everything while sign-in is off. */
     localUser: User;
@@ -55,10 +56,10 @@ export async function createApp(options: { web?: boolean } = {}): Promise<Infill
     app.setSerializerCompiler(serializerCompiler);
 
     fs.mkdirSync(config.dataDir, { recursive: true });
-    const db = await openDatabase(config.dbPath);
+    const { db, type } = await openDatabase(config.databaseUrl, config.dbPath);
     // Better Auth first: our tables reference its `user` table.
-    const { auth, localUser } = await setupAuth(db);
-    await migrate(db);
+    const { auth, localUser } = await setupAuth(db, type);
+    await migrate(db, type);
     const geometry = new GeometryWorker(app.log);
     const workspace = new Workspace(new Store(db), geometry);
     const renderer = new AgentRenderer((projectId, seq) => workspace.meshJson(projectId, seq), app.log);
@@ -86,5 +87,5 @@ export async function createApp(options: { web?: boolean } = {}): Promise<Infill
         await app.close();
         await db.destroy();
     };
-    return { app, workspace, auth, localUser, geometry, close };
+    return { app, workspace, db, auth, localUser, geometry, close };
 }

@@ -1,14 +1,14 @@
 // Owners test: a user sees only their own projects, through the browser API, MCP (also over OAuth, as an MCP client
 // signs in) and live events. Runs the whole server in-process with sign-in required, against a temporary data folder,
 // listening on a free local port only because MCP checks access tokens against the server's own published keys.
-//   npx tsx apps/server/scripts/owners.ts
+//   npx tsx apps/server/scripts/owners.ts          (INFILL_DATABASE_URL=postgres://… for an empty Postgres database)
 import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { sql } from "kysely";
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "infill-owners-"));
 process.env.INFILL_HOME = home;
@@ -38,10 +38,9 @@ const { app, workspace, auth, localUser } = infill;
 // -- a new database ------------------------------------------------------------------
 
 {
-    const db = new DatabaseSync(path.join(home, "infill.db"), { readOnly: true });
-    const applied = (db.prepare(`SELECT name FROM kysely_migration ORDER BY name`).all() as { name: string }[]).map((r) => r.name);
+    const { rows } = await sql<{ name: string }>`SELECT name FROM kysely_migration ORDER BY name`.execute(infill.db);
+    const applied = rows.map((r) => r.name);
     check("a new database gets the initial schema", applied.join() === "0001_initial", applied);
-    db.close();
 }
 // The local user owns a project too, which no signed-in user may see.
 await workspace.createProject(localUser, "Local bracket");
@@ -335,7 +334,10 @@ check(
     asAlice.ok && asAliceBody.includes("Alice bracket") && !asAliceBody.includes("Local bracket"),
     asAliceBody.slice(0, 300),
 );
-const forged = await mcpPost(`Bearer ${tokens.access_token?.replace(/.$/, (c) => (c === "A" ? "B" : "A"))}`);
+// A character in the middle of the signature (the last one may only carry padding bits).
+const [head, payload, signature = ""] = (tokens.access_token ?? "").split(".");
+const flipped = `${signature.slice(0, 10)}${signature[10] === "A" ? "B" : "A"}${signature.slice(11)}`;
+const forged = await mcpPost(`Bearer ${head}.${payload}.${flipped}`);
 check("a tampered token is a 401", forged.status === 401, forged.status);
 
 // -- MCP as Bob and as Alice -------------------------------------------------------------

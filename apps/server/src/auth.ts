@@ -13,7 +13,7 @@ import { getMigrations } from "better-auth/db/migration";
 import { jwt } from "better-auth/plugins";
 import type { SignInProvider } from "@infill/schemas";
 import { config } from "./config.ts";
-import type { Db } from "./db.ts";
+import type { DatabaseType, Db } from "./db.ts";
 import type { User } from "./users.ts";
 
 /**
@@ -38,12 +38,12 @@ const google = oauthApp("google");
 /** The social providers people can sign in with, besides email and password. */
 export const signInProviders: SignInProvider[] = [...(github ? ["github" as const] : []), ...(google ? ["google" as const] : [])];
 
-function authOptions(db: Db) {
+function authOptions(db: Db, type: DatabaseType) {
     return {
         baseURL: config.publicUrl,
         secret: process.env.BETTER_AUTH_SECRET ?? storedSecret(),
         // The store's database and connection: users sit next to what they own.
-        database: { db, type: "sqlite" as const },
+        database: { db, type },
         emailAndPassword: { enabled: true },
         socialProviders: { ...(github && { github }), ...(google && { google }) },
         plugins: [
@@ -66,8 +66,8 @@ export type Auth = ReturnType<typeof createAuth>;
  * Creates or updates Better Auth's tables and finds (or creates) the local user. Runs before our own migrations: they
  * give the local user what existed before owners.
  */
-export async function setupAuth(db: Db): Promise<{ auth: Auth; localUser: User }> {
-    const options = authOptions(db);
+export async function setupAuth(db: Db, type: DatabaseType): Promise<{ auth: Auth; localUser: User }> {
+    const options = authOptions(db, type);
     // Migrate before the instance exists: it checks its tables when it starts.
     const { runMigrations } = await getMigrations(options);
     await runMigrations();
