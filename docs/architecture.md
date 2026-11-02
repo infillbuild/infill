@@ -13,7 +13,7 @@ Companion to [concept-brief.md](concept-brief.md). The helper library imported b
 │  MCP endpoint · REST API · WebSocket events                                     │
 │  Workspace service: projects, files, params, requirements, references,          │
 │                     links, versions                                             │
-│  Store: SQLite                    (hosted: Postgres + object storage)           │
+│  Store: SQLite                    (hosted: the same, + object storage)          │
 │  Geometry client: a pool of workers, each in a sandbox, limits, restarts        │
 │  Agent renderer: headless Chromium + shared scene package → PNG                 │
 └────────────────────────────────────┬────────────────────────────────────────────┘
@@ -97,7 +97,14 @@ One package draws the model, for both the browser viewport and the agent's rende
     - Every project has an owner (`projects.owner_id`, a Better Auth user id); per-user data has its own tables: `user_settings` (printer and material) and `agent_cursors` (the `since_last` cursor per user and project). The edit lock is columns on `projects`.
     - Schema migrations: Kysely's migrator records them by name (`kysely_migration`); they're append-only, and the ones with several steps run in a transaction of their own (Kysely doesn't wrap DDL on SQLite). `0001_initial` creates today's schema. Better Auth migrates its own tables first, because ours reference its `user` table.
     - Local location: `~/Library/Application Support/Infill/` on macOS, `$XDG_DATA_HOME/infill` elsewhere (`INFILL_HOME` overrides)
-    - Hosted later: Postgres + object storage behind the same interface, which has to become async first
+    - Hosted: the same SQLite file on a disk that outlives deployments, with continuous backups; meshes and exports move to object storage. Postgres comes once one app server isn't enough ([hosting.md](hosting.md), §4).
+    - **Kept portable, so that move is a dialect switch** (tried on branch `postgres`, PR #17). Schema and migrations stay database-agnostic:
+        - every query through Kysely's query builder; raw SQL only where both databases read it the same (the `CHECK` constraints). Per-database connection setup (`PRAGMA`) stays in `openDatabase`.
+        - column types `text` and `integer` only: timestamps as ISO 8601 text, JSON as text, no SQL booleans, dates or blobs
+        - nothing SQLite-only: no `rowid`, no `INSERT OR REPLACE` (use `onConflict`), no `json_*` or date functions in queries (do that in TypeScript), no reliance on SQLite's loose typing
+        - aggregates other than `max` over integer columns come back as strings on Postgres (`count` is a bigint): convert in TypeScript
+        - migrations through Kysely's schema builder, append-only; where SQLite can't `ALTER` something, rebuild the table so the result is the same on both
+        - the one exception today: `changes.id` is `AUTOINCREMENT`, which Postgres spells as an identity column (#17 shows how)
 - **Agent renderer:** a headless Chromium (via Playwright), kept warm, that loads a minimal render page built from the shared scene package. It receives the cached meshes and view options, renders, and returns a PNG. It only ever loads this app's own page. The page asks for meshes by their API URL; the renderer answers those requests itself from the store (`page.route`), since it isn't anyone signed in.
     - **Why a browser:** there's no mature browser-free option today. headless-gl only supports WebGL 1, which three.js dropped in r163. Running three.js's WebGPU renderer on Node's WebGPU bindings (Dawn) is experimental.
     - **Kept lightweight:** uses Playwright's headless shell build, or an installed Chrome.
@@ -328,15 +335,15 @@ Selecting something adds it to the message input as a chip automatically, becaus
 
 Infill is headed to be a hosted, multi-user app. [hosting.md](hosting.md) has where the code stands and the steps to get there.
 
-| Concern          | Local today                                                                                                                               | Hosted later                                                                                     |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| App server       | TypeScript; users and owners, one built-in user unless sign-in is required; refuses requests not addressed to its public URL or localhost | same code, multi-tenant, accounts                                                                |
-| Storage          | SQLite through Kysely (async), meshes and file snapshots as JSON in it, exports on disk behind links that last a day                      | Postgres + object storage                                                                        |
-| Geometry workers | one Python subprocess for all projects, one job at a time, time limit only                                                                | isolated sandboxes, no network, CPU and memory limits, autoscaled                                |
-| Agent renderer   | local headless Chrome                                                                                                                     | headless Chromium in containers, software rendering                                              |
-| Agent            | external via MCP (stateless; as the local user, or signed in over OAuth with sign-in required)                                            | built-in agent (Claude API, text editor tool) + remote MCP with OAuth                            |
-| Slicer handoff   | `open -a "Bambu Studio"`, presets from the installed Bambu Studio                                                                         | Bambu Studio's link to the export, presets from the worker image (a pinned Bambu Studio release) |
-| Links            | `INFILL_PUBLIC_URL/l/<id>`, only for the project's owner                                                                                  | shareable URL with access control                                                                |
+| Concern          | Local today                                                                                                                               | Hosted later                                                                                      |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| App server       | TypeScript; users and owners, one built-in user unless sign-in is required; refuses requests not addressed to its public URL or localhost | same code, multi-tenant, accounts                                                                 |
+| Storage          | SQLite through Kysely (async), meshes and file snapshots as JSON in it, exports on disk behind links that last a day                      | SQLite on a persistent disk with backups, object storage; Postgres once there are several servers |
+| Geometry workers | a pool of Python workers (2), each in macOS's sandbox: no network, files only in scratch, memory and time limits                          | the same pool in containers under gVisor, with CPU limits; more workers as users grow             |
+| Agent renderer   | local headless Chrome                                                                                                                     | headless Chromium in containers, software rendering                                               |
+| Agent            | external via MCP (stateless; as the local user, or signed in over OAuth with sign-in required)                                            | built-in agent (Claude API, text editor tool) + remote MCP with OAuth                             |
+| Slicer handoff   | `open -a "Bambu Studio"`, presets from the installed Bambu Studio                                                                         | Bambu Studio's link to the export, presets from the worker image (a pinned Bambu Studio release)  |
+| Links            | `INFILL_PUBLIC_URL/l/<id>`, only for the project's owner                                                                                  | shareable URL with access control                                                                 |
 
 ## 8. MVP feature cut
 

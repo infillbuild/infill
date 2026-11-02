@@ -14,13 +14,13 @@ This document says where the code stands (assessed 2026-10-25, updated as steps 
 - **MCP.** MCP TypeScript SDK v2, speaking the 2026-07-28 protocol and answering 2025-era clients too. No session: a fresh server per request, every tool takes the project, and the `since_last` cursor lives in the store. Links, viewer URLs and the MCP URL come from `INFILL_PUBLIC_URL`.
 - **The trust boundary.** The server never runs agent-written code; the worker gets files in, sends results out and holds no state. Hosting changes how strongly the worker is isolated, not where the boundary is.
 - **Users and owners (step 1).** Users are Better Auth's, in the same database; every project has an owner, and every API route, MCP tool and event is scoped to who may see it. Locally a built-in user owns everything and nobody signs in; with `INFILL_SIGN_IN=1`, people sign in on the web app and MCP clients sign in as them over OAuth (step 4).
-- **Async store (step 2).** Kysely over `node:sqlite`: typed queries, one connection shared with Better Auth, Kysely's migrator. Postgres is a dialect behind the same instance.
+- **Async store (step 2).** Kysely over `node:sqlite`: typed queries, one connection shared with Better Auth, Kysely's migrator. SQLite is the database for the first release; the schema and queries stay portable, so Postgres can become a dialect behind the same instance (§4).
 - **Worker isolation (step 3, prototype).** A pool of geometry workers, each in a sandbox (macOS's locally, a container for hosting) with no network, no files outside its scratch folder, and memory and time limits; exports come back over the protocol.
 - **Sign-in and the edge (step 4).** People sign in on the web app (email and password, GitHub and Google where configured), and MCP clients sign in as them over OAuth. The server answers to the hosts its configuration names (the public URL's, localhost, `INFILL_ALLOWED_HOSTS`) and only same-origin or public-URL pages. Exports are links that need no session and last a day, so a remote agent or Bambu Studio can download them; a server elsewhere opens Bambu Studio through its link instead of `open -a`, and the worker image carries Bambu Studio's presets.
 
 ### Not ready
 
-- **Storage.** File snapshots and meshes are JSON in the database, and the Postgres dialect hasn't been tried. Exports are files in the data folder (`exports/<project>/<token>/`), served by the app server; object storage with signed URLs can take them over.
+- **Storage.** File snapshots and meshes are JSON in the database, which is one SQLite file: a deployment needs a disk that outlives the server and continuous backups. Exports are files in the data folder (`exports/<project>/<token>/`), served by the app server; object storage with signed URLs can take them over.
 - **One server process.** Per-project build locks and undo stacks are in-memory maps in `Workspace`, events go through an in-process bus, and the worker caches the last build. The MCP endpoint keeps no session, but the server as a whole does, so only one instance can run. That is enough for a first launch.
 - **Geometry worker in production.** The prototype (step 3) sandboxes workers locally (macOS's sandbox) and in containers, and CI runs the isolation test in gVisor on a Linux host; the app server still starts containers through a local Docker CLI.
 - **Agent renders.** Headless Chrome through `playwright-core`. Hosted containers have no GPU; neither does CI, where Google Chrome renders the smoke test's images in software, complete (they are kept as an artifact of each run).
@@ -56,9 +56,11 @@ The order puts the changes that touch the most code first, while they are still 
 - **The store and the workspace are async**; MCP tools and routes await them. Each read-then-write of a project's files runs whole through a per-project queue, separate from the build queue, so an agent's edit and a person's save can't interleave now that there are awaits in between.
 - **Kysely's migrator** records migrations by name; `0001_initial` creates today's schema.
 
-**Left:** meshes and exports behind a small blob interface (a local folder now, object storage hosted), and trying the Postgres dialect.
+- **Postgres, tried and parked** (2026-11-01, [#17](https://github.com/infillbuild/infill/pull/17), branch `postgres`): `INFILL_DATABASE_URL` put the store and Better Auth on a `pg` pool through the same Kysely instance and queries, and `owners`, `smoke` and `ui-smoke` passed on Postgres 17 in CI. The first release stays on SQLite (§4), so it isn't merged; the branch is the recipe for when it's needed.
 
-**Done when:** Postgres is a dialect behind the same instance, not a second store.
+**Left:** meshes and exports behind a small blob interface (a local folder now, object storage hosted).
+
+**Done when:** meshes and exports are behind the blob interface, and the schema and queries are portable (the rules in architecture.md, under Store).
 
 ### Step 3: Isolate the worker (prototype done 2026-11-01)
 
@@ -146,7 +148,7 @@ Before this step (one worker started through `uv run`, no sandbox) builds and pr
 ### Step 5: Deploy
 
 - one container image: Node, the uv-managed Python environment, Chromium with software rendering
-- Postgres, object storage, and the worker sandboxes from step 3
+- SQLite on a disk that outlives deployments, with continuous backups (Litestream to object storage, or scheduled `VACUUM INTO` copies); object storage for meshes and exports; the worker sandboxes from step 3
 - configuration through environment variables (`INFILL_PUBLIC_URL`, `INFILL_HOST` and the rest of `apps/server/src/config.ts`)
 - one app server instance at first
 
@@ -158,7 +160,7 @@ Before this step (one worker started through `uv run`, no sandbox) builds and pr
 
 - **Public model pages:** the community, server-rendered on the same origin, beside the client-only workbench.
 - **Sharing and remixing,** the built-in agent and cost controls (see the concept brief).
-- **More than one app server instance:** shared edit locks, events through a pub/sub, and no undo stack in memory.
+- **More than one app server instance:** shared edit locks, events through a pub/sub, no undo stack in memory, and Postgres instead of the SQLite file (§4).
 
 ## 4. Decisions
 
@@ -167,6 +169,8 @@ Before this step (one worker started through `uv run`, no sandbox) builds and pr
 - **Sign-in: Better Auth** (2026-10-25, after the test below). The constraint that matters most is MCP: Claude Code signs in through OAuth, and the 2026-07-28 spec prefers client ID metadata documents (CIMD) over dynamic client registration. Better Auth keeps users in our database next to what they own, needs no outside account (so Infill stays self-hostable), and its MCP plugin makes our server the OAuth authorization server. The alternative was a hosted provider (Clerk, Auth0, WorkOS).
 
 - **How people sign in** (2026-11-01): email and password always, since they work without any outside service (Infill stays self-hostable), and GitHub and Google where an OAuth app is configured. Magic links wait for an email provider, which email verification and password reset need too.
+
+- **Database: SQLite for the first release** (2026-11-01). The server runs as one instance anyway (edit locks, undo stacks and events are in memory), so SQLite's single writer costs nothing, and a file on the host's disk is one service less to run and secure. Postgres buys several app servers and managed backups; it was tried and works ([#17](https://github.com/infillbuild/infill/pull/17)), and is parked until one server isn't enough. Until then, **the schema and migrations stay database-agnostic** (the rules in architecture.md, under Store), so moving is a dialect switch and not a migration project. The price of SQLite: a persistent disk, continuous backups, and a short restart on each deploy.
 
 **Not decided yet:**
 
