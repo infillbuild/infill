@@ -22,8 +22,8 @@ This document says where the code stands (assessed 2026-10-25, updated as steps 
 
 - **Storage.** File snapshots and meshes are JSON in the database, and the Postgres dialect hasn't been tried. Exports are files in the data folder (`exports/<project>/<token>/`), served by the app server; object storage with signed URLs can take them over.
 - **One server process.** Per-project build locks and undo stacks are in-memory maps in `Workspace`, events go through an in-process bus, and the worker caches the last build. The MCP endpoint keeps no session, but the server as a whole does, so only one instance can run. That is enough for a first launch.
-- **Geometry worker in production.** The prototype (step 3) sandboxes workers locally (macOS's sandbox) and in containers; gVisor hasn't been tried on a Linux host yet, and the app server starts containers through a local Docker CLI.
-- **Agent renders.** Headless Chrome through `playwright-core`, with a SwiftShader fallback for machines without a GPU. The fallback is untested, and hosted containers have no GPU.
+- **Geometry worker in production.** The prototype (step 3) sandboxes workers locally (macOS's sandbox) and in containers, and CI runs the isolation test in gVisor on a Linux host; the app server still starts containers through a local Docker CLI.
+- **Agent renders.** Headless Chrome through `playwright-core`. Hosted containers have no GPU; neither does CI, where Google Chrome renders the smoke test's images in software, complete (they are kept as an artifact of each run).
 - **Deployment.** No container image, CI or deploy configuration. The README assumes uv and Google Chrome are installed on the machine.
 
 ## 2. The path: five steps
@@ -88,12 +88,21 @@ The order puts the changes that touch the most code first, while they are still 
 | docker, 1 CPU (default) | 3.1 s | 714 ms | 229 ms  |
 | docker, 4 CPUs          | 2.9 s | 430 ms | 126 ms  |
 
+And on a GitHub Actions runner (x86_64, 4 vCPUs, slower per core than the Mac; one CPU per container; from CI's sandbox job):
+
+| Runtime                 | Start  | Build   | Preview |
+| ----------------------- | ------ | ------- | ------- |
+| runc (Docker's default) | 9.3 s  | 1208 ms | 343 ms  |
+| runsc (gVisor, systrap) | 15.7 s | 1476 ms | 419 ms  |
+
+gVisor adds about a fifth to builds and previews and passes every isolation check; starting its containers takes longer, which the warm pool hides.
+
 Before this step (one worker started through `uv run`, no sandbox) builds and previews took the same as `off`: the job runs the same code. The sandbox costs little once a worker runs; what costs is starting one, which the warm pool hides. Containers ran in Docker Desktop's Linux VM (arm64): with one CPU a build takes almost twice as long, since OpenCascade meshes on several threads; with four it is as fast as the Mac, and previews faster. `INFILL_WORKER_CPUS` is a sizing choice for step 5 (more CPUs per worker, or more workers).
 
 **The options for hosting:**
 
 - **Containers on the app's host** (the `docker` launcher, Docker's default seccomp profile): what the prototype runs. Cheap and fast, the same image everywhere, but every worker shares the host kernel, so a kernel bug is an escape.
-- **Containers with gVisor** (`runsc` as the container runtime, or `runsc do` without Docker): a kernel in user space between the worker and the host, the same image and launcher (`INFILL_WORKER_RUNTIME=runsc`). Syscall- and I/O-heavy work gets slower; our workers mostly compute. Not measured here (Docker Desktop doesn't ship `runsc`); it needs a Linux host where gVisor can be installed, or a platform that runs on it.
+- **Containers with gVisor** (`runsc` as the container runtime, or `runsc do` without Docker): a kernel in user space between the worker and the host, the same image and launcher (`INFILL_WORKER_RUNTIME=runsc`). Syscall- and I/O-heavy work gets slower; our workers mostly compute. Measured in CI on a Linux host (above): about a fifth slower than plain containers. It needs a Linux host where gVisor can be installed, or a platform that runs on it.
 - **Firecracker microVMs:** a kernel per worker, the strongest isolation of the three; a VM boots in a fraction of a second, but each worker then pays Python and OCCT's start (about 1.5 s here) and its own memory, so they have to stay warm per active user. Needs KVM (bare metal or nested virtualization) or a platform built on it.
 - **A hosted sandbox service:** someone else runs the VMs, billed per second, but every call crosses the network, and a preview's mesh is a few hundred KB to MBs, which a slider drag (about 170 ms now) would feel.
 
@@ -101,7 +110,6 @@ Before this step (one worker started through `uv run`, no sandbox) builds and pr
 
 **Left:**
 
-- try gVisor on a Linux host and measure it against these numbers
 - in production the app server starts workers through the host's container runtime (the Docker socket, or a pod API), not a local Docker CLI; that is part of step 5
 - outside containers the memory watch polls, so a very fast allocation can go past the limit (by up to what it allocates in 250 ms) before it is stopped; the job still fails. Containers enforce theirs exactly
 - warm workers per active user (today: per server), when there are enough users that two workers aren't enough
@@ -139,9 +147,10 @@ Before this step (one worker started through `uv run`, no sandbox) builds and pr
 
 - one container image: Node, the uv-managed Python environment, Chromium with software rendering
 - Postgres, object storage, and the worker sandboxes from step 3
-- CI that runs `typecheck`, `lint`, `smoke` and `ui-smoke`
 - configuration through environment variables (`INFILL_PUBLIC_URL`, `INFILL_HOST` and the rest of `apps/server/src/config.ts`)
 - one app server instance at first
+
+**Landed:** CI (`.github/workflows/ci.yml`, 2026-11-01) on every pull request and push to `main`: typecheck, lint, format and the web build; `owners`, `check-docs`, then `smoke` and `ui-smoke` against a server of its own; and the worker image's isolation test in containers and again in gVisor.
 
 **Done when:** a staging deployment runs the smoke tests against itself.
 

@@ -94,7 +94,7 @@ jobs:
                   sudo tar xjf "$RUNNER_TEMP/gvisor.tar.bz2" -C /usr/local/bin
                   sudo /usr/local/bin/runsc install
                   sudo systemctl restart docker
-                  docker info --format '{{json .Runtimes}}'
+                  docker info --format '{{range $name, $_ := .Runtimes}}{{$name}} {{end}}'
             - name: Isolation in gVisor
               env:
                   INFILL_WORKER_RUNTIME: runsc
