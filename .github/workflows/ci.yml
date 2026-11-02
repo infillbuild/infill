@@ -1,0 +1,101 @@
+# What every change has to pass (step 5 of docs/hosting.md). Actions are pinned to commits of releases at least a week
+# old, like npm's min-release-age.
+name: CI
+
+on:
+    pull_request:
+    push:
+        branches: [main]
+
+concurrency:
+    group: ci-${{ github.ref }}
+    cancel-in-progress: true
+
+permissions:
+    contents: read
+
+jobs:
+    checks:
+        name: Typecheck, lint, format, build
+        runs-on: ubuntu-24.04
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version-file: .nvmrc
+                  cache: npm
+            - run: npm ci
+            - run: npm run typecheck
+            - run: npm run lint
+            - run: npm run format:check
+            - run: npm run build
+
+    server:
+        name: Owners, docs, smoke, UI smoke
+        runs-on: ubuntu-24.04
+        env:
+            # No sandbox on Linux without containers; the sandbox job checks those.
+            INFILL_SANDBOX: "off"
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version-file: .nvmrc
+                  cache: npm
+            - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+              with:
+                  enable-cache: true
+                  cache-dependency-glob: worker/uv.lock
+            - run: npm ci
+            - run: npm run build
+            - run: npm run owners
+            - run: npm run check-docs
+            # A server of its own (Google Chrome, which the runner has, renders for the agent, in software: no GPU here).
+            - name: Start the server
+              run: |
+                  export INFILL_HOME="$RUNNER_TEMP/infill-home"
+                  nohup npm start > "$RUNNER_TEMP/server.log" 2>&1 &
+                  for i in $(seq 1 120); do curl -sf http://localhost:7777/api/config > /dev/null && exit 0; sleep 1; done
+                  cat "$RUNNER_TEMP/server.log"; exit 1
+            - run: npm run smoke -- --images "$RUNNER_TEMP/renders"
+            - run: npm run ui-smoke -- http://localhost:7777
+            - name: Server log
+              if: always()
+              run: cat "$RUNNER_TEMP/server.log" || true
+            - name: Keep the agent's renders
+              if: always()
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: renders
+                  path: ${{ runner.temp }}/renders
+                  if-no-files-found: ignore
+
+    sandbox:
+        name: Worker sandbox (containers, gVisor)
+        runs-on: ubuntu-24.04
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version-file: .nvmrc
+                  cache: npm
+            - run: npm ci
+            - run: npm run worker:image
+            - name: Isolation in containers
+              run: npm run isolation -- --sandbox docker
+            # gVisor (runsc) as the container runtime: what step 3 recommends for hosting.
+            - name: Install gVisor
+              env:
+                  GVISOR: "20261019.0"
+                  SHA512: 7cbc2aeeee809dcccfb40e612504a1b76f2c119790cee59e482f7b35428cccc4f71705e7e322442d07d1f7d29b5d9e72e31319fc3088d6dcbec9fc7c1f0d8881
+              run: |
+                  curl -fsSLo "$RUNNER_TEMP/gvisor.tar.bz2" "https://storage.googleapis.com/gvisor/releases/release/$GVISOR/x86_64/gvisor.tar.bz2"
+                  echo "$SHA512  $RUNNER_TEMP/gvisor.tar.bz2" | sha512sum -c -
+                  sudo tar xjf "$RUNNER_TEMP/gvisor.tar.bz2" -C /usr/local/bin
+                  sudo /usr/local/bin/runsc install
+                  sudo systemctl restart docker
+                  docker info --format '{{range $name, $_ := .Runtimes}}{{$name}} {{end}}'
+            - name: Isolation in gVisor
+              env:
+                  INFILL_WORKER_RUNTIME: runsc
+              run: npm run isolation -- --sandbox docker
