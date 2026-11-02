@@ -15,9 +15,10 @@ export class ApiError extends Error {
 
 /**
  * Where the API lives. Same origin in the browser; server-side loaders (public pages, later) need an absolute URL.
- * Requests carry cookies, so a session cookie works once there is sign-in.
+ * Requests carry cookies, so a session cookie works once there is sign-in. An empty setting counts as unset, as in the
+ * server's config.
  */
-const BASE = import.meta.env.SSR ? (process.env.INFILL_API_URL ?? `http://localhost:${process.env.INFILL_PORT ?? 7777}`) : "";
+const BASE = import.meta.env.SSR ? process.env.INFILL_API_URL || `http://localhost:${process.env.INFILL_PORT || 7777}` : "";
 
 export function apiUrl(path: string): string {
     return `${BASE}${path}`;

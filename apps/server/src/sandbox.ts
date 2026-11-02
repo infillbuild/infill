@@ -53,7 +53,7 @@ function workerEnv(scratch: string): NodeJS.ProcessEnv {
         PYTHONDONTWRITEBYTECODE: "1",
         PYTHONNOUSERSITE: "1",
     };
-    for (const key of ["INFILL_BAMBU_PROFILES", "INFILL_DEBUG_WORKER"]) if (process.env[key]) env[key] = process.env[key];
+    if (config.bambuProfiles) env.INFILL_BAMBU_PROFILES = config.bambuProfiles;
     return env;
 }
 
@@ -79,7 +79,7 @@ function macosProfile(py: Python, scratch: string): string {
     const home = fs.realpathSync(os.homedir());
     const readable = [py.prefix, py.basePrefix, fs.realpathSync(path.join(config.workerDir, "src")), scratch, path.join(home, "Library/Fonts")];
     readable.push(path.join(home, "Library/Application Support/BambuStudio/system"));
-    if (process.env.INFILL_BAMBU_PROFILES) readable.push(path.resolve(process.env.INFILL_BAMBU_PROFILES));
+    if (config.bambuProfiles) readable.push(path.resolve(config.bambuProfiles));
     const private_ = ["/private/var/folders", "/private/tmp", "/Volumes", home].map((p) => `(subpath ${q(p)})`).join(" ");
     return [
         "(version 1)",

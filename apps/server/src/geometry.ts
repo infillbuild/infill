@@ -289,7 +289,7 @@ class WorkerProcess {
                     this.stderrTail.push(line);
                     if (this.stderrTail.length > 50) this.stderrTail.shift();
                     // Startup output shows; later output only with INFILL_DEBUG_WORKER.
-                    if (process.env.INFILL_DEBUG_WORKER || !started) this.log.info(`[worker ${this.index}] ${line}`);
+                    if (config.debugWorker || !started) this.log.info(`[worker ${this.index}] ${line}`);
                 });
 
                 proc.on("error", (err) => {

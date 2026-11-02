@@ -2,18 +2,41 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import type { SignInProvider } from "@infill/schemas";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "../../..");
 
+/** A setting from the environment (or .env, see env.ts). An empty value counts as unset, as `KEY=` in a .env file means. */
+function setting(name: string): string | undefined {
+    const value = process.env[name]?.trim();
+    return value ? value : undefined;
+}
+
+function numberSetting(name: string, fallback: number): number {
+    const value = setting(name);
+    if (value === undefined) return fallback;
+    const number = Number(value);
+    if (!Number.isFinite(number)) throw new Error(`${name} must be a number, not "${value}"`);
+    return number;
+}
+
+/** A social provider's OAuth app (INFILL_GITHUB_CLIENT_ID and INFILL_GITHUB_CLIENT_SECRET, likewise Google), if configured. */
+function oauthApp(provider: SignInProvider) {
+    const prefix = `INFILL_${provider.toUpperCase()}`;
+    const clientId = setting(`${prefix}_CLIENT_ID`);
+    const clientSecret = setting(`${prefix}_CLIENT_SECRET`);
+    return clientId && clientSecret ? { clientId, clientSecret } : undefined;
+}
+
 function defaultDataDir(appName: string): string {
     if (process.platform === "darwin") return path.join(os.homedir(), "Library", "Application Support", appName);
-    return path.join(process.env.XDG_DATA_HOME ?? path.join(os.homedir(), ".local", "share"), appName.toLowerCase());
+    return path.join(setting("XDG_DATA_HOME") ?? path.join(os.homedir(), ".local", "share"), appName.toLowerCase());
 }
 
 /** How geometry workers start (sandbox.ts): macOS's sandbox where there is one, else directly; docker for hosting. */
 function sandboxMode(): "off" | "macos" | "docker" {
-    const mode = process.env.INFILL_SANDBOX ?? (process.platform === "darwin" && fs.existsSync("/usr/bin/sandbox-exec") ? "macos" : "off");
+    const mode = setting("INFILL_SANDBOX") ?? (process.platform === "darwin" && fs.existsSync("/usr/bin/sandbox-exec") ? "macos" : "off");
     if (mode !== "off" && mode !== "macos" && mode !== "docker") throw new Error(`INFILL_SANDBOX must be off, macos or docker, not "${mode}"`);
     return mode;
 }
@@ -26,13 +49,13 @@ const hostList = (value: string | undefined) =>
         .map((h) => h.trim().toLowerCase())
         .filter(Boolean);
 
-const port = Number(process.env.INFILL_PORT ?? 7777);
-const host = process.env.INFILL_HOST ?? "127.0.0.1";
-const publicUrl = (process.env.INFILL_PUBLIC_URL ?? `http://localhost:${port}`).replace(/\/+$/, "");
+const port = numberSetting("INFILL_PORT", 7777);
+const host = setting("INFILL_HOST") ?? "127.0.0.1";
+const publicUrl = (setting("INFILL_PUBLIC_URL") ?? `http://localhost:${port}`).replace(/\/+$/, "");
 const publicHost = new URL(publicUrl).hostname;
-const extraHosts = hostList(process.env.INFILL_ALLOWED_HOSTS);
-const dataDir = process.env.INFILL_HOME ?? defaultDataDir("Infill");
-const webDist = process.env.INFILL_WEB_DIST ?? path.join(repoRoot, "apps", "web", "dist");
+const extraHosts = hostList(setting("INFILL_ALLOWED_HOSTS"));
+const dataDir = setting("INFILL_HOME") ?? defaultDataDir("Infill");
+const webDist = setting("INFILL_WEB_DIST") ?? path.join(repoRoot, "apps", "web", "dist");
 
 export const config = {
     port,
@@ -48,7 +71,7 @@ export const config = {
     repoRoot,
     workerDir: path.join(repoRoot, "worker"),
     /** Development (npm run dev): Vite runs inside the server and serves the web app from source with HMR. */
-    dev: process.env.INFILL_DEV === "1",
+    dev: setting("INFILL_DEV") === "1",
     webRoot: path.join(repoRoot, "apps", "web"),
     /** The built web app. Override to test a build without touching the one a running server serves. */
     webDist,
@@ -56,19 +79,29 @@ export const config = {
     webClientDir: path.join(webDist, "client"),
     /** The built TanStack Start server, which renders the pages. */
     webServerEntry: path.join(webDist, "server", "server.js"),
-    uv: process.env.INFILL_UV ?? "uv",
-    python: process.env.INFILL_PYTHON ?? "3.12",
+    uv: setting("INFILL_UV") ?? "uv",
+    python: setting("INFILL_PYTHON") ?? "3.12",
     /** Optional Chrome/Chromium binary for agent renders (default: installed Google Chrome). */
-    chromePath: process.env.INFILL_CHROME ?? null,
-    buildTimeoutMs: Number(process.env.INFILL_BUILD_TIMEOUT_MS ?? 120_000),
+    chromePath: setting("INFILL_CHROME") ?? null,
+    buildTimeoutMs: numberSetting("INFILL_BUILD_TIMEOUT_MS", 120_000),
     /** Geometry workers: how many run at once (one job each), how they are sandboxed, and each one's memory limit. */
-    workers: Number(process.env.INFILL_WORKERS ?? 2),
+    workers: numberSetting("INFILL_WORKERS", 2),
     sandbox: sandboxMode(),
-    workerMemoryMb: Number(process.env.INFILL_WORKER_MEMORY_MB ?? 2048),
+    workerMemoryMb: numberSetting("INFILL_WORKER_MEMORY_MB", 2048),
     /** With INFILL_SANDBOX=docker: the worker image, CPUs per container and the container runtime (runsc for gVisor). */
-    workerImage: process.env.INFILL_WORKER_IMAGE ?? "infill-worker:dev",
-    workerCpus: Number(process.env.INFILL_WORKER_CPUS ?? 1),
-    workerRuntime: process.env.INFILL_WORKER_RUNTIME ?? null,
+    workerImage: setting("INFILL_WORKER_IMAGE") ?? "infill-worker:dev",
+    workerCpus: numberSetting("INFILL_WORKER_CPUS", 1),
+    workerRuntime: setting("INFILL_WORKER_RUNTIME") ?? null,
     /** Sign-in required (INFILL_SIGN_IN=1): the browser API needs a session. Off, every request is the built-in local user. */
-    signIn: process.env.INFILL_SIGN_IN === "1",
+    signIn: setting("INFILL_SIGN_IN") === "1",
+    /** OAuth apps for "Continue with GitHub" and "with Google", where configured. */
+    oauthApps: { github: oauthApp("github"), google: oauthApp("google") },
+    /** Signs sessions and OAuth requests. Unset, auth.ts generates one into the data folder. */
+    authSecret: setting("BETTER_AUTH_SECRET") ?? null,
+    /** Log level (INFILL_LOG=debug shows Fastify's own detail). */
+    logLevel: setting("INFILL_LOG") ?? "info",
+    /** Bambu Studio's `BBL` system profiles folder, for the 3MF export (default: the installed Bambu Studio's). */
+    bambuProfiles: setting("INFILL_BAMBU_PROFILES") ?? null,
+    /** Print the workers' stderr after startup too. */
+    debugWorker: setting("INFILL_DEBUG_WORKER") !== undefined,
 };
