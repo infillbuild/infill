@@ -135,12 +135,36 @@
     background: var(--ground);
     border-bottom: 1px solid var(--rule);
 }
+/* The header's rule is the sheet's first rule: the nodes where the rails cross it sit here, and the first section has none. */
+.site main .sheet > .sec:first-child {
+    border-top: 0;
+}
+.site main .sheet > .sec:first-child::before,
+.site main .sheet > .sec:first-child::after {
+    content: none;
+}
 .site .site-header .sheet {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 16px;
     padding: 14px clamp(16px, 4vw, 56px);
+}
+.site .site-header .sheet::before,
+.site .site-header .sheet::after {
+    content: "";
+    position: absolute;
+    bottom: -4px;
+    width: 5px;
+    height: 5px;
+    background: var(--node);
+}
+.site .site-header .sheet::before {
+    left: -3px;
+}
+.site .site-header .sheet::after {
+    right: -3px;
 }
 .site .brand {
     font-weight: 800;
