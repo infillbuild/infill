@@ -12,7 +12,7 @@ __pycache__/
 .claude/*
 !.claude/skills/
 
-# Marketing context and research: links to the private infillbuild/marketing repo, whose skills load as a plugin
+# Marketing context and research, linked in locally
 .agents/product-marketing.md
 .agents/research
 
