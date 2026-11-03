@@ -1,0 +1,364 @@
+import * as THREE from "three";
+import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
+import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
+import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
+import { EVERYTHING, LAYER_HEIGHT, NOTHING } from "@/features/site/scene/constants";
+import { contourAt, type MeshAsset, type PartAsset } from "@/features/site/scene/mesh-asset";
+
+// The site's drawing of a part being printed. What is already printed (below the current layer) is a solid rendered as
+// 1-bit ordered dither that fades into the page toward the edges; what is still to print is a hairline wireframe of the
+// part's real B-rep edges, hidden edges dashed; the current layer is a contour in the accent color.
+//
+// Draw order (renderOrder): 1 depth of the printed volume, 2 contact shadow, 3 dithered printed volume, 4 depth of the
+// unprinted volume, 5 hidden edges, 6 visible edges, 7 layer contour.
+
+export type Palette = { ink: string; hidden: string; accent: string };
+export const LIGHT: Palette = { ink: "#15181c", hidden: "#9aa2ad", accent: "#3d84ea" };
+export const DARK: Palette = { ink: "#e6e9ec", hidden: "#4a525c", accent: "#5a98f3" };
+
+export type Frame = {
+    /** Where the layer contour reaches furthest right on screen, in CSS px from the canvas's top left. Null with no contour. */
+    anchor: { x: number; y: number } | null;
+};
+
+type PartView = {
+    asset: PartAsset;
+    group: THREE.Group;
+    layer: { value: number };
+    edgeMaterials: LineMaterial[];
+    contour: LineSegments2;
+    contourLayer: number;
+    contourPoints: number[];
+};
+
+const BAYER = /* glsl */ `
+    float bayer4(vec2 cell) {
+        const float m[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+        vec2 q = mod(cell, 4.0);
+        return (m[int(q.x) + int(q.y) * 4] + 0.5) / 16.0;
+    }
+`;
+
+const WORLD_VERTEX = /* glsl */ `
+    varying vec3 vWorld;
+    varying vec3 vNormalW;
+    void main() {
+        vec4 world = modelMatrix * vec4(position, 1.0);
+        vWorld = world.xyz;
+        vNormalW = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * world;
+    }
+`;
+
+export class PrintScene {
+    readonly renderer: THREE.WebGLRenderer;
+    private scene = new THREE.Scene();
+    private camera = new THREE.OrthographicCamera();
+    private model = new THREE.Group();
+    private parts: PartView[] = [];
+    private palette: Palette;
+    private shared = {
+        uPixel: { value: 2 },
+        uCenter: { value: new THREE.Vector2() },
+        uRadius: { value: 400 },
+        uLight: { value: new THREE.Vector3(0, 0, 1) },
+    };
+    private size = new THREE.Vector2(1, 1);
+    private center = new THREE.Vector3();
+    private radius = 1;
+    private viewDir = new THREE.Vector3(-1.3, -1.15, 0.95).normalize(); // front three-quarter: the lip faces the viewer
+    private turn = 0;
+    /** Fraction of the canvas's shorter side the model's bounding sphere spans. */
+    private fill: number;
+
+    constructor(canvas: HTMLCanvasElement, asset: MeshAsset, palette: Palette, options: { fill?: number; dither?: number } = {}) {
+        this.palette = palette;
+        this.fill = options.fill ?? 0.82;
+        this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, premultipliedAlpha: false });
+        this.renderer.setClearColor(0x000000, 0);
+        this.shared.uPixel.value = options.dither ?? 2;
+        this.camera.up.set(0, 0, 1);
+
+        asset.box.getCenter(this.center);
+        this.radius = asset.box.getSize(new THREE.Vector3()).length() / 2;
+        this.model.position.copy(this.center).multiplyScalar(-1);
+        const pivot = new THREE.Group();
+        pivot.add(this.model);
+        pivot.position.copy(this.center);
+        this.pivot = pivot;
+        this.scene.add(pivot);
+        this.scene.add(this.shadow(asset));
+
+        for (const part of asset.parts) this.parts.push(this.part(part));
+    }
+
+    private pivot: THREE.Group;
+
+    /** The model's turn about its vertical axis, radians. */
+    setTurn(angle: number) {
+        this.turn = angle;
+        this.pivot.rotation.z = angle;
+    }
+
+    /** One layer height for every part (the hero). */
+    setLayer(h: number) {
+        for (let i = 0; i < this.parts.length; i++) this.setPartLayer(i, h);
+    }
+
+    setPartLayer(index: number, h: number) {
+        const part = this.parts[index]!;
+        part.layer.value = h;
+        part.group.visible = h > NOTHING;
+    }
+
+    indexOf(name: string): number {
+        return this.parts.findIndex((p) => p.asset.name === name);
+    }
+
+    get partCount() {
+        return this.parts.length;
+    }
+
+    partRange(index: number): [number, number] {
+        const { asset } = this.parts[index]!;
+        return [asset.zMin, asset.zMax];
+    }
+
+    get height(): [number, number] {
+        return [Math.min(...this.parts.map((p) => p.asset.zMin)), Math.max(...this.parts.map((p) => p.asset.zMax))];
+    }
+
+    resize(width: number, height: number) {
+        const ratio = Math.min(window.devicePixelRatio || 1, 2);
+        this.renderer.setPixelRatio(ratio);
+        this.renderer.setSize(width, height, false);
+        this.size.set(width, height);
+        this.shared.uPixel.value = 2 * ratio;
+        for (const part of this.parts) {
+            for (const m of part.edgeMaterials) m.resolution.set(width, height);
+            part.contour.material.resolution.set(width, height);
+        }
+        const half = this.radius / this.fill;
+        const aspect = width / height;
+        const [w, h] = aspect >= 1 ? [half * aspect, half] : [half, half / aspect];
+        Object.assign(this.camera, { left: -w, right: w, top: h, bottom: -h, near: -this.radius * 10, far: this.radius * 10 });
+        this.camera.updateProjectionMatrix();
+    }
+
+    render(): Frame {
+        this.camera.position.copy(this.center).addScaledVector(this.viewDir, this.radius * 3);
+        this.camera.lookAt(this.center);
+        this.camera.updateMatrixWorld();
+        this.scene.updateMatrixWorld();
+
+        // Light from the upper left of the view, so the top reads light and the sides darker.
+        const light = new THREE.Vector3(-0.55, 0.75, 0.6).normalize().applyQuaternion(this.camera.quaternion);
+        this.shared.uLight.value.copy(light);
+        const ratio = this.renderer.getPixelRatio();
+        const c = this.center.clone().project(this.camera);
+        this.shared.uCenter.value.set(((c.x + 1) / 2) * this.size.x * ratio, ((c.y + 1) / 2) * this.size.y * ratio);
+        this.shared.uRadius.value = Math.min(this.size.x, this.size.y) * ratio * 0.62;
+
+        let anchor: Frame["anchor"] = null;
+        const p = new THREE.Vector3();
+        for (const part of this.parts) {
+            this.updateContour(part);
+            const pts = part.contourPoints;
+            if (!part.contour.visible) continue;
+            for (let i = 0; i < pts.length; i += 3) {
+                p.fromArray(pts, i).applyMatrix4(part.group.matrixWorld).project(this.camera);
+                const x = ((p.x + 1) / 2) * this.size.x;
+                if (!anchor || x > anchor.x) anchor = { x, y: ((1 - p.y) / 2) * this.size.y };
+            }
+        }
+        this.renderer.render(this.scene, this.camera);
+        return { anchor };
+    }
+
+    dispose() {
+        this.scene.traverse((o) => {
+            const mesh = o as THREE.Mesh;
+            if (mesh.material) (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).forEach((m) => m.dispose());
+        });
+        for (const part of this.parts) part.asset.geometry.dispose();
+        this.renderer.dispose();
+    }
+
+    private updateContour(part: PartView) {
+        const h = part.layer.value;
+        const inside = h > part.asset.zMin && h < part.asset.zMax;
+        part.contour.visible = inside;
+        if (!inside) return;
+        // Recut only when the layer changes, a printer's layer at a time.
+        const layer = Math.round(h / LAYER_HEIGHT);
+        if (layer === part.contourLayer) return;
+        part.contourLayer = layer;
+        part.contourPoints.length = 0;
+        contourAt(part.asset, h, part.contourPoints);
+        const geometry = part.contour.geometry;
+        geometry.setPositions(part.contourPoints.length ? part.contourPoints : [0, 0, 0, 0, 0, 0]);
+    }
+
+    private part(asset: PartAsset): PartView {
+        const group = new THREE.Group();
+        this.model.add(group);
+        const layer = { value: EVERYTHING };
+        const offset = { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 };
+
+        // 1: depth of the printed volume, both sides, so dither gaps never let hidden edges through.
+        const printedDepth = new THREE.ShaderMaterial({
+            ...offset,
+            side: THREE.DoubleSide,
+            colorWrite: false,
+            uniforms: { uLayer: layer },
+            vertexShader: WORLD_VERTEX,
+            fragmentShader: /* glsl */ `
+                uniform float uLayer;
+                varying vec3 vWorld;
+                void main() { if (vWorld.z > uLayer) discard; gl_FragColor = vec4(0.0); }
+            `,
+        });
+        // 3: the printed volume as dither. Back faces show through the cut: shade them as the flat top of the print.
+        const dither = (side: THREE.Side, cap: boolean) =>
+            new THREE.ShaderMaterial({
+                ...offset,
+                side,
+                depthWrite: false,
+                depthFunc: THREE.LessEqualDepth,
+                uniforms: { uLayer: layer, uInk: { value: new THREE.Color(this.palette.ink) }, uCap: { value: cap ? 1 : 0 }, ...this.shared },
+                vertexShader: WORLD_VERTEX,
+                fragmentShader: /* glsl */ `
+                    uniform float uLayer;
+                    uniform vec3 uInk;
+                    uniform float uCap;
+                    uniform float uPixel;
+                    uniform vec2 uCenter;
+                    uniform float uRadius;
+                    uniform vec3 uLight;
+                    varying vec3 vWorld;
+                    varying vec3 vNormalW;
+                    ${BAYER}
+                    void main() {
+                        if (vWorld.z > uLayer) discard;
+                        float lit = uCap > 0.5 ? max(uLight.z, 0.0) : max(dot(normalize(vNormalW), uLight), 0.0);
+                        float density = mix(0.9, 0.1, lit);
+                        float fade = clamp(1.45 - length(gl_FragCoord.xy - uCenter) / uRadius, 0.0, 1.0);
+                        if (density * fade <= bayer4(floor(gl_FragCoord.xy / uPixel))) discard;
+                        gl_FragColor = vec4(uInk, 1.0);
+                    }
+                `,
+            });
+        // 4: depth of the unprinted volume: it hides edges behind it, but nothing of it is drawn.
+        const unprintedDepth = new THREE.ShaderMaterial({
+            ...offset,
+            side: THREE.FrontSide,
+            colorWrite: false,
+            uniforms: { uLayer: layer },
+            vertexShader: WORLD_VERTEX,
+            fragmentShader: /* glsl */ `
+                uniform float uLayer;
+                varying vec3 vWorld;
+                void main() { if (vWorld.z <= uLayer) discard; gl_FragColor = vec4(0.0); }
+            `,
+        });
+
+        const add = (material: THREE.Material, order: number) => {
+            const mesh = new THREE.Mesh(asset.geometry, material);
+            mesh.renderOrder = order;
+            mesh.frustumCulled = false;
+            group.add(mesh);
+        };
+        add(printedDepth, 1);
+        add(dither(THREE.FrontSide, false), 3);
+        add(dither(THREE.BackSide, true), 3);
+        add(unprintedDepth, 4);
+
+        // 5 and 6: the B-rep edges. Hidden ones only above the layer (the dither already shows the printed volume), dashed.
+        const edgeGeometry = new LineSegmentsGeometry().setPositions(asset.edges);
+        const edgeMaterials: LineMaterial[] = [];
+        const edges = (hidden: boolean) => {
+            const material = new LineMaterial({
+                color: hidden ? this.palette.hidden : this.palette.ink,
+                linewidth: 1,
+                dashed: hidden,
+                dashSize: 1.4,
+                gapSize: 1.4,
+                depthWrite: false,
+                depthFunc: hidden ? THREE.GreaterDepth : THREE.LessEqualDepth,
+            });
+            clipLines(material, layer, hidden);
+            const lines = new LineSegments2(edgeGeometry, material);
+            if (hidden) lines.computeLineDistances();
+            lines.renderOrder = hidden ? 5 : 6;
+            lines.frustumCulled = false;
+            group.add(lines);
+            edgeMaterials.push(material);
+        };
+        edges(true);
+        edges(false);
+
+        // 7: the current layer.
+        const contour = new LineSegments2(
+            new LineSegmentsGeometry(),
+            new LineMaterial({ color: this.palette.accent, linewidth: 2, depthTest: false, depthWrite: false }),
+        );
+        contour.renderOrder = 7;
+        contour.frustumCulled = false;
+        contour.visible = false;
+        group.add(contour);
+
+        return { asset, group, layer, edgeMaterials, contour, contourLayer: NaN, contourPoints: [] };
+    }
+
+    private shadow(asset: MeshAsset): THREE.Mesh {
+        const size = asset.box.getSize(new THREE.Vector3());
+        const r = Math.max(size.x, size.y) * 0.75;
+        const geometry = new THREE.PlaneGeometry(r * 2.4, r * 2.4);
+        const material = new THREE.ShaderMaterial({
+            depthWrite: false,
+            uniforms: { uInk: { value: new THREE.Color(this.palette.ink) }, uR: { value: r }, ...this.shared },
+            vertexShader: /* glsl */ `
+                varying vec2 vLocal;
+                void main() { vLocal = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+            `,
+            fragmentShader: /* glsl */ `
+                uniform vec3 uInk;
+                uniform float uR;
+                uniform float uPixel;
+                varying vec2 vLocal;
+                ${BAYER}
+                void main() {
+                    float d = 0.32 * (1.0 - smoothstep(0.0, uR, length(vLocal * vec2(1.0, 1.25))));
+                    if (d <= bayer4(floor(gl_FragCoord.xy / uPixel))) discard;
+                    gl_FragColor = vec4(uInk, 1.0);
+                }
+            `,
+        });
+        const mesh = new THREE.Mesh(geometry, material);
+        mesh.position.set(this.center.x, this.center.y, asset.box.min.z - 0.05);
+        mesh.renderOrder = 2;
+        mesh.frustumCulled = false;
+        return mesh;
+    }
+}
+
+/** Teach a fat-line material the layer: hidden edges only above it. */
+function clipLines(material: LineMaterial, layer: { value: number }, hidden: boolean) {
+    material.onBeforeCompile = (shader) => {
+        shader.uniforms.uLayer = layer;
+        shader.vertexShader = shader.vertexShader.replace(
+            "void main() {",
+            `varying float vZ;
+            void main() {
+                vZ = (modelMatrix * vec4(position.y < 0.5 ? instanceStart : instanceEnd, 1.0)).z;`,
+        );
+        shader.fragmentShader = shader.fragmentShader.replace(
+            "void main() {",
+            `uniform float uLayer;
+            varying float vZ;
+            void main() {
+                ${hidden ? "if (vZ <= uLayer) discard;" : ""}`,
+        );
+    };
+    material.customProgramCacheKey = () => (hidden ? "site-edge-hidden" : "site-edge");
+}

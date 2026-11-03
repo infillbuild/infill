@@ -1,0 +1,63 @@
+import { useEffect, useState } from "react";
+
+// Real slicer infill patterns, one at a time, filling the closing wordmark.
+const PATTERNS = [
+    { id: "gyroid", name: "Gyroid", density: "15%" },
+    { id: "honeycomb", name: "Honeycomb", density: "20%" },
+    { id: "grid", name: "Grid", density: "15%" },
+    { id: "triangles", name: "Triangles", density: "20%" },
+    { id: "lines", name: "Lines", density: "10%" },
+] as const;
+const CYCLE_MS = 3500;
+
+/** The closing wordmark, cropped by the bottom of the page, filled with an infill pattern that changes every few seconds. */
+export function Wordmark() {
+    const [index, setIndex] = useState(0);
+    useEffect(() => {
+        if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        const timer = setInterval(() => setIndex((i) => (i + 1) % PATTERNS.length), CYCLE_MS);
+        return () => clearInterval(timer);
+    }, []);
+    const pattern = PATTERNS[index] ?? PATTERNS[0];
+
+    return (
+        <div className="wordmark">
+            <p className="wordmark-label" aria-hidden="true">
+                <span>INFILL</span>
+                <span>
+                    {pattern.name.toUpperCase()} · {pattern.density}
+                </span>
+            </p>
+            <svg viewBox="0 0 1000 250" role="img" aria-label="Infill">
+                <defs>
+                    <pattern id="wm-grid" width="22" height="22" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                        <path d="M0 0H22M0 0V22" />
+                    </pattern>
+                    <pattern id="wm-gyroid" width="40" height="40" patternUnits="userSpaceOnUse">
+                        <path d="M0 20 C10 4 10 4 20 20 S30 36 40 20 M20 0 C4 10 4 10 20 20 S36 30 20 40" />
+                    </pattern>
+                    <pattern id="wm-honeycomb" width="20" height="34.64" patternUnits="userSpaceOnUse">
+                        <path d="M10 0 L20 5.77 V17.32 L10 23.09 L0 17.32 V5.77 Z M10 23.09 V34.64" />
+                    </pattern>
+                    <pattern id="wm-triangles" width="24" height="41.57" patternUnits="userSpaceOnUse">
+                        <path d="M0 0 H24 M0 20.78 H24 M0 41.57 H24 M0 41.57 L24 0 M-12 20.78 L0 0 M12 41.57 L36 0 M0 0 L24 41.57 M-12 20.78 L0 41.57 M12 0 L36 41.57" />
+                    </pattern>
+                    <pattern id="wm-lines" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+                        <path d="M0 0H14" />
+                    </pattern>
+                    <clipPath id="wm-clip">
+                        <text x="-8" y="318">
+                            infill
+                        </text>
+                    </clipPath>
+                </defs>
+                <g clipPath="url(#wm-clip)">
+                    <rect width="1000" height="250" fill={`url(#wm-${pattern.id})`} />
+                </g>
+                <text x="-8" y="318" className="wordmark-outline">
+                    infill
+                </text>
+            </svg>
+        </div>
+    );
+}

@@ -1,10 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { Landing } from "@/features/site/Landing";
 
-// The landing page: a stand-in, without design or copy yet.
 export const Route = createFileRoute("/_site/")({
-    component: LandingPage,
+    component: Landing,
 });
-
-function LandingPage() {
-    return <h1>Infill</h1>;
-}
