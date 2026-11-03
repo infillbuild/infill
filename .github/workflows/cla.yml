@@ -1,0 +1,35 @@
+# Outside contributors sign CLA.md by replying to their pull request; .github/scripts/cla.cjs does the work. Both events run
+# the workflow and script from the default branch with write access, so nothing here may check out or run the pull
+# request's code. Actions are pinned like in ci.yml.
+name: CLA
+
+on:
+    pull_request_target:
+        types: [opened, reopened, synchronize]
+    issue_comment:
+        types: [created]
+
+permissions:
+    actions: write # rerun the check after someone signs
+    contents: write # the signatures on the cla-signatures branch
+    issues: write
+    pull-requests: write
+
+jobs:
+    cla:
+        name: CLA
+        # Comments only matter when they could be the signing sentence; contains() ignores case.
+        if: github.event_name == 'pull_request_target' || (github.event.issue.pull_request && contains(github.event.comment.body, 'I have read the CLA'))
+        # No concurrency group: a queued run it replaced could be someone's signature. Writes retry on conflict instead.
+        runs-on: ubuntu-24.04
+        steps:
+            # The default branch, for the script: on these events checkout never gets the pull request's code.
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  sparse-checkout: .github/scripts
+                  persist-credentials: false
+            - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+              with:
+                  script: |
+                      const cla = require("./.github/scripts/cla.cjs");
+                      await cla({ github, context, core });
