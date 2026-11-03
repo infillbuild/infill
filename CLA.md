@@ -38,7 +38,7 @@ Apart from the licenses in this agreement, you keep all rights to your Contribut
 
 ## 8. Governing law
 
-This agreement is governed by the laws of the State of Delaware, USA, without regard to its conflict-of-laws rules, and by the federal laws of the United States.
+This agreement is governed by the laws of the State of California, USA, without regard to its conflict-of-laws rules, and by the federal laws of the United States.
 
 ## 9. How you agree
 
