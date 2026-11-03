@@ -155,7 +155,7 @@
 .site .site-header .sheet::after {
     content: "";
     position: absolute;
-    bottom: -4px;
+    bottom: -3px;
     width: 5px;
     height: 5px;
     background: var(--node);
