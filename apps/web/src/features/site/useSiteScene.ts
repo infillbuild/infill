@@ -40,8 +40,44 @@ export function useSiteScene(canvas: RefObject<HTMLCanvasElement | null>, { url,
             resize();
             if (reduced && step) step(0, true);
         });
+        // Drag left/right to turn the model; it coasts a little after letting go. Vertical swipes still scroll (touch-action).
+        const RADIANS_PER_PX = 0.009;
+        let dragging: number | null = null;
+        let lastX = 0;
+        let velocity = 0;
+        const down = (e: PointerEvent) => {
+            if (!scene || (e.pointerType === "mouse" && e.button !== 0)) return;
+            dragging = e.pointerId;
+            lastX = e.clientX;
+            velocity = 0;
+            el.setPointerCapture(e.pointerId);
+            el.classList.add("dragging");
+        };
+        const move = (e: PointerEvent) => {
+            if (!scene || e.pointerId !== dragging) return;
+            const delta = (e.clientX - lastX) * RADIANS_PER_PX;
+            lastX = e.clientX;
+            velocity = delta;
+            scene.spin(delta);
+            if (reduced) step?.(0, true);
+        };
+        const up = (e: PointerEvent) => {
+            if (e.pointerId !== dragging) return;
+            dragging = null;
+            if (reduced) velocity = 0;
+            el.classList.remove("dragging");
+        };
+        el.addEventListener("pointerdown", down);
+        el.addEventListener("pointermove", move);
+        el.addEventListener("pointerup", up);
+        el.addEventListener("pointercancel", up);
+
         const tick = (now: number) => {
             if (!step || !visible) return;
+            if (dragging === null && Math.abs(velocity) > 1e-4) {
+                scene?.spin(velocity);
+                velocity *= 0.92;
+            }
             step(now - t0 - paused, false);
             raf = requestAnimationFrame(tick);
         };
@@ -81,6 +117,10 @@ export function useSiteScene(canvas: RefObject<HTMLCanvasElement | null>, { url,
             cancelAnimationFrame(raf);
             resizer.disconnect();
             watcher.disconnect();
+            el.removeEventListener("pointerdown", down);
+            el.removeEventListener("pointermove", move);
+            el.removeEventListener("pointerup", up);
+            el.removeEventListener("pointercancel", up);
             scene?.dispose();
         };
     }, [canvas, url, palette, fill]);

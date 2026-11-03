@@ -94,11 +94,19 @@ export class PrintScene {
 
     private pivot: THREE.Group;
 
-    /** The model's turn about its vertical axis, radians. */
+    /** The model's turn about its vertical axis, radians (the scene's own motion). */
     setTurn(angle: number) {
         this.turn = angle;
-        this.pivot.rotation.z = angle;
+        this.pivot.rotation.z = this.turn + this.spun;
     }
+
+    /** Turn by hand, on top of the scene's own motion, radians. */
+    spin(delta: number) {
+        this.spun += delta;
+        this.pivot.rotation.z = this.turn + this.spun;
+    }
+
+    private spun = 0;
 
     /** One layer height for every part (the hero). */
     setLayer(h: number) {

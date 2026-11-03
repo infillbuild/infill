@@ -280,6 +280,16 @@
     height: 100%;
     display: block;
 }
+.site .hero-canvas,
+.site .band-canvas {
+    cursor: grab;
+    touch-action: pan-y;
+    user-select: none;
+}
+.site .hero-canvas.dragging,
+.site .band-canvas.dragging {
+    cursor: grabbing;
+}
 .site .callout {
     position: absolute;
     top: 0;
