@@ -12,6 +12,10 @@ __pycache__/
 .claude/*
 !.claude/skills/
 
+# Marketing context and research, linked in locally
+.agents/product-marketing.md
+.agents/research
+
 # TanStack Router build cache
 .tanstack/
 
