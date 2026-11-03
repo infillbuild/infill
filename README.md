@@ -149,3 +149,9 @@ The server takes its settings from environment variables. `npm run dev` and `npm
 | `INFILL_CHROME`                      | installed Google Chrome                                 | Chrome/Chromium binary for agent renders                                                             |
 | `INFILL_DEBUG_WORKER`                | unset                                                   | Print worker stderr                                                                                  |
 | `INFILL_WEB_DIST`                    | `apps/web/dist`                                         | Built web app to serve (e.g. a test build next to a running server)                                  |
+
+## License
+
+Infill is licensed under the [GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`). If you run a modified version as a service, you have to offer its source code to the people who use it.
+
+The helper library that model scripts import ([`worker/src/infill`](worker/src/infill)) is under the [MIT license](worker/src/infill/LICENSE), so the models you write with it are yours to license however you like.

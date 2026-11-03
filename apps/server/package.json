@@ -2,6 +2,7 @@
     "name": "@infill/server",
     "version": "0.1.0",
     "private": true,
+    "license": "AGPL-3.0-only",
     "type": "module",
     "scripts": {
         "dev": "INFILL_DEV=1 tsx watch --clear-screen=false --include ../../.env src/main.ts",
