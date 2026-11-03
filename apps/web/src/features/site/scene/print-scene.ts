@@ -119,6 +119,10 @@ export class PrintScene {
         part.group.visible = h > NOTHING;
     }
 
+    get names(): string[] {
+        return this.parts.map((p) => p.asset.name);
+    }
+
     indexOf(name: string): number {
         return this.parts.findIndex((p) => p.asset.name === name);
     }

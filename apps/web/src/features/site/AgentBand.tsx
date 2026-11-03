@@ -46,6 +46,8 @@ export function AgentBand() {
             const v2 = scene.indexOf("v2");
             const r1 = scene.partRange(v1);
             const r2 = scene.partRange(v2);
+            // The hero's modeling steps live in the same file; the band only shows the two versions.
+            for (const name of scene.names) if (name.startsWith("step:")) scene.setPartLayer(scene.indexOf(name), NOTHING);
             const layer = (k: number, [z0, z1]: [number, number]) => (k < 0 ? NOTHING : k >= 1 ? EVERYTHING : z0 + (z1 - z0) * k);
             return (time, reduced) => {
                 const t = reduced ? LOOP_MS - 1000 : time % LOOP_MS;
