@@ -36,7 +36,11 @@ We aren't obliged to use your Contribution. Unless required by law or agreed in 
 
 Apart from the licenses in this agreement, you keep all rights to your Contributions. You can use them in any way you like, including contributing them to other projects.
 
-## 8. How you agree
+## 8. Governing law
+
+This agreement is governed by the laws of the State of California, USA, without regard to its conflict-of-laws rules, and by the federal laws of the United States.
+
+## 9. How you agree
 
 You agree by replying to a pull request in the Infill repository with this sentence:
 

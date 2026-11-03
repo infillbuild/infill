@@ -6,6 +6,8 @@ const SENTENCE = "I have read the CLA and I agree to it.";
 const BRANCH = "cla-signatures";
 const FILE = "signatures.json";
 const MARKER = "<!-- cla -->";
+/** Authors of these associations are on the team and don't sign. */
+const TEAM = ["OWNER", "MEMBER", "COLLABORATOR"];
 
 /** The comment text people actually type: quote marker, case, spacing and a final period don't matter. */
 function normalize(text) {
@@ -46,12 +48,16 @@ module.exports = async function cla({ github, context, core }) {
         const signed = new Set(signatures.map((signature) => signature.id));
         const unsigned = [];
         for (const person of people.values()) {
-            if (person.type === "Bot" || signed.has(person.id) || (await isCollaborator(person.login))) continue;
+            if (person.type === "Bot" || signed.has(person.id)) continue;
+            if (person.id === pr.user.id && TEAM.includes(pr.author_association)) continue;
+            if (await isCollaborator(person.login)) continue;
             unsigned.push(person.login);
         }
         return { unsigned, unlinked: [...unlinked] };
     }
 
+    /** Only finds people added to the repository directly: the workflow's token can't see organization membership, so
+     * members are recognized by the pull request's author_association instead. */
     async function isCollaborator(login) {
         try {
             await github.rest.repos.checkCollaborator({ owner, repo, username: login });
@@ -69,7 +75,7 @@ module.exports = async function cla({ github, context, core }) {
         let body;
         if (unsigned.length === 0 && unlinked.length === 0) {
             if (!existing) return;
-            body = `${MARKER}\nEveryone in this pull request has signed the CLA. Thank you!`;
+            body = `${MARKER}\nNobody in this pull request still needs to sign the CLA. Thank you!`;
         } else {
             const link = `https://github.com/${owner}/${repo}/blob/${pr.base.repo.default_branch}/CLA.md`;
             body = [
