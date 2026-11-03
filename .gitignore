@@ -12,7 +12,7 @@ __pycache__/
 .claude/
 
 # Marketing context, research and skills live in the private infillbuild/marketing repo
-.agents/
+.agents
 
 # TanStack Router build cache
 .tanstack/
