@@ -71,14 +71,15 @@ module.exports = async function cla({ github, context, core }) {
         }
     }
 
-    /** One comment per pull request, updated as people sign. Says nothing to people who don't need to sign. */
+    /** One comment per pull request while someone still has to sign, updated as people sign. Once nobody has to, the
+     * comment goes away and the green check says the rest. */
     async function report(pr, unsigned, unlinked) {
         const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: pr.number, per_page: 100 });
         const existing = comments.find((comment) => comment.body?.includes(MARKER));
         let body;
         if (unsigned.length === 0 && unlinked.length === 0) {
-            if (!existing) return;
-            body = `${MARKER}\nNobody in this pull request still needs to sign the CLA. Thank you!`;
+            if (existing) await github.rest.issues.deleteComment({ owner, repo, comment_id: existing.id });
+            return;
         } else {
             const link = `https://github.com/${owner}/${repo}/blob/${pr.base.repo.default_branch}/CLA.md`;
             body = [
