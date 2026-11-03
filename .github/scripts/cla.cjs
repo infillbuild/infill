@@ -6,7 +6,7 @@ const SENTENCE = "I have read the CLA and I agree to it.";
 const BRANCH = "cla-signatures";
 const FILE = "signatures.json";
 const MARKER = "<!-- cla -->";
-/** Authors of these associations are on the team and don't sign. */
+/** Authors of these associations are on the team and don't sign. Private organization members show up as CONTRIBUTOR. */
 const TEAM = ["OWNER", "MEMBER", "COLLABORATOR"];
 
 /** The comment text people actually type: quote marker, case, spacing and a final period don't matter. */
@@ -45,11 +45,14 @@ module.exports = async function cla({ github, context, core }) {
             if (commit.author) people.set(commit.author.id, commit.author);
             else unlinked.add(`${commit.commit.author.name} <${commit.commit.author.email}>`);
         }
+        // Only people who can write to the repository can open a pull request from one of its own branches; everyone else
+        // comes from a fork. Commits by others in such a pull request still need their own check.
+        const onTeam = pr.head.repo?.full_name === pr.base.repo.full_name || TEAM.includes(pr.author_association);
         const signed = new Set(signatures.map((signature) => signature.id));
         const unsigned = [];
         for (const person of people.values()) {
             if (person.type === "Bot" || signed.has(person.id)) continue;
-            if (person.id === pr.user.id && TEAM.includes(pr.author_association)) continue;
+            if (person.id === pr.user.id && onTeam) continue;
             if (await isCollaborator(person.login)) continue;
             unsigned.push(person.login);
         }
@@ -57,7 +60,7 @@ module.exports = async function cla({ github, context, core }) {
     }
 
     /** Only finds people added to the repository directly: the workflow's token can't see organization membership, so
-     * members are recognized by the pull request's author_association instead. */
+     * the pull request's author is recognized from where the pull request comes from instead. */
     async function isCollaborator(login) {
         try {
             await github.rest.repos.checkCollaborator({ owner, repo, username: login });
