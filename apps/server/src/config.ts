@@ -94,6 +94,8 @@ export const config = {
     workerRuntime: setting("INFILL_WORKER_RUNTIME") ?? null,
     /** Sign-in required (INFILL_SIGN_IN=1): the browser API needs a session. Off, every request is the built-in local user. */
     signIn: setting("INFILL_SIGN_IN") === "1",
+    /** The public site at / (INFILL_SITE=1), for the hosted app. Off, / opens the projects. */
+    site: setting("INFILL_SITE") === "1",
     /** OAuth apps for "Continue with GitHub" and "with Google", where configured. */
     oauthApps: { github: oauthApp("github"), google: oauthApp("google") },
     /** Signs sessions and OAuth requests. Unset, auth.ts generates one into the data folder. */

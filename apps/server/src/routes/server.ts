@@ -11,12 +11,13 @@ export const serverRoutes: FastifyPluginAsyncZod = async (app) => {
         {
             schema: {
                 tags: ["server"],
-                summary: "Where agents connect, and how people sign in",
+                summary: "Where agents connect, how people sign in, and whether there is a public site",
                 response: replies({ 200: ServerConfigSchema }),
             },
         },
         () => ({
             mcpUrl: `${config.publicUrl}/mcp`,
+            site: config.site,
             signIn: { required: config.signIn, providers: signInProviders },
         }),
     );
