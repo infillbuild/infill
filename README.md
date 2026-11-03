@@ -23,7 +23,7 @@ npm run build
 npm start
 ```
 
-Open http://localhost:7777. The first start downloads the Python geometry stack (build123d + OpenCASCADE, about 100 MB), so the first build can take a minute.
+Open http://localhost:7777/projects. The first start downloads the Python geometry stack (build123d + OpenCASCADE, about 100 MB), so the first build can take a minute.
 
 Connect Claude Code (or any MCP client):
 
