@@ -2,6 +2,7 @@
 name = "infill-worker"
 version = "0.1.0"
 description = "Infill geometry worker: runs build123d model scripts, tessellates, measures and exports"
+license = "AGPL-3.0-only"
 requires-python = ">=3.12,<3.14"
 dependencies = [
     "build123d>=0.9",
