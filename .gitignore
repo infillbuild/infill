@@ -8,11 +8,13 @@ __pycache__/
 *.stl
 *.step
 
-# Local Claude Code session config (machine-specific paths)
-.claude/
+# Local Claude Code session config (machine-specific paths); the skill links are shared
+.claude/*
+!.claude/skills/
 
-# Marketing context, research and skills live in the private infillbuild/marketing repo
-.agents
+# Marketing context and research: links to the private infillbuild/marketing repo, whose skills load as a plugin
+.agents/product-marketing.md
+.agents/research
 
 # TanStack Router build cache
 .tanstack/

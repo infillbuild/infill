@@ -1,6 +1,8 @@
 # Generated or managed by tools
 package-lock.json
 worker/uv.lock
+skills-lock.json
+.agents/skills/
 apps/web/src/routeTree.gen.ts
 **/dist/
 **/.venv/
