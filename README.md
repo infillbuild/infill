@@ -133,6 +133,7 @@ The server takes its settings from environment variables. `npm run dev` and `npm
 | `INFILL_PORT`                        | `7777`                                                  | Server port                                                                                          |
 | `INFILL_PUBLIC_URL`                  | `http://localhost:<port>`                               | Where people and agents reach the server (links, the MCP URL, exports); not localhost means hosted   |
 | `INFILL_SIGN_IN`                     | unset                                                   | `1` requires sign-in (otherwise a built-in user owns everything)                                     |
+| `INFILL_SITE`                        | unset                                                   | `1` shows the public site at `/` (otherwise `/` opens the projects)                                  |
 | `INFILL_GITHUB_CLIENT_ID`, `_SECRET` | unset                                                   | A GitHub OAuth app: offers "Continue with GitHub" (callback `<public URL>/api/auth/callback/github`) |
 | `INFILL_GOOGLE_CLIENT_ID`, `_SECRET` | unset                                                   | The same for Google (callback `<public URL>/api/auth/callback/google`)                               |
 | `BETTER_AUTH_SECRET`                 | generated into the data folder                          | Signs sessions and OAuth requests; set it when the data folder isn't kept                            |

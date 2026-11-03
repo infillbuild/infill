@@ -431,12 +431,13 @@ export const SIGN_IN_PROVIDERS = ["github", "google"] as const;
 export type SignInProvider = (typeof SIGN_IN_PROVIDERS)[number];
 
 /**
- * GET /api/config: how this server is set up, for the app: where agents connect, and how people sign in.
- * `signIn.required` false: nobody signs in (the built-in local user); `providers`: social sign-in offered besides email
- * and password.
+ * GET /api/config: how this server is set up, for the app: where agents connect, how people sign in, and whether it
+ * shows the public site. `signIn.required` false: nobody signs in (the built-in local user); `providers`: social sign-in
+ * offered besides email and password. `site` false: / opens the projects.
  */
 export const ServerConfigSchema = z.object({
     mcpUrl: z.string(),
+    site: z.boolean(),
     signIn: z.object({ required: z.boolean(), providers: z.array(z.enum(SIGN_IN_PROVIDERS)) }),
 });
 export type ServerConfig = z.infer<typeof ServerConfigSchema>;

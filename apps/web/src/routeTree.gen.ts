@@ -9,18 +9,18 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as IndexRouteImport } from './routes/index'
+import { Route as SiteRouteImport } from './routes/_site'
 import { Route as WorkbenchRouteImport } from './routes/_workbench'
 import { Route as ConsentRouteImport } from './routes/consent'
 import { Route as RenderRouteImport } from './routes/render'
 import { Route as SignInRouteImport } from './routes/sign-in'
+import { Route as SiteIndexRouteImport } from './routes/_site/index'
 import { Route as WorkbenchProjectsRouteImport } from './routes/_workbench/projects'
 import { Route as WorkbenchLLinkIdRouteImport } from './routes/_workbench/l.$linkId'
 import { Route as WorkbenchPProjectIdRouteImport } from './routes/_workbench/p.$projectId'
 
-const IndexRoute = IndexRouteImport.update({
-  id: '/',
-  path: '/',
+const SiteRoute = SiteRouteImport.update({
+  id: '/_site',
   getParentRoute: () => rootRouteImport,
 } as any)
 const WorkbenchRoute = WorkbenchRouteImport.update({
@@ -42,6 +42,11 @@ const SignInRoute = SignInRouteImport.update({
   path: '/sign-in',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SiteIndexRoute = SiteIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => SiteRoute,
+} as any)
 const WorkbenchProjectsRoute = WorkbenchProjectsRouteImport.update({
   id: '/projects',
   path: '/projects',
@@ -59,7 +64,7 @@ const WorkbenchPProjectIdRoute = WorkbenchPProjectIdRouteImport.update({
 } as any)
 
 export interface FileRoutesByFullPath {
-  '/': typeof IndexRoute
+  '/': typeof SiteIndexRoute
   '/consent': typeof ConsentRoute
   '/render': typeof RenderRoute
   '/sign-in': typeof SignInRoute
@@ -68,7 +73,7 @@ export interface FileRoutesByFullPath {
   '/p/$projectId': typeof WorkbenchPProjectIdRoute
 }
 export interface FileRoutesByTo {
-  '/': typeof IndexRoute
+  '/': typeof SiteIndexRoute
   '/consent': typeof ConsentRoute
   '/render': typeof RenderRoute
   '/sign-in': typeof SignInRoute
@@ -78,12 +83,13 @@ export interface FileRoutesByTo {
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
-  '/': typeof IndexRoute
+  '/_site': typeof SiteRouteWithChildren
   '/_workbench': typeof WorkbenchRouteWithChildren
   '/consent': typeof ConsentRoute
   '/render': typeof RenderRoute
   '/sign-in': typeof SignInRoute
   '/_workbench/projects': typeof WorkbenchProjectsRoute
+  '/_site/': typeof SiteIndexRoute
   '/_workbench/l/$linkId': typeof WorkbenchLLinkIdRoute
   '/_workbench/p/$projectId': typeof WorkbenchPProjectIdRoute
 }
@@ -108,18 +114,19 @@ export interface FileRouteTypes {
     | '/p/$projectId'
   id:
     | '__root__'
-    | '/'
+    | '/_site'
     | '/_workbench'
     | '/consent'
     | '/render'
     | '/sign-in'
     | '/_workbench/projects'
+    | '/_site/'
     | '/_workbench/l/$linkId'
     | '/_workbench/p/$projectId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
-  IndexRoute: typeof IndexRoute
+  SiteRoute: typeof SiteRouteWithChildren
   WorkbenchRoute: typeof WorkbenchRouteWithChildren
   ConsentRoute: typeof ConsentRoute
   RenderRoute: typeof RenderRoute
@@ -128,11 +135,11 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/': {
-      id: '/'
-      path: '/'
+    '/_site': {
+      id: '/_site'
+      path: ''
       fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
+      preLoaderRoute: typeof SiteRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_workbench': {
@@ -163,6 +170,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SignInRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_site/': {
+      id: '/_site/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof SiteIndexRouteImport
+      parentRoute: typeof SiteRoute
+    }
     '/_workbench/projects': {
       id: '/_workbench/projects'
       path: '/projects'
@@ -187,6 +201,16 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface SiteRouteChildren {
+  SiteIndexRoute: typeof SiteIndexRoute
+}
+
+const SiteRouteChildren: SiteRouteChildren = {
+  SiteIndexRoute: SiteIndexRoute,
+}
+
+const SiteRouteWithChildren = SiteRoute._addFileChildren(SiteRouteChildren)
+
 interface WorkbenchRouteChildren {
   WorkbenchProjectsRoute: typeof WorkbenchProjectsRoute
   WorkbenchLLinkIdRoute: typeof WorkbenchLLinkIdRoute
@@ -204,7 +228,7 @@ const WorkbenchRouteWithChildren = WorkbenchRoute._addFileChildren(
 )
 
 const rootRouteChildren: RootRouteChildren = {
-  IndexRoute: IndexRoute,
+  SiteRoute: SiteRouteWithChildren,
   WorkbenchRoute: WorkbenchRouteWithChildren,
   ConsentRoute: ConsentRoute,
   RenderRoute: RenderRoute,
