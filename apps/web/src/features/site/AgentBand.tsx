@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { SITE_MODELS, type SiteModel } from "@/features/site/models";
-import { markModel, ModelSwitch } from "@/features/site/ModelSwitch";
+import { ModelNav } from "@/features/site/ModelNav";
 import { modelRotation, modelSteps } from "@/features/site/rotation";
 import { EVERYTHING, NOTHING } from "@/features/site/scene/constants";
 import type { PrintScene } from "@/features/site/scene/print-scene";
@@ -96,7 +96,7 @@ export function AgentBand() {
     const canvas = useRef<HTMLCanvasElement>(null);
     const body = useRef<HTMLDivElement>(null);
     const caption = useRef<HTMLSpanElement>(null);
-    const buttons = useRef<(HTMLButtonElement | null)[]>([]);
+    /** Models to step by with the buttons, until the scene gets to it. */
     const pick = useRef<number | null>(null);
 
     const redraw = useSiteScene(canvas, {
@@ -119,7 +119,7 @@ export function AgentBand() {
 
             return (time, reduced) => {
                 // A model picked with the buttons starts its session over (once it has loaded).
-                if (pick.current !== null && models.jump(pick.current, redraw)) {
+                if (pick.current !== null && models.jump(models.index + pick.current, redraw)) {
                     pick.current = null;
                     restart(time);
                 }
@@ -161,7 +161,6 @@ export function AgentBand() {
                 scene.setTurn(0.6 + (reduced ? 0 : time / 9000));
                 scene.render();
                 if (caption.current) caption.current.textContent = text;
-                markModel(buttons.current, models.index);
             };
         },
     });
@@ -184,17 +183,17 @@ export function AgentBand() {
             <figure className="band-figure">
                 <canvas ref={canvas} className="band-canvas" aria-hidden="true" />
                 <figcaption>
-                    <span ref={caption}>WAITING FOR YOUR AGENT</span>
+                    <span className="fig-title">
+                        <ModelNav
+                            onStep={(delta) => {
+                                pick.current = (pick.current ?? 0) + delta;
+                                redraw();
+                            }}
+                        />
+                        <span ref={caption}>WAITING FOR YOUR AGENT</span>
+                    </span>
                     <span>LIVE IN YOUR BROWSER</span>
                 </figcaption>
-                <ModelSwitch
-                    current={OFFSET % SITE_MODELS.length}
-                    buttons={buttons}
-                    onPick={(i) => {
-                        pick.current = i;
-                        redraw();
-                    }}
-                />
             </figure>
         </div>
     );

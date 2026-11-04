@@ -4,13 +4,14 @@ import type { PrintScene } from "@/features/site/scene/print-scene";
 import type { LoadModel } from "@/features/site/useSiteScene";
 
 /**
- * Takes a scene through the site's models in turn, from `start`. The next model loads in the background while the
- * current one plays; `next()` switches only once it's there, so a slow connection just shows the current one longer.
+ * Takes a scene through the site's models in turn, from `start`. The next and previous models load in the background
+ * while the current one plays; `next()` switches only once it's there, so a slow connection just shows the current one longer.
  */
 export function modelRotation(scene: PrintScene, load: LoadModel, start: number) {
     const ready = new Map<string, MeshAsset>();
     const waiting = new Set<string>();
-    const at = (i: number) => SITE_MODELS[i % SITE_MODELS.length]!;
+    const wrap = (i: number) => ((i % SITE_MODELS.length) + SITE_MODELS.length) % SITE_MODELS.length;
+    const at = (i: number) => SITE_MODELS[wrap(i)]!;
     const prefetch = (i: number) => {
         const { url } = at(i);
         if (!ready.has(url))
@@ -19,9 +20,10 @@ export function modelRotation(scene: PrintScene, load: LoadModel, start: number)
                 (err) => console.error("site model:", err),
             );
     };
-    let index = start % SITE_MODELS.length;
+    let index = wrap(start);
     prefetch(index);
     prefetch(index + 1);
+    prefetch(index - 1);
     return {
         get model(): SiteModel {
             return at(index);
@@ -30,13 +32,14 @@ export function modelRotation(scene: PrintScene, load: LoadModel, start: number)
         next(): boolean {
             const asset = ready.get(at(index + 1).url);
             if (!asset) return false;
-            index = (index + 1) % SITE_MODELS.length;
+            index = wrap(index + 1);
             scene.setAsset(asset);
             prefetch(index + 1);
+            prefetch(index - 1);
             return true;
         },
         /**
-         * Show model `i` (a button press). True when it switched now; otherwise it starts loading, and `onLoaded` runs
+         * Show model `i` (a button press; any integer, it wraps around). True when it switched now; otherwise it starts loading, and `onLoaded` runs
          * once it's there, to try again.
          */
         jump(i: number, onLoaded: () => void): boolean {
@@ -56,9 +59,10 @@ export function modelRotation(scene: PrintScene, load: LoadModel, start: number)
                 }
                 return false;
             }
-            index = i % SITE_MODELS.length;
+            index = wrap(i);
             scene.setAsset(asset);
             prefetch(index + 1);
+            prefetch(index - 1);
             return true;
         },
         /** Where the model is in the list, from 0. */

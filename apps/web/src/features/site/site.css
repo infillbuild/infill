@@ -345,6 +345,7 @@
 .site .band-figure figcaption {
     display: flex;
     justify-content: space-between;
+    align-items: center;
     gap: 12px;
     flex-wrap: wrap;
     font: 500 11px var(--mono);
@@ -355,40 +356,38 @@
     font-variant-numeric: tabular-nums;
 }
 
-/* Buttons under a scene to show one of the models; the one on show is outlined in the accent */
-.site .model-switch {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
+/* Previous / next buttons at the start of a scene's caption */
+.site .fig-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
 }
-.site .model-switch button {
-    font: 500 11px/1 var(--mono);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+.site .model-nav {
+    display: inline-flex;
+    gap: 4px;
+}
+.site .model-nav button {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    font: 500 12px/1 var(--mono);
     color: var(--muted);
     background: transparent;
     border: 1px solid var(--rule);
     border-radius: 0;
-    padding: 8px 10px;
     cursor: pointer;
 }
-.site .model-switch button:hover {
-    color: var(--ink);
-    border-color: var(--node);
-}
-.site .model-switch button[aria-pressed="true"] {
+.site .model-nav button:hover {
     color: var(--accent);
     border-color: var(--accent);
 }
-.site .band .model-switch button {
+.site .band .model-nav button {
     color: var(--dark-muted);
     border-color: var(--dark-rule);
 }
-.site .band .model-switch button:hover {
-    color: var(--dark-ink);
-    border-color: var(--dark-muted);
-}
-.site .band .model-switch button[aria-pressed="true"] {
+.site .band .model-nav button:hover {
     color: var(--dark-accent);
     border-color: var(--dark-accent);
 }
@@ -621,7 +620,7 @@
 }
 .site .band-figure {
     display: grid;
-    grid-template-rows: minmax(0, 1fr) auto auto;
+    grid-template-rows: minmax(0, 1fr) auto;
     gap: 10px;
     min-width: 0;
     min-height: 360px;

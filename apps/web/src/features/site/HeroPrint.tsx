@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { SITE_MODELS, type SiteModel } from "@/features/site/models";
-import { markModel, ModelSwitch } from "@/features/site/ModelSwitch";
+import { ModelNav } from "@/features/site/ModelNav";
 import { modelRotation, modelSteps } from "@/features/site/rotation";
 import { LAYER_HEIGHT, NOTHING } from "@/features/site/scene/constants";
 import type { PrintScene } from "@/features/site/scene/print-scene";
@@ -30,7 +30,7 @@ export function HeroPrint() {
     const label = useRef<HTMLSpanElement>(null);
     const readout = useRef<HTMLSpanElement>(null);
     const figure = useRef<HTMLSpanElement>(null);
-    const buttons = useRef<(HTMLButtonElement | null)[]>([]);
+    /** Models to step by with the buttons, until the scene gets to it. */
     const pick = useRef<number | null>(null);
 
     const redraw = useSiteScene(canvas, {
@@ -43,8 +43,8 @@ export function HeroPrint() {
             let cycleStart = 0;
 
             return (t, reduced) => {
-                // A model picked with the buttons starts over from its first step (once it has loaded).
-                if (pick.current !== null && models.jump(pick.current, redraw)) {
+                // A model picked with the buttons starts from its first step (once it has loaded).
+                if (pick.current !== null && models.jump(models.index + pick.current, redraw)) {
                     pick.current = null;
                     p = plan(scene);
                     cycleStart = t;
@@ -73,7 +73,6 @@ export function HeroPrint() {
                 const { anchor } = scene.render();
 
                 if (figure.current) figure.current.textContent = caption(models.model, models.index);
-                markModel(buttons.current, models.index);
                 if (readout.current) {
                     readout.current.textContent = modeling
                         ? `STEP ${step + 1} / ${p.steps.length} · ${p.steps[step]!.label.toUpperCase()}`
@@ -108,17 +107,17 @@ export function HeroPrint() {
                 </div>
             </div>
             <figcaption className="fig-caption">
-                <span ref={figure}>{caption(SITE_MODELS[0]!, 0)}</span>
+                <span className="fig-title">
+                    <ModelNav
+                        onStep={(delta) => {
+                            pick.current = (pick.current ?? 0) + delta;
+                            redraw();
+                        }}
+                    />
+                    <span ref={figure}>{caption(SITE_MODELS[0]!, 0)}</span>
+                </span>
                 <span ref={readout}>STEP 1 · BASE</span>
             </figcaption>
-            <ModelSwitch
-                current={0}
-                buttons={buttons}
-                onPick={(i) => {
-                    pick.current = i;
-                    redraw();
-                }}
-            />
         </figure>
     );
 }
