@@ -11,7 +11,7 @@ const PATTERNS = [
 ] as const;
 
 /** Into the 1000-wide drawing the patterns are sized for. */
-const FIT = "scale(1.4327)"; // 698 wide → 1000
+const FIT = "scale(1.3736)"; // 728 wide → 1000
 
 /** The closing wordmark, cropped by the bottom of the page, filled with an infill pattern; click it for the next one. */
 export function Wordmark() {
@@ -32,7 +32,7 @@ export function Wordmark() {
                     {pattern.name.toUpperCase()} · {pattern.density}
                 </span>
             </span>
-            <svg viewBox="0 0 1000 344" aria-hidden="true">
+            <svg viewBox="0 0 1000 330" aria-hidden="true">
                 <defs>
                     <pattern id="wm-grid" width="22" height="22" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
                         <path d="M0 0H22M0 0V22" />
