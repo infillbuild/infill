@@ -707,10 +707,6 @@
     width: 100%;
     height: auto;
 }
-.site .wordmark text {
-    font: 800 400px var(--sans);
-    letter-spacing: -18px;
-}
 .site .wordmark pattern path {
     fill: none;
     stroke: var(--ink);
@@ -719,7 +715,7 @@
 .site .wordmark .wordmark-outline {
     fill: none;
     stroke: var(--ink);
-    stroke-width: 4; /* half of it shows: the outer half (see the mask) */
+    stroke-width: 3; /* scaled to 4 with the letters; half of it shows, the outer half (see the mask) */
     stroke-linejoin: round;
 }
 .site .site-footer .sheet {

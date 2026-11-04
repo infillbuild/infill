@@ -9,6 +9,22 @@ const PATTERNS = [
     { id: "lines", name: "Lines", density: "10%" },
 ] as const;
 
+/**
+ * "infill" drawn as a logotype, in a 740 x 240 frame (cropped at the bottom by the page): stems 62 wide; the i dots, the
+ * top of the f and the l's share one top line (y 10); the i stems, the n's flat-topped left stem and the f's crossbar
+ * share the x-height (y 100), below the f's hook. No two letters touch, so the outer wall goes round each one.
+ */
+const LETTERS = [
+    "M10 10H72V66H10Z M10 100H72V300H10Z", // i
+    "M96 100H158V195H96Z M96 195A95 95 0 0 1 286 195V300H224V195A33 33 0 0 0 158 195V300H96Z", // n
+    "M348 300V110A100 100 0 0 1 448 10H478V72H448A38 38 0 0 0 410 110V300Z M308 100H460V150H308Z", // f
+    "M500 10H562V66H500Z M500 100H562V300H500Z", // i
+    "M584 10H646V300H584Z", // l
+    "M668 10H730V300H668Z", // l
+].join(" ");
+/** Into the 1000-wide drawing the patterns are sized for. */
+const FIT = "scale(1.3514)";
+
 /** The closing wordmark, cropped by the bottom of the page, filled with an infill pattern; click it for the next one. */
 export function Wordmark() {
     const [index, setIndex] = useState(0);
@@ -28,7 +44,7 @@ export function Wordmark() {
                     {pattern.name.toUpperCase()} · {pattern.density}
                 </span>
             </span>
-            <svg viewBox="0 0 1000 250" aria-hidden="true">
+            <svg viewBox="0 0 1000 324" aria-hidden="true">
                 <defs>
                     <pattern id="wm-grid" width="22" height="22" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
                         <path d="M0 0H22M0 0V22" />
@@ -48,24 +64,20 @@ export function Wordmark() {
                     {/* Everything outside the letters: the outline is drawn at twice its width and only its outer half
                         shows, so it follows the letters' joint outside, like a print's outer wall, with no crossings
                         where letters or a glyph's own contours overlap. */}
-                    <mask id="wm-outside" maskUnits="userSpaceOnUse" x="-50" y="-50" width="1100" height="400">
-                        <rect x="-50" y="-50" width="1100" height="400" fill="white" />
-                        <text x="-8" y="318" fill="black">
-                            infill
-                        </text>
+                    <mask id="wm-outside" maskUnits="userSpaceOnUse" x="-50" y="-50" width="1100" height="420">
+                        <rect x="-50" y="-50" width="1100" height="420" fill="white" />
+                        <path d={LETTERS} transform={FIT} fill="black" />
                     </mask>
                     <clipPath id="wm-clip">
-                        <text x="-8" y="318">
-                            infill
-                        </text>
+                        <path d={LETTERS} transform={FIT} />
                     </clipPath>
                 </defs>
                 <g clipPath="url(#wm-clip)">
-                    <rect width="1000" height="250" fill={`url(#wm-${pattern.id})`} />
+                    <rect width="1000" height="420" fill={`url(#wm-${pattern.id})`} />
                 </g>
-                <text x="-8" y="318" className="wordmark-outline" mask="url(#wm-outside)">
-                    infill
-                </text>
+                <g mask="url(#wm-outside)">
+                    <path d={LETTERS} transform={FIT} className="wordmark-outline" />
+                </g>
             </svg>
         </button>
     );
