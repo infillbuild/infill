@@ -29,6 +29,8 @@ type PartView = {
     contour: LineSegments2;
     contourLayer: number;
     contourPoints: number[];
+    /** Segments the contour's buffer holds; it's reused for every layer and only replaced when a layer needs more. */
+    contourCapacity: number;
 };
 
 const BAYER = /* glsl */ `
@@ -207,8 +209,20 @@ export class PrintScene {
         part.contourLayer = layer;
         part.contourPoints.length = 0;
         contourAt(part.asset, h, part.contourPoints);
+        const count = part.contourPoints.length / 6;
+        // three.js fixes how many segments a line geometry can draw the first time it renders it, so a layer with more
+        // segments than the first one drawn would lose some. Write into one buffer with room to spare instead, and start
+        // a new geometry only when a layer needs more room.
+        if (count > part.contourCapacity) {
+            part.contourCapacity = Math.max(count * 2, 256);
+            part.contour.geometry.dispose();
+            part.contour.geometry = new LineSegmentsGeometry().setPositions(new Float32Array(part.contourCapacity * 6));
+        }
         const geometry = part.contour.geometry;
-        geometry.setPositions(part.contourPoints.length ? part.contourPoints : [0, 0, 0, 0, 0, 0]);
+        const buffer = (geometry.attributes.instanceStart as THREE.InterleavedBufferAttribute).data;
+        (buffer.array as Float32Array).set(part.contourPoints);
+        buffer.needsUpdate = true;
+        geometry.instanceCount = count;
     }
 
     private part(asset: PartAsset): PartView {
@@ -319,7 +333,7 @@ export class PrintScene {
         contour.visible = false;
         group.add(contour);
 
-        return { asset, group, layer, edgeMaterials, contour, contourLayer: NaN, contourPoints: [] };
+        return { asset, group, layer, edgeMaterials, contour, contourLayer: NaN, contourPoints: [], contourCapacity: 0 };
     }
 
     private shadow(asset: MeshAsset): THREE.Mesh {
