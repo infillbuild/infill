@@ -39,7 +39,8 @@ export function Terms() {
                 You also give us permission to use your designs and the record of what you and your agent do in Infill to operate, improve and develop Infill,
                 including to train and improve AI models. This permission is worldwide, royalty-free and continues after you delete your designs or account for
                 anything we've already built with them, such as trained models; otherwise it ends when you delete them, apart from copies in backups until
-                they're replaced. We won't sell your private designs or publish them.
+                they're replaced. We won't sell your private designs or publish them. If you don't want your designs used this way, you can run Infill yourself:
+                it's open source, and a copy you host sends nothing to us.
             </p>
 
             <h2>Printed parts</h2>

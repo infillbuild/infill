@@ -70,7 +70,8 @@ export function Privacy() {
                 <li>To keep it secure, prevent abuse, and fix problems.</li>
                 <li>
                     To improve and develop Infill, including training and improving AI models, using your projects and the record of what your agent does. This
-                    is part of using Infill and can't be turned off; see our <Link to="/terms">terms</Link>.
+                    is part of using Infill and can't be turned off; see our <Link to="/terms">terms</Link>. If you don't want your designs used this way, you
+                    can run Infill yourself: it's open source, and a copy you host sends nothing to us.
                 </li>
                 <li>To contact you about your account or important changes to the service.</li>
                 <li>To meet legal obligations.</li>
