@@ -1,0 +1,24 @@
+{
+    "name": "@infill/site",
+    "version": "0.1.0",
+    "private": true,
+    "license": "AGPL-3.0-only",
+    "description": "The public website at infill.build: landing page and legal pages, with its own Tailwind setup. Mounted by apps/web for now.",
+    "type": "module",
+    "exports": {
+        ".": "./src/index.ts",
+        "./styles.css": "./src/styles.css"
+    },
+    "dependencies": {
+        "@fontsource-variable/geist": "^5.3.0",
+        "@fontsource-variable/geist-mono": "^5.3.0",
+        "react": "^19.3.0",
+        "three": "^0.186.1"
+    },
+    "devDependencies": {
+        "@types/react": "^19.3.0",
+        "@types/three": "^0.186.0",
+        "tailwindcss": "^4.3.3",
+        "vite": "^8.3.4"
+    }
+}

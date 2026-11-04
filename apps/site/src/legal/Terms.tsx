@@ -1,6 +1,5 @@
-import { Link } from "@tanstack/react-router";
-import { LEGAL } from "@/features/site/legal/facts";
-import { LegalPage, Mail } from "@/features/site/legal/LegalPage";
+import { LEGAL } from "./facts";
+import { LegalPage, Mail } from "./LegalPage";
 
 /** The terms of service for the hosted service at infill.build. Keep in step with the privacy policy and LEGAL. */
 export function Terms() {
@@ -99,14 +98,14 @@ export function Terms() {
             </p>
 
             <h2>Disclaimer</h2>
-            <p className="caps">
+            <p className="text-[13px] tracking-[0.02em] uppercase">
                 Infill is provided “as is” and “as available”, without warranties of any kind, express or implied, including fitness for a particular purpose,
                 merchantability and non-infringement. We don't warrant that Infill, its checks or anything it produces will be accurate, error-free or suitable
                 for any use.
             </p>
 
             <h2>Limitation of liability</h2>
-            <p className="caps">
+            <p className="text-[13px] tracking-[0.02em] uppercase">
                 To the extent the law allows, we're not liable for indirect, incidental, special, consequential or punitive damages, or for lost profits, data
                 or goodwill, arising from Infill or parts made with it. Our total liability for any claim is limited to the greater of $100 or what you paid us
                 in the 12 months before the claim.
@@ -132,8 +131,7 @@ export function Terms() {
 
             <h2>Contact</h2>
             <p>
-                Questions about these terms: <Mail to={LEGAL.legalEmail} />. How we handle your data is described in our{" "}
-                <Link to="/privacy">privacy policy</Link>.
+                Questions about these terms: <Mail to={LEGAL.legalEmail} />. How we handle your data is described in our <a href="/privacy">privacy policy</a>.
             </p>
         </LegalPage>
     );

@@ -1,12 +1,13 @@
 """The models in the public site's 3D scenes, and how they're packed for it.
 
-A phone stand, packed into public/site/phone-stand.bin as the finished stand ("stand") and the part after each of its
-modeling steps before the last ("step:<label>"). The hero draws the steps as wireframes before printing the stand; the
-terminal band builds the stand up to its strut first, then adds the rest when asked.
+Four small parts (a phone stand, a faceted planter, a desk organizer and an under-desk headphone hook), each packed into
+src/assets/models/<name>.bin as the finished model ("final:<label>") and the part after each of its modeling steps
+before the last ("step:<label>"). The hero draws the steps as wireframes before printing the model; the terminal band
+builds the first steps, then adds the rest when asked (src/models.ts says where the first version ends).
 
-    worker/.venv/bin/python apps/web/scripts/site_models.py
+    worker/.venv/bin/python apps/site/scripts/site_models.py
 
-Layout of the .bin (read by src/features/site/scene/mesh-asset.ts): u32 header length, the header (JSON, padded to
+Layout of the .bin (read by src/scene/mesh-asset.ts): u32 header length, the header (JSON, padded to
 4 bytes), then int16 positions (xyz, 0.01 mm), uint16 triangle indices (relative to each part's first vertex) and
 int16 edge segment endpoints (xyz, 0.01 mm). Every face has its own vertices, so normals stay sharp between faces.
 Each part's flat faces come first; "curvedFrom" is its first triangle on a curved face (where silhouettes can be).
@@ -20,7 +21,7 @@ from pathlib import Path
 from build123d import *
 
 SCALE = 100  # units per mm
-OUT = Path(__file__).resolve().parent.parent / "public" / "site"
+OUT = Path(__file__).resolve().parent.parent / "src" / "assets" / "models"
 
 
 def phone_stand(angle: float, slot: float, width: float = 74.0, phone_t: float = 13.0, support_len: float = 100.0) -> list[tuple[str, Part]]:

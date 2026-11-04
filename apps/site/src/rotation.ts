@@ -1,7 +1,7 @@
-import { SITE_MODELS, type SiteModel } from "@/features/site/models";
-import type { MeshAsset } from "@/features/site/scene/mesh-asset";
-import type { PrintScene } from "@/features/site/scene/print-scene";
-import type { LoadModel } from "@/features/site/useSiteScene";
+import { SITE_MODELS, type SiteModel } from "./models";
+import type { MeshAsset } from "./scene/mesh-asset";
+import type { PrintScene } from "./scene/print-scene";
+import type { LoadModel } from "./useSiteScene";
 
 /**
  * Takes a scene through the site's models in turn, from `start`. The next and previous models load in the background

@@ -1,8 +1,13 @@
+import deskOrganizer from "./assets/models/desk-organizer.bin?url";
+import headphoneHook from "./assets/models/headphone-hook.bin?url";
+import phoneStand from "./assets/models/phone-stand.bin?url";
+import planter from "./assets/models/planter.bin?url";
+
 /**
- * The models the site's scenes take turns showing (built by scripts/site_models.py, one file each). Each file holds the
- * finished model, named for its last modeling step ("final:<label>"), and the part after each step before it
- * ("step:<label>"). The hero draws the steps
- * and prints the model; the agent band builds the first `firstSteps` steps as version 1, then adds the rest when asked.
+ * The models the site's scenes take turns showing, built by scripts/site_models.py into assets/models (one file each).
+ * Each file holds the finished model, named for its last modeling step ("final:<label>"), and the part after each step
+ * before it ("step:<label>"). The hero draws the steps and prints the model; the agent band builds the first
+ * `firstSteps` steps as version 1, then adds the rest when asked.
  */
 export type SiteModel = {
     url: string;
@@ -20,7 +25,7 @@ export type SiteModel = {
 
 export const SITE_MODELS: SiteModel[] = [
     {
-        url: "/site/phone-stand.bin",
+        url: phoneStand,
         name: "PHONE STAND",
         project: "Phone stand",
         prompt: "a phone stand for my desk that leans back about 64°",
@@ -30,7 +35,7 @@ export const SITE_MODELS: SiteModel[] = [
         check: "walls 5 mm · fits the plate",
     },
     {
-        url: "/site/planter.bin",
+        url: planter,
         name: "PLANTER",
         project: "Faceted planter",
         prompt: "a faceted planter for a small succulent, about 8 cm tall",
@@ -40,7 +45,7 @@ export const SITE_MODELS: SiteModel[] = [
         check: "walls 2.4 mm · facets lean 30° at most, no supports",
     },
     {
-        url: "/site/desk-organizer.bin",
+        url: deskOrganizer,
         name: "DESK ORGANIZER",
         project: "Desk organizer",
         prompt: "a desk organizer about 14 cm wide, with a top that slopes down to the front",
@@ -50,7 +55,7 @@ export const SITE_MODELS: SiteModel[] = [
         check: "walls 2 mm · card slots 20 mm",
     },
     {
-        url: "/site/headphone-hook.bin",
+        url: headphoneHook,
         name: "HEADPHONE HOOK",
         project: "Headphone hook",
         prompt: "a headphone hook that clamps under my desk, which is 26 mm thick",

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useRef, type RefObject } from "react";
-import type { MeshAsset } from "@/features/site/scene/mesh-asset";
-import type { Palette, PrintScene } from "@/features/site/scene/print-scene";
+import type { MeshAsset } from "./scene/mesh-asset";
+import type { Palette, PrintScene } from "./scene/print-scene";
 
 export type LoadModel = (url: string) => Promise<MeshAsset>;
 
@@ -114,7 +114,7 @@ export function useSiteScene(canvas: RefObject<HTMLCanvasElement | null>, { url,
             }
         });
 
-        Promise.all([import("@/features/site/scene/print-scene"), import("@/features/site/scene/mesh-asset")])
+        Promise.all([import("./scene/print-scene"), import("./scene/mesh-asset")])
             .then(async ([{ PrintScene, LIGHT, DARK }, { loadMeshAsset }]) => {
                 const asset = await loadMeshAsset(url);
                 if (disposed) return;

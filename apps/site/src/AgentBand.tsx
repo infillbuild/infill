@@ -1,10 +1,11 @@
 import { useRef } from "react";
-import { SITE_MODELS, type SiteModel } from "@/features/site/models";
-import { ModelNav } from "@/features/site/ModelNav";
-import { modelRotation, modelSteps } from "@/features/site/rotation";
-import { EVERYTHING, NOTHING } from "@/features/site/scene/constants";
-import type { PrintScene } from "@/features/site/scene/print-scene";
-import { useSiteScene } from "@/features/site/useSiteScene";
+import { SITE_MODELS, type SiteModel } from "./models";
+import { ModelNav } from "./ModelNav";
+import { modelRotation, modelSteps } from "./rotation";
+import { EVERYTHING, NOTHING } from "./scene/constants";
+import type { PrintScene } from "./scene/print-scene";
+import { figCaption } from "./ui";
+import { useSiteScene } from "./useSiteScene";
 
 type Line =
     | { at: number; kind: "user"; text: string; typeMs: number }
@@ -63,6 +64,14 @@ function session(model: SiteModel, scene: PrintScene) {
     return { lines, shots, loopMs: t + 1200 + 6000 };
 }
 
+/** How each kind of terminal line looks: your prompts and the last line bright, Infill's tool calls muted with the tool in bold. */
+const LINE_CLASS: Record<Line["kind"], string> = {
+    user: "mt-2.5 text-dark-ink first:mt-0",
+    call: "text-dark-muted [&_b]:font-medium [&_b]:text-dark-ink",
+    ok: "pl-[2ch] text-dark-accent",
+    done: "mt-2.5 text-dark-ink",
+};
+
 /** The terminal's lines for a session, all hidden; `typed` gets the span each user line types into. */
 function renderLines(body: HTMLElement, lines: Line[]) {
     const els: HTMLElement[] = [];
@@ -70,7 +79,7 @@ function renderLines(body: HTMLElement, lines: Line[]) {
     body.replaceChildren();
     for (const line of lines) {
         const el = document.createElement("div");
-        el.className = `term-line ${line.kind}`;
+        el.className = LINE_CLASS[line.kind];
         el.hidden = true;
         let span: HTMLElement | null = null;
         if (line.kind === "user") {
@@ -166,25 +175,35 @@ export function AgentBand() {
     });
 
     return (
-        <div className="band-grid">
+        <div className="grid grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] items-stretch gap-[clamp(20px,3vw,40px)] max-[860px]:grid-cols-1">
+            {/* A fixed height: older lines scroll away at the top, so the page doesn't move as the session plays. */}
             <div
-                className="term"
+                className="flex h-[440px] min-w-0 flex-col border border-dark-rule bg-term font-mono text-[13px] leading-[1.8] max-[860px]:h-[360px]"
                 role="img"
                 aria-label="A terminal session in which an agent uses Infill's tools to write a model feature by feature, build it, add the features you ask for, and send it to the slicer"
             >
-                <div className="term-bar" aria-hidden="true">
-                    <i />
-                    <i />
-                    <i />
-                    <span>~/projects</span>
+                <div className="flex items-center gap-1.5 border-b border-dark-rule px-3 py-[9px]" aria-hidden="true">
+                    <i className="size-2 bg-term-dot" />
+                    <i className="size-2 bg-term-dot" />
+                    <i className="size-2 bg-term-dot" />
+                    <span className="ml-auto text-[11px] text-term-path">~/projects</span>
                 </div>
-                <div ref={body} className="term-body" aria-hidden="true" />
+                <div
+                    ref={body}
+                    className="grid min-h-0 flex-1 content-start gap-0.5 overflow-hidden px-[18px] py-4 [overflow-wrap:anywhere]"
+                    aria-hidden="true"
+                />
             </div>
-            <figure className="band-figure">
-                <canvas ref={canvas} className="band-canvas" aria-hidden="true" />
-                <figcaption>
-                    <span className="fig-title">
+            <figure className="grid min-h-[360px] min-w-0 grid-rows-[minmax(0,1fr)_auto] gap-2.5 max-[860px]:min-h-0">
+                <canvas
+                    ref={canvas}
+                    className="relative block size-full cursor-grab touch-pan-y select-none max-[860px]:aspect-[1/0.8] [&.dragging]:cursor-grabbing"
+                    aria-hidden="true"
+                />
+                <figcaption className={`${figCaption} border-dark-rule text-dark-muted`}>
+                    <span className="inline-flex items-center gap-2.5">
                         <ModelNav
+                            dark
                             onStep={(delta) => {
                                 pick.current = (pick.current ?? 0) + delta;
                                 redraw();

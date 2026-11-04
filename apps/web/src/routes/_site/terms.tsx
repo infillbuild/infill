@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Terms } from "@/features/site/legal/Terms";
+import { PAGES, Terms } from "@infill/site";
 
 export const Route = createFileRoute("/_site/terms")({
-    head: () => ({ meta: [{ title: "Terms of service · Infill" }, { name: "description", content: "The terms for using Infill at infill.build." }] }),
+    head: () => ({ meta: [{ title: PAGES.terms.title }, { name: "description", content: PAGES.terms.description }] }),
     component: Terms,
 });

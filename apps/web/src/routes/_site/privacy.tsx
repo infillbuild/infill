@@ -1,12 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Privacy } from "@/features/site/legal/Privacy";
+import { PAGES, Privacy } from "@infill/site";
 
 export const Route = createFileRoute("/_site/privacy")({
-    head: () => ({
-        meta: [
-            { title: "Privacy policy · Infill" },
-            { name: "description", content: "What Infill collects when you use infill.build, why, and what you can do about it." },
-        ],
-    }),
+    head: () => ({ meta: [{ title: PAGES.privacy.title }, { name: "description", content: PAGES.privacy.description }] }),
     component: Privacy,
 });

@@ -2,6 +2,7 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { configQuery } from "@/api/app";
 import { load } from "@/api/load";
 import { SignInPage } from "@/features/auth/SignInPage";
+import { appStyles } from "@/lib/app-styles";
 
 // Client-only, like the workbench: the page reads an MCP client's sign-in request from its own URL.
 export const Route = createFileRoute("/sign-in")({
@@ -11,6 +12,7 @@ export const Route = createFileRoute("/sign-in")({
         const config = await load(() => queryClient.query(configQuery));
         if (!config.signIn.required) throw redirect({ to: "/projects", replace: true });
     },
+    head: appStyles,
     component: SignInRoute,
 });
 

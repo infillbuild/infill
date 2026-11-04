@@ -7,5 +7,13 @@
     "trailingComma": "all",
     "plugins": ["prettier-plugin-tailwindcss"],
     "tailwindStylesheet": "./apps/web/src/index.css",
-    "tailwindFunctions": ["cn", "cva"]
+    "tailwindFunctions": ["cn", "cva"],
+    "overrides": [
+        {
+            "files": "apps/site/**",
+            "options": {
+                "tailwindStylesheet": "./apps/site/src/styles.css"
+            }
+        }
+    ]
 }

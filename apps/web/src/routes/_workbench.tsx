@@ -7,6 +7,7 @@ import { useServerEvents } from "@/api/events";
 import { load } from "@/api/load";
 import { profileQuery } from "@/api/profile";
 import { projectListQuery } from "@/api/projects";
+import { appStyles } from "@/lib/app-styles";
 
 // The app needs the browser (three.js, Monaco, the WebSocket): it is never rendered on the server.
 // The two levels below it (the projects page and the editor) each bring their own chrome; this layout keeps the live connection.
@@ -26,6 +27,7 @@ export const Route = createFileRoute("/_workbench")({
         }
     },
     pendingComponent: Connecting,
+    head: appStyles,
     component: WorkbenchLayout,
 });
 

@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type KeyboardEvent } from "react";
+import { eyebrow } from "./ui";
 
 const json = (value: unknown) => JSON.stringify(value, null, 2);
 
@@ -75,9 +76,9 @@ export function ConnectAgent({ url }: { url: string }) {
     };
 
     return (
-        <div className="connect">
-            <span className="eyebrow">Add Infill to your agent</span>
-            <div className="connect-tabs" role="tablist" aria-label="Coding agent" onKeyDown={onKeyDown}>
+        <div className="grid gap-2 border-t border-dark-rule pt-5">
+            <span className={`${eyebrow} text-dark-muted`}>Add Infill to your agent</span>
+            <div className="flex flex-wrap border-b border-dark-rule" role="tablist" aria-label="Coding agent" onKeyDown={onKeyDown}>
                 {list.map((a, i) => (
                     <button
                         key={a.name}
@@ -91,20 +92,27 @@ export function ConnectAgent({ url }: { url: string }) {
                         aria-controls={`${id}-panel`}
                         tabIndex={i === active ? 0 : -1}
                         onClick={() => select(i)}
+                        className="-mb-px cursor-pointer border-b-2 border-transparent bg-transparent px-3.5 pt-2.5 pb-[11px] text-[13px] leading-none font-medium text-dark-muted hover:text-dark-ink aria-selected:border-dark-accent aria-selected:text-dark-ink"
                     >
                         {a.name}
                     </button>
                 ))}
             </div>
-            <div className="connect-panel" role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-tab-${active}`}>
-                <div className="connect-where">
+            <div className="grid min-w-0 border border-dark-rule bg-term" role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-tab-${active}`}>
+                <div className="flex items-center justify-between gap-3 border-b border-dark-rule py-2 pr-2 pl-3.5 font-mono text-[11px] font-medium tracking-[0.06em] text-dark-muted uppercase">
                     <span>{agent.where}</span>
-                    <button type="button" className="connect-copy" onClick={copy}>
+                    <button
+                        type="button"
+                        className="cursor-pointer border border-dark-rule bg-transparent px-2.5 py-1.5 tracking-[inherit] text-dark-ink uppercase hover:border-dark-muted"
+                        onClick={copy}
+                    >
                         {copied ? "Copied" : "Copy"}
                     </button>
                 </div>
-                <pre>
-                    <code ref={code}>{agent.code}</code>
+                <pre className="m-0 overflow-x-auto px-3.5 py-3">
+                    <code ref={code} className="font-mono text-sm leading-[1.6] whitespace-pre text-dark-ink">
+                        {agent.code}
+                    </code>
                 </pre>
             </div>
         </div>

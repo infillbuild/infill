@@ -1,10 +1,11 @@
 import { useRef } from "react";
-import { SITE_MODELS, type SiteModel } from "@/features/site/models";
-import { ModelNav } from "@/features/site/ModelNav";
-import { modelRotation, modelSteps } from "@/features/site/rotation";
-import { LAYER_HEIGHT, NOTHING } from "@/features/site/scene/constants";
-import type { PrintScene } from "@/features/site/scene/print-scene";
-import { useSiteScene } from "@/features/site/useSiteScene";
+import { SITE_MODELS, type SiteModel } from "./models";
+import { ModelNav } from "./ModelNav";
+import { modelRotation, modelSteps } from "./rotation";
+import { LAYER_HEIGHT, NOTHING } from "./scene/constants";
+import type { PrintScene } from "./scene/print-scene";
+import { figCaption } from "./ui";
+import { useSiteScene } from "./useSiteScene";
 
 const STEP_MS = 450;
 const HOLD_MS = 2600;
@@ -26,11 +27,11 @@ function placeCallout(callout: HTMLElement, label: HTMLElement, anchor: { right:
     const roomRight = width - anchor.right.x - need;
     const roomLeft = anchor.left.x - need;
     // Stay on the current side while it has room for the shortest leader, so the label doesn't hop as the model sways.
-    const was = callout.classList.contains("flip");
+    const was = callout.hasAttribute("data-flip");
     const flip = (was ? roomLeft : roomRight) >= MIN_LEAD ? was : roomRight < LEAD && (roomLeft >= LEAD || roomLeft > roomRight);
     const at = flip ? anchor.left : anchor.right;
     const lead = Math.max(MIN_LEAD, Math.min(LEAD, flip ? roomLeft : roomRight));
-    callout.classList.toggle("flip", flip);
+    callout.toggleAttribute("data-flip", flip);
     callout.style.setProperty("--lead", `${lead}px`);
     callout.style.transform = `translate(${at.x}px, ${at.y}px)`;
 }
@@ -116,22 +117,28 @@ export function HeroPrint() {
     });
 
     return (
-        <figure className="hero-figure">
-            <div className="hero-stage">
+        <figure className="grid min-w-0 gap-2.5">
+            <div className="crop-marks aspect-[1/0.92] max-w-full">
                 <canvas
                     ref={canvas}
-                    className="hero-canvas"
+                    className="absolute inset-0 block size-full cursor-grab touch-pan-y select-none [&.dragging]:cursor-grabbing"
                     aria-label="Small household parts, each modeled step by step as a wireframe, then printed: the printed part dithered, the rest as a wireframe"
                 />
-                <div ref={callout} className="callout" hidden>
-                    <i />
-                    <span>
-                        <b ref={label} />
+                {/* The layer label: a dot on the contour, a leader line, and the label on a backing in the page's color, so it
+                    reads over the print, its shadow or the wireframe. data-flip puts it left of the contour. */}
+                <div
+                    ref={callout}
+                    className="group pointer-events-none absolute top-0 left-0 flex items-center will-change-transform data-flip:-translate-x-full data-flip:flex-row-reverse"
+                    hidden
+                >
+                    <i className="-mt-[3.5px] -ml-[3.5px] size-[7px] rounded-full bg-accent group-data-flip:-mr-[3.5px] group-data-flip:ml-0" />
+                    <span className="relative -translate-y-px pl-[calc(var(--lead,34px)+6px)] font-mono text-[11px] font-medium tracking-[0.06em] whitespace-nowrap text-accent group-data-flip:pr-[calc(var(--lead,34px)+6px)] group-data-flip:pl-0 before:absolute before:top-1/2 before:left-1 before:h-px before:w-[var(--lead,34px)] before:bg-accent before:content-[''] group-data-flip:before:right-1 group-data-flip:before:left-auto">
+                        <b ref={label} className="bg-ground px-1 py-0.5 font-[inherit]" />
                     </span>
                 </div>
             </div>
-            <figcaption className="fig-caption">
-                <span className="fig-title">
+            <figcaption className={`${figCaption} border-rule text-muted`}>
+                <span className="inline-flex items-center gap-2.5">
                     <ModelNav
                         onStep={(delta) => {
                             pick.current = (pick.current ?? 0) + delta;

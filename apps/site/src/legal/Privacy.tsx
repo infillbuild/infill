@@ -1,6 +1,5 @@
-import { Link } from "@tanstack/react-router";
-import { LEGAL } from "@/features/site/legal/facts";
-import { LegalPage, Mail } from "@/features/site/legal/LegalPage";
+import { LEGAL } from "./facts";
+import { LegalPage, Mail } from "./LegalPage";
 
 /**
  * The privacy policy for the hosted service at infill.build and this website. It describes what the app actually does
@@ -70,8 +69,8 @@ export function Privacy() {
                 <li>To keep it secure, prevent abuse, and fix problems.</li>
                 <li>
                     To improve and develop Infill, including training and improving AI models, using your projects and the record of what your agent does. This
-                    is part of using Infill and can't be turned off; see our <Link to="/terms">terms</Link>. If you don't want your designs used this way, you
-                    can run Infill yourself: it's open source, and a copy you host sends nothing to us.
+                    is part of using Infill and can't be turned off; see our <a href="/terms">terms</a>. If you don't want your designs used this way, you can
+                    run Infill yourself: it's open source, and a copy you host sends nothing to us.
                 </li>
                 <li>To contact you about your account or important changes to the service.</li>
                 <li>To meet legal obligations.</li>
@@ -125,7 +124,7 @@ export function Privacy() {
 
             <h2>Contact</h2>
             <p>
-                Questions about privacy: <Mail to={LEGAL.privacyEmail} />. See also our <Link to="/terms">terms of service</Link>.
+                Questions about privacy: <Mail to={LEGAL.privacyEmail} />. See also our <a href="/terms">terms of service</a>.
             </p>
         </LegalPage>
     );

@@ -2,8 +2,8 @@ import * as THREE from "three";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
-import { EVERYTHING, LAYER_HEIGHT, NOTHING } from "@/features/site/scene/constants";
-import { contourAt, creasesOf, type MeshAsset, type PartAsset } from "@/features/site/scene/mesh-asset";
+import { EVERYTHING, LAYER_HEIGHT, NOTHING } from "./constants";
+import { contourAt, creasesOf, type MeshAsset, type PartAsset } from "./mesh-asset";
 
 // The site's drawing of a part being printed. What is already printed (below the current layer) is a solid rendered as
 // 1-bit ordered dither that fades into the page toward the edges; what is still to print is a hairline wireframe of the
