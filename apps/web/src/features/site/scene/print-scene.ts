@@ -459,7 +459,7 @@ export class PrintScene {
                         for (int j = -2; j <= 2; j++) shade += texture2D(uMask, uv + vec2(float(i), float(j)) * uTexel * 1.5).a;
                     shade /= 25.0;
                     float fade = clamp(1.45 - length(gl_FragCoord.xy - uCenter) / uRadius, 0.0, 1.0);
-                    if (0.38 * shade * fade <= bayer4(floor(gl_FragCoord.xy / uPixel))) discard;
+                    if (0.28 * shade * fade <= bayer4(floor(gl_FragCoord.xy / uPixel))) discard;
                     gl_FragColor = vec4(uInk, 1.0);
                 }
             `,
