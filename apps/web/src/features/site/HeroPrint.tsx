@@ -2,7 +2,7 @@ import { useRef } from "react";
 import { LAYER_HEIGHT, NOTHING } from "@/features/site/scene/constants";
 import { PHONE_STAND, useSiteScene } from "@/features/site/useSiteScene";
 
-const STEP_MS = 900;
+const STEP_MS = 450;
 const RISE_MS = 12000;
 const HOLD_MS = 2600;
 /** The finished stand's own modeling step (the packed steps stop before it). */
