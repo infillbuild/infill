@@ -1,9 +1,8 @@
 """The models in the public site's 3D scenes, and how they're packed for it.
 
-A phone stand, twice: as the agent first builds it, and after the change the site's terminal band asks for
-(lean back more, wider cable slot). Each version becomes one "part" of public/site/phone-stand.bin ("v1", "v2"), and so
-does each of its modeling steps before the last ("v1:<label>", "v2:<label>"), which the hero and the band draw as
-wireframes while the stand is being modeled.
+A phone stand, packed into public/site/phone-stand.bin as the finished stand ("stand") and the part after each of its
+modeling steps before the last ("step:<label>"). The hero draws the steps as wireframes before printing the stand; the
+terminal band builds the stand up to its strut first, then adds the rest when asked.
 
     worker/.venv/bin/python apps/web/scripts/site_models.py
 
@@ -135,12 +134,9 @@ def pack(parts: list[tuple[str, Part]]) -> bytes:
 
 
 if __name__ == "__main__":
-    v1 = phone_stand(angle=70, slot=14)
-    v2 = phone_stand(angle=64, slot=20)
-    # The two finished versions, then each version's modeling steps before the last ("v1:<label>", "v2:<label>").
-    parts = [("v1", v1[-1][1]), ("v2", v2[-1][1])]
-    parts += [(f"v1:{label}", part) for label, part in v1[:-1]] + [(f"v2:{label}", part) for label, part in v2[:-1]]
+    steps = phone_stand(angle=64, slot=20)
+    parts = [("stand", steps[-1][1])] + [(f"step:{label}", part) for label, part in steps[:-1]]
     data = pack(parts)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_bytes(data)
-    print(f"{OUT}: {len(data)} bytes; final step: {v2[-1][0]}")
+    print(f"{OUT}: {len(data)} bytes; final step: {steps[-1][0]}")

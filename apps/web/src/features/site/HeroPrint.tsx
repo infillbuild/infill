@@ -20,12 +20,12 @@ export function HeroPrint() {
         palette: "light",
         fill: 0.8,
         start: (scene) => {
-            const stand = scene.indexOf("v2");
+            const stand = scene.indexOf("stand");
             const [z0, z1] = scene.partRange(stand);
             const total = Math.round((z1 - z0) / LAYER_HEIGHT);
             // The modeling steps: each an intermediate solid, then the finished stand itself.
             const steps = [
-                ...scene.names.flatMap((name, index) => (name.startsWith("v2:") ? [{ index, label: name.slice(3) }] : [])),
+                ...scene.names.flatMap((name, index) => (name.startsWith("step:") ? [{ index, label: name.slice(5) }] : [])),
                 { index: stand, label: LAST_STEP },
             ];
             for (const name of scene.names) scene.setPartLayer(scene.indexOf(name), NOTHING);
