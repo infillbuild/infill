@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { LETTERS } from "@/features/site/logotype";
 
 // Real slicer infill patterns, one at a time, filling the closing wordmark.
@@ -13,9 +13,22 @@ const PATTERNS = [
 /** Into the 1000-wide drawing the patterns are sized for. */
 const FIT = "scale(1.3736)"; // 728 wide → 1000
 
-/** The closing wordmark, cropped by the bottom of the page, filled with an infill pattern; click it for the next one. */
+/** The pattern this page load starts on, picked once in the browser. The server renders the first one. */
+const PAGE_PICK = typeof window === "undefined" ? 0 : Math.floor(Math.random() * PATTERNS.length);
+const noChanges = () => () => {};
+
+/**
+ * The closing wordmark, cropped by the bottom of the page, filled with an infill pattern: a random one per page load (picked
+ * in the browser, after the server-rendered first one), then the next one on each click.
+ */
 export function Wordmark() {
-    const [index, setIndex] = useState(0);
+    const start = useSyncExternalStore(
+        noChanges,
+        () => PAGE_PICK,
+        () => 0,
+    );
+    const [clicks, setClicks] = useState(0);
+    const index = (start + clicks) % PATTERNS.length;
     const pattern = PATTERNS[index] ?? PATTERNS[0];
     const next = PATTERNS[(index + 1) % PATTERNS.length] ?? PATTERNS[0];
 
@@ -24,7 +37,7 @@ export function Wordmark() {
             type="button"
             className="wordmark"
             aria-label={`Infill, filled with ${pattern.name.toLowerCase()} at ${pattern.density}. Show ${next.name.toLowerCase()} instead.`}
-            onClick={() => setIndex((i) => (i + 1) % PATTERNS.length)}
+            onClick={() => setClicks((c) => c + 1)}
         >
             <span className="wordmark-label" aria-hidden="true">
                 <span>INFILL</span>
