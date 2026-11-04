@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { SITE_MODELS, type SiteModel } from "@/features/site/models";
+import { markModel, ModelSwitch } from "@/features/site/ModelSwitch";
 import { modelRotation, modelSteps } from "@/features/site/rotation";
 import { EVERYTHING, NOTHING } from "@/features/site/scene/constants";
 import type { PrintScene } from "@/features/site/scene/print-scene";
@@ -95,8 +96,10 @@ export function AgentBand() {
     const canvas = useRef<HTMLCanvasElement>(null);
     const body = useRef<HTMLDivElement>(null);
     const caption = useRef<HTMLSpanElement>(null);
+    const buttons = useRef<(HTMLButtonElement | null)[]>([]);
+    const pick = useRef<number | null>(null);
 
-    useSiteScene(canvas, {
+    const redraw = useSiteScene(canvas, {
         url: SITE_MODELS[OFFSET % SITE_MODELS.length]!.url,
         palette: "dark",
         fill: 0.78,
@@ -107,15 +110,23 @@ export function AgentBand() {
             let loopStart = 0;
             let shown = -1;
 
+            const restart = (time: number) => {
+                s = session(models.model, scene);
+                if (body.current) view = renderLines(body.current, s.lines);
+                shown = -1;
+                loopStart = time;
+            };
+
             return (time, reduced) => {
+                // A model picked with the buttons starts its session over (once it has loaded).
+                if (pick.current !== null && models.jump(pick.current, redraw)) {
+                    pick.current = null;
+                    restart(time);
+                }
                 if (!reduced && time - loopStart >= s.loopMs) {
                     // Next model once this session is over (or this one again, if the next hasn't loaded yet).
-                    if (models.next()) {
-                        s = session(models.model, scene);
-                        if (body.current) view = renderLines(body.current, s.lines);
-                        shown = -1;
-                    }
-                    loopStart = time;
+                    if (models.next()) restart(time);
+                    else loopStart = time;
                 }
                 const t = reduced ? s.loopMs - 1000 : time - loopStart;
                 s.lines.forEach((line, i) => {
@@ -150,6 +161,7 @@ export function AgentBand() {
                 scene.setTurn(0.6 + (reduced ? 0 : time / 9000));
                 scene.render();
                 if (caption.current) caption.current.textContent = text;
+                markModel(buttons.current, models.index);
             };
         },
     });
@@ -175,6 +187,14 @@ export function AgentBand() {
                     <span ref={caption}>WAITING FOR YOUR AGENT</span>
                     <span>LIVE IN YOUR BROWSER</span>
                 </figcaption>
+                <ModelSwitch
+                    current={OFFSET % SITE_MODELS.length}
+                    buttons={buttons}
+                    onPick={(i) => {
+                        pick.current = i;
+                        redraw();
+                    }}
+                />
             </figure>
         </div>
     );

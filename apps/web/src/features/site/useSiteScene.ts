@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, type RefObject } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, type RefObject } from "react";
 import type { MeshAsset } from "@/features/site/scene/mesh-asset";
 import type { Palette, PrintScene } from "@/features/site/scene/print-scene";
 
@@ -17,11 +17,13 @@ type Options = {
 };
 
 /**
- * Runs a site scene on a canvas. three.js and the model load only after the page is up (they're not in the site's own
+ * Runs a site scene on a canvas; returns a function that draws a frame now (for a change made from outside the loop,
+ * e.g. a button, which with reduced motion would otherwise wait for the next resize). three.js and the model load only after the page is up (they're not in the site's own
  * chunk), frames run only while the canvas is on screen, and with reduced motion the step runs once and stops.
  */
 export function useSiteScene(canvas: RefObject<HTMLCanvasElement | null>, { url, palette, fill, start }: Options) {
     const onStart = useEffectEvent(start);
+    const redraw = useRef<() => void>(() => {});
 
     useEffect(() => {
         const el = canvas.current;
@@ -43,6 +45,9 @@ export function useSiteScene(canvas: RefObject<HTMLCanvasElement | null>, { url,
             if (!scene) return;
             const { width, height } = el.getBoundingClientRect();
             if (width > 0 && height > 0) scene.resize(width, height);
+        };
+        redraw.current = () => {
+            if (reduced && step) step(0, true);
         };
         const resizer = new ResizeObserver(() => {
             resize();
@@ -127,6 +132,7 @@ export function useSiteScene(canvas: RefObject<HTMLCanvasElement | null>, { url,
         watcher.observe(el);
         return () => {
             disposed = true;
+            redraw.current = () => {};
             cancelAnimationFrame(raf);
             resizer.disconnect();
             watcher.disconnect();
@@ -137,4 +143,5 @@ export function useSiteScene(canvas: RefObject<HTMLCanvasElement | null>, { url,
             scene?.dispose();
         };
     }, [canvas, url, palette, fill]);
+    return useCallback(() => redraw.current(), []);
 }

@@ -355,6 +355,44 @@
     font-variant-numeric: tabular-nums;
 }
 
+/* Buttons under a scene to show one of the models; the one on show is outlined in the accent */
+.site .model-switch {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.site .model-switch button {
+    font: 500 11px/1 var(--mono);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+    background: transparent;
+    border: 1px solid var(--rule);
+    border-radius: 0;
+    padding: 8px 10px;
+    cursor: pointer;
+}
+.site .model-switch button:hover {
+    color: var(--ink);
+    border-color: var(--node);
+}
+.site .model-switch button[aria-pressed="true"] {
+    color: var(--accent);
+    border-color: var(--accent);
+}
+.site .band .model-switch button {
+    color: var(--dark-muted);
+    border-color: var(--dark-rule);
+}
+.site .band .model-switch button:hover {
+    color: var(--dark-ink);
+    border-color: var(--dark-muted);
+}
+.site .band .model-switch button[aria-pressed="true"] {
+    color: var(--dark-accent);
+    border-color: var(--dark-accent);
+}
+
 /* Cells: hairline grids with a node at each cell's corner */
 .site .steps,
 .site .moments,
@@ -583,7 +621,7 @@
 }
 .site .band-figure {
     display: grid;
-    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-rows: minmax(0, 1fr) auto auto;
     gap: 10px;
     min-width: 0;
     min-height: 360px;

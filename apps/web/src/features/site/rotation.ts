@@ -9,6 +9,7 @@ import type { LoadModel } from "@/features/site/useSiteScene";
  */
 export function modelRotation(scene: PrintScene, load: LoadModel, start: number) {
     const ready = new Map<string, MeshAsset>();
+    const waiting = new Set<string>();
     const at = (i: number) => SITE_MODELS[i % SITE_MODELS.length]!;
     const prefetch = (i: number) => {
         const { url } = at(i);
@@ -19,6 +20,7 @@ export function modelRotation(scene: PrintScene, load: LoadModel, start: number)
             );
     };
     let index = start % SITE_MODELS.length;
+    prefetch(index);
     prefetch(index + 1);
     return {
         get model(): SiteModel {
@@ -29,6 +31,32 @@ export function modelRotation(scene: PrintScene, load: LoadModel, start: number)
             const asset = ready.get(at(index + 1).url);
             if (!asset) return false;
             index = (index + 1) % SITE_MODELS.length;
+            scene.setAsset(asset);
+            prefetch(index + 1);
+            return true;
+        },
+        /**
+         * Show model `i` (a button press). True when it switched now; otherwise it starts loading, and `onLoaded` runs
+         * once it's there, to try again.
+         */
+        jump(i: number, onLoaded: () => void): boolean {
+            const { url } = at(i);
+            const asset = ready.get(url);
+            if (!asset) {
+                if (!waiting.has(url)) {
+                    waiting.add(url);
+                    load(url).then(
+                        (loaded) => {
+                            ready.set(url, loaded);
+                            waiting.delete(url);
+                            onLoaded();
+                        },
+                        (err) => console.error("site model:", err),
+                    );
+                }
+                return false;
+            }
+            index = i % SITE_MODELS.length;
             scene.setAsset(asset);
             prefetch(index + 1);
             return true;

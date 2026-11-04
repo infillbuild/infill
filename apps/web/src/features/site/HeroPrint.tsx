@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { SITE_MODELS, type SiteModel } from "@/features/site/models";
+import { markModel, ModelSwitch } from "@/features/site/ModelSwitch";
 import { modelRotation, modelSteps } from "@/features/site/rotation";
 import { LAYER_HEIGHT, NOTHING } from "@/features/site/scene/constants";
 import type { PrintScene } from "@/features/site/scene/print-scene";
@@ -29,8 +30,10 @@ export function HeroPrint() {
     const label = useRef<HTMLSpanElement>(null);
     const readout = useRef<HTMLSpanElement>(null);
     const figure = useRef<HTMLSpanElement>(null);
+    const buttons = useRef<(HTMLButtonElement | null)[]>([]);
+    const pick = useRef<number | null>(null);
 
-    useSiteScene(canvas, {
+    const redraw = useSiteScene(canvas, {
         url: SITE_MODELS[0]!.url,
         palette: "light",
         fill: 0.8,
@@ -40,6 +43,12 @@ export function HeroPrint() {
             let cycleStart = 0;
 
             return (t, reduced) => {
+                // A model picked with the buttons starts over from its first step (once it has loaded).
+                if (pick.current !== null && models.jump(pick.current, redraw)) {
+                    pick.current = null;
+                    p = plan(scene);
+                    cycleStart = t;
+                }
                 if (!reduced && t - cycleStart >= p.cycleMs) {
                     // Next model once this one's loop is over (or this one again, if the next hasn't loaded yet).
                     if (models.next()) p = plan(scene);
@@ -64,6 +73,7 @@ export function HeroPrint() {
                 const { anchor } = scene.render();
 
                 if (figure.current) figure.current.textContent = caption(models.model, models.index);
+                markModel(buttons.current, models.index);
                 if (readout.current) {
                     readout.current.textContent = modeling
                         ? `STEP ${step + 1} / ${p.steps.length} · ${p.steps[step]!.label.toUpperCase()}`
@@ -101,6 +111,14 @@ export function HeroPrint() {
                 <span ref={figure}>{caption(SITE_MODELS[0]!, 0)}</span>
                 <span ref={readout}>STEP 1 · BASE</span>
             </figcaption>
+            <ModelSwitch
+                current={0}
+                buttons={buttons}
+                onPick={(i) => {
+                    pick.current = i;
+                    redraw();
+                }}
+            />
         </figure>
     );
 }
