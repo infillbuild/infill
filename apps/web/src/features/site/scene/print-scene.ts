@@ -9,8 +9,11 @@ import { contourAt, type MeshAsset, type PartAsset } from "@/features/site/scene
 // 1-bit ordered dither that fades into the page toward the edges; what is still to print is a hairline wireframe of the
 // part's real B-rep edges, hidden edges dashed; the current layer is a contour in the accent color.
 //
-// Draw order (renderOrder): 1 depth of the printed volume, 2 contact shadow, 3 dithered printed volume, 4 depth of the
-// unprinted volume, 5 hidden edges, 6 visible edges, 7 layer contour.
+// Draw order (renderOrder): 1 depth of the printed volume, 2 the printed volume's shadow on the ground, 3 dithered
+// printed volume, 4 depth of the unprinted volume, 5 hidden edges, 6 visible edges, 7 layer contour.
+//
+// The shadow is cast by what's printed only, from the same light that shades it: each frame the printed volume is drawn
+// as seen from the light into a small mask (its own render layer), and the ground dithers where that mask covers it.
 
 export type Palette = { ink: string; hidden: string; accent: string };
 export const LIGHT: Palette = { ink: "#15181c", hidden: "#9aa2ad", accent: "#3d84ea" };
@@ -32,6 +35,10 @@ type PartView = {
     /** Segments the contour's buffer holds; it's reused for every layer and only replaced when a layer needs more. */
     contourCapacity: number;
 };
+
+/** The shadow mask's size in texels, and the render layer its casters live on. */
+const SHADOW_SIZE = 512;
+const SHADOW_LAYER = 1;
 
 const BAYER = /* glsl */ `
     float bayer4(vec2 cell) {
@@ -68,6 +75,10 @@ export class PrintScene {
         uLight: { value: new THREE.Vector3(0, 0, 1) },
     };
     private size = new THREE.Vector2(1, 1);
+    /** The printed volume as seen from the light, for the shadow (render layer SHADOW_LAYER). */
+    private shadowMask = new THREE.WebGLRenderTarget(SHADOW_SIZE, SHADOW_SIZE, { depthBuffer: false });
+    private lightCamera = new THREE.OrthographicCamera();
+    private lightMatrix = { value: new THREE.Matrix4() };
     private center = new THREE.Vector3();
     private radius = 1;
     private viewDir = new THREE.Vector3(-1.3, -1.15, 0.95).normalize(); // front three-quarter: the lip faces the viewer
@@ -199,6 +210,7 @@ export class PrintScene {
         // Light from the upper left of the view, so the top reads light and the sides darker.
         const light = new THREE.Vector3(-0.55, 0.75, 0.6).normalize().applyQuaternion(this.camera.quaternion);
         this.shared.uLight.value.copy(light);
+        this.renderShadowMask(light);
         const ratio = this.renderer.getPixelRatio();
         const c = this.center.clone().project(this.camera);
         this.shared.uCenter.value.set(((c.x + 1) / 2) * this.size.x * ratio, ((c.y + 1) / 2) * this.size.y * ratio);
@@ -222,7 +234,30 @@ export class PrintScene {
 
     dispose() {
         this.clear();
+        this.shadowMask.dispose();
         this.renderer.dispose();
+    }
+
+    /** Draw the printed volume from the light into the shadow mask, and keep the matrix that maps the ground into it. */
+    private renderShadowMask(light: THREE.Vector3) {
+        const cam = this.lightCamera;
+        const r = this.radius;
+        cam.position.copy(this.center).addScaledVector(light, r * 3);
+        cam.up.set(0, 0, 1);
+        cam.lookAt(this.center);
+        Object.assign(cam, { left: -r, right: r, top: r, bottom: -r, near: 0, far: r * 6 });
+        cam.updateProjectionMatrix();
+        cam.updateMatrixWorld();
+        cam.layers.set(SHADOW_LAYER);
+        this.lightMatrix.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+
+        const clear = this.renderer.getClearAlpha();
+        this.renderer.setRenderTarget(this.shadowMask);
+        this.renderer.setClearColor(0x000000, 0);
+        this.renderer.clear();
+        this.renderer.render(this.scene, cam);
+        this.renderer.setRenderTarget(null);
+        this.renderer.setClearColor(0x000000, clear);
     }
 
     private updateContour(part: PartView) {
@@ -326,6 +361,26 @@ export class PrintScene {
         add(dither(THREE.BackSide, true), 3);
         add(unprintedDepth, 4);
 
+        // The printed volume again, for the shadow mask only: drawn from the light, never by the view camera.
+        const caster = new THREE.Mesh(
+            asset.geometry,
+            new THREE.ShaderMaterial({
+                side: THREE.DoubleSide,
+                depthTest: false,
+                depthWrite: false,
+                uniforms: { uLayer: layer },
+                vertexShader: WORLD_VERTEX,
+                fragmentShader: /* glsl */ `
+                    uniform float uLayer;
+                    varying vec3 vWorld;
+                    void main() { if (vWorld.z > uLayer) discard; gl_FragColor = vec4(1.0); }
+                `,
+            }),
+        );
+        caster.layers.set(SHADOW_LAYER);
+        caster.frustumCulled = false;
+        group.add(caster);
+
         // 5 and 6: the B-rep edges. Hidden ones only above the layer (the dither already shows the printed volume), dashed.
         const edgeGeometry = new LineSegmentsGeometry().setPositions(asset.edges);
         const edgeMaterials: LineMaterial[] = [];
@@ -363,26 +418,48 @@ export class PrintScene {
         return { asset, group, layer, edgeMaterials, contour, contourLayer: NaN, contourPoints: [], contourCapacity: 0 };
     }
 
+    /** The ground under the model: dithered where the printed volume's shadow falls, softened at its edge. */
     private shadow(asset: MeshAsset): THREE.Mesh {
-        const size = asset.box.getSize(new THREE.Vector3());
-        const r = Math.max(size.x, size.y) * 0.75;
-        const geometry = new THREE.PlaneGeometry(r * 2.4, r * 2.4);
+        const span = this.radius * 6;
+        const geometry = new THREE.PlaneGeometry(span, span);
         const material = new THREE.ShaderMaterial({
             depthWrite: false,
-            uniforms: { uInk: { value: new THREE.Color(this.palette.ink) }, uR: { value: r }, ...this.shared },
+            uniforms: {
+                uInk: { value: new THREE.Color(this.palette.ink) },
+                uMask: { value: this.shadowMask.texture },
+                uLightMatrix: this.lightMatrix,
+                uTexel: { value: 1 / SHADOW_SIZE },
+                ...this.shared,
+            },
             vertexShader: /* glsl */ `
-                varying vec2 vLocal;
-                void main() { vLocal = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+                varying vec3 vWorld;
+                void main() {
+                    vec4 world = modelMatrix * vec4(position, 1.0);
+                    vWorld = world.xyz;
+                    gl_Position = projectionMatrix * viewMatrix * world;
+                }
             `,
             fragmentShader: /* glsl */ `
                 uniform vec3 uInk;
-                uniform float uR;
+                uniform sampler2D uMask;
+                uniform mat4 uLightMatrix;
+                uniform float uTexel;
                 uniform float uPixel;
-                varying vec2 vLocal;
+                uniform vec2 uCenter;
+                uniform float uRadius;
+                varying vec3 vWorld;
                 ${BAYER}
                 void main() {
-                    float d = 0.32 * (1.0 - smoothstep(0.0, uR, length(vLocal * vec2(1.0, 1.25))));
-                    if (d <= bayer4(floor(gl_FragCoord.xy / uPixel))) discard;
+                    vec4 p = uLightMatrix * vec4(vWorld, 1.0);
+                    vec2 uv = p.xy / p.w * 0.5 + 0.5;
+                    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) discard;
+                    // A soft edge: the mask averaged over a few texels around the point.
+                    float shade = 0.0;
+                    for (int i = -2; i <= 2; i++)
+                        for (int j = -2; j <= 2; j++) shade += texture2D(uMask, uv + vec2(float(i), float(j)) * uTexel * 1.5).a;
+                    shade /= 25.0;
+                    float fade = clamp(1.45 - length(gl_FragCoord.xy - uCenter) / uRadius, 0.0, 1.0);
+                    if (0.38 * shade * fade <= bayer4(floor(gl_FragCoord.xy / uPixel))) discard;
                     gl_FragColor = vec4(uInk, 1.0);
                 }
             `,
