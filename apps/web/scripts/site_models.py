@@ -86,51 +86,44 @@ def phone_stand(angle: float, slot: float, width: float = 74.0, phone_t: float =
 
 
 
-def rounded_hex(radius: float, corner: float) -> None:
-    """A hexagon (circumradius) with rounded corners, in the current sketch."""
-    RegularPolygon(radius, 6)
-    fillet(vertices(), radius=corner)
+def faceted_planter(wall: float = 2.4) -> list[tuple[str, Part]]:
+    """Printed upright, open at the top: a faceted pot. A hexagonal foot, a wider waist turned 30°, and a hexagonal
+    top, joined by bands of triangles (pointing up from the foot, down from the top), then a short straight rim."""
+    rim_h = 6.0
 
+    def ring(radius: float, z: float, turn: float) -> list[Vector]:
+        return [Vector(radius * math.cos(math.radians(turn + 60 * i)), radius * math.sin(math.radians(turn + 60 * i)), z) for i in range(6)]
 
-def hex_planter(wall: float = 2.4) -> list[tuple[str, Part]]:
-    """Printed upright, open at the top: a tapered hexagon with a flared rim, drain holes and channels underneath."""
-    height, rim_h = 84.0, 7.0
+    foot, waist, top = ring(30, 0, 0), ring(46.5, 36, 30), ring(38, 78, 0)  # the steepest facet leans 29.7°
+    tri = lambda *pts: Face(Wire.make_polygon(list(pts), close=True))  # noqa: E731
+    faces = [Face(Wire.make_polygon(foot[::-1], close=True)), Face(Wire.make_polygon(top, close=True))]
+    for i in range(6):
+        j = (i + 1) % 6
+        faces += [tri(foot[i], foot[j], waist[i]), tri(waist[i], foot[j], waist[j])]
+        faces += [tri(waist[i], waist[j], top[j]), tri(top[i], waist[i], top[j])]
+    body = Solid(Shell(faces))
+    if body.volume < 0:
+        raise ValueError("planter facets face inward")
+
     steps: list[tuple[str, Part]] = []
     with BuildPart() as planter:
-        with BuildSketch():
-            rounded_hex(36, 5)
-        with BuildSketch(Plane.XY.offset(height)):
-            rounded_hex(46, 6)
-        loft()
-        steps.append(("Body", planter.part))
+        insert(body)
+        steps.append(("Faceted body", planter.part))
 
-        chamfer(planter.edges().group_by(Axis.Z)[0], length=1.2)
-        steps.append(("Chamfered base, 1.2 mm", planter.part))
+        extrude(Face(Wire.make_polygon(top, close=True)), amount=rim_h)
+        steps.append(("Rim", planter.part))
 
         offset(amount=-wall, openings=planter.faces().sort_by(Axis.Z)[-1])
         steps.append((f"Hollow, {wall:g} mm walls", planter.part))
 
-        # A rim that flares out at about 30° from vertical, so it prints without supports.
-        with BuildPart() as rim:
-            with BuildSketch(Plane.XY.offset(height)):
-                rounded_hex(46, 6)
-            with BuildSketch(Plane.XY.offset(height + rim_h)):
-                rounded_hex(50, 6.5)
-            loft()
-            with BuildSketch(Plane.XY.offset(height)):
-                rounded_hex(46 - wall / math.cos(math.pi / 6), 6 - wall)
-            extrude(amount=rim_h, mode=Mode.SUBTRACT)
-        insert(rim.part)
-        steps.append(("Rim", planter.part))
-
-        with Locations(*[(14 * math.cos(a), 14 * math.sin(a), 0) for a in (math.pi / 2, math.pi * 7 / 6, math.pi * 11 / 6)], (0, 0, 0)):
-            Cylinder(3, 10, align=(Align.CENTER, Align.CENTER, Align.MIN), mode=Mode.SUBTRACT)
+        with Locations(*[(12 * math.cos(a), 12 * math.sin(a), 0) for a in (math.pi / 2, math.pi * 7 / 6, math.pi * 11 / 6)], (0, 0, 0)):
+            Cylinder(2.6, 10, align=(Align.CENTER, Align.CENTER, Align.MIN), mode=Mode.SUBTRACT)
         steps.append(("Drain holes", planter.part))
 
         # Three channels across the bottom, so water can get out from under it.
-        for a in (0, 60, 120):
+        for a in (30, 90, 150):
             with Locations(Location((0, 0, 0), (0, 0, a))):
-                Box(100, 7, 1.6, align=(Align.CENTER, Align.CENTER, Align.MIN), mode=Mode.SUBTRACT)
+                Box(80, 6, 1.6, align=(Align.CENTER, Align.CENTER, Align.MIN), mode=Mode.SUBTRACT)
         steps.append(("Drain channels", planter.part))
     return steps
 
@@ -176,48 +169,51 @@ def desk_organizer(wall: float = 2.0) -> list[tuple[str, Part]]:
     return steps
 
 
-def headphone_hook(desk: float = 26.0, width: float = 24.0, screw: float = 6.0) -> list[tuple[str, Part]]:
+def headphone_hook(desk: float = 26.0, width: float = 16.0, screw: float = 5.0) -> list[tuple[str, Part]]:
     """Printed on its side: the side profile (x out from the desk edge, y up as mounted) extruded across its width (Z).
 
-    A clamp over the desk edge (top plate, spine, lower jaw) with a J-shaped hook below.
+    A slim clamp over the desk edge (a top plate tapering toward its tip, spine, lower jaw) with a J-shaped hook below.
     """
-    plate_t, jaw_t, spine_t, reach = 6.0, 9.0, 7.0, 50.0
-    hook_r, hook_t = 24.0, 7.0
+    plate_t, jaw_t, spine_t, reach = 5.5, 7.0, 5.0, 44.0
+    hook_r, hook_t = 23.0, 5.0
     top = jaw_t + desk
+    spine_low = -12.0
     steps: list[tuple[str, Part]] = []
 
     def slab(x0: float, y0: float, x1: float, y1: float) -> None:
         extrude(Face.make_rect(x1 - x0, y1 - y0, Plane(origin=((x0 + x1) / 2, (y0 + y1) / 2, 0))), amount=width)
 
-    spine_low = -20.0
     with BuildPart() as hook:
-        slab(0, top, reach, top + plate_t)
+        # Flat underneath (on the desk), thinning from the spine to the tip.
+        plate = [(0, top), (reach, top), (reach, top + 4), (0, top + plate_t)]
+        extrude(Face(Wire.make_polygon([Vector(x, y, 0) for x, y in plate], close=True)), amount=width)
         steps.append(("Top plate", hook.part))
-        slab(0, spine_low, spine_t, top + plate_t)
+        slab(0, spine_low, spine_t, top + 1)  # up into the plate, under its sloped top
         steps.append(("Spine", hook.part))
-        slab(0, 0, reach, jaw_t)
+        slab(0, 0, reach * 0.8, jaw_t)
         steps.append(("Lower jaw", hook.part))
 
         # The J: half a ring below the spine.
-        cx = hook_r
         with BuildSketch():
-            with Locations((cx, spine_low)):
+            with Locations((hook_r, spine_low)):
                 Circle(hook_r)
                 Circle(hook_r - hook_t, mode=Mode.SUBTRACT)
                 Rectangle(2 * hook_r + 2, hook_r + 1, align=(Align.CENTER, Align.MIN), mode=Mode.SUBTRACT)
         extrude(amount=width)
         steps.append(("Hook", hook.part))
 
-        slab(2 * hook_r - hook_t, spine_low, 2 * hook_r, spine_low + 12)
+        slab(2 * hook_r - hook_t, spine_low, 2 * hook_r, spine_low + 9)
         steps.append(("Lip", hook.part))
 
-        with Locations((reach * 0.62, jaw_t / 2, width / 2)):
+        with Locations((reach * 0.55, jaw_t / 2, width / 2)):
             Cylinder(screw / 2, jaw_t + 2, rotation=(90, 0, 0), mode=Mode.SUBTRACT)
         steps.append((f"Clamp screw, M{screw:g}", hook.part))
 
         try:
-            fillet(hook.edges().filter_by(Axis.Z), radius=1.5)
-            steps.append(("Rounded edges, 1.5 mm", hook.part))
+            # Not where the hook meets the spine and the lip: those run on tangentially, with no corner to round.
+            corners = [e for e in hook.edges().filter_by(Axis.Z) if abs(e.center().Y - spine_low) > 0.01]
+            fillet(corners, radius=1.8)
+            steps.append(("Rounded edges, 1.8 mm", hook.part))
         except Exception as err:
             print("hook fillet skipped:", err)
     return steps
@@ -276,7 +272,7 @@ if __name__ == "__main__":
     # Name: (modeling steps, tessellation tolerance in mm; coarser for the planter's big curved walls).
     models = {
         "phone-stand": (phone_stand(angle=64, slot=20), 0.05),
-        "hex-planter": (hex_planter(), 0.15),
+        "planter": (faceted_planter(), 0.05),
         "desk-organizer": (desk_organizer(), 0.05),
         "headphone-hook": (headphone_hook(), 0.05),
     }
