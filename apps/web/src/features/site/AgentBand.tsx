@@ -1,112 +1,149 @@
 import { useRef } from "react";
+import { SITE_MODELS, type SiteModel } from "@/features/site/models";
+import { modelRotation, modelSteps } from "@/features/site/rotation";
 import { EVERYTHING, NOTHING } from "@/features/site/scene/constants";
-import { PHONE_STAND, useSiteScene } from "@/features/site/useSiteScene";
+import type { PrintScene } from "@/features/site/scene/print-scene";
+import { useSiteScene } from "@/features/site/useSiteScene";
 
 type Line =
     | { at: number; kind: "user"; text: string; typeMs: number }
     | { at: number; kind: "call"; tool: string; text: string }
     | { at: number; kind: "ok" | "done"; text: string };
 
-/**
- * What the stand shows from `at` on, until the next entry: a modeling step's part as a wireframe (by its label in the
- * model file, the hero's steps), or a build printing layer by layer over `ms` ("" is the finished stand).
- */
-type Shot = { at: number; step: string; caption: string } & ({ wire: true } | { wire?: false; ms: number; done: string });
+/** What the model shows from `at` on, until the next shot: a part as a wireframe, or printing layer by layer over `ms`. */
+type Shot = { at: number; part: number; caption: string } & ({ wire: true } | { wire?: false; ms: number; done: string });
 
 const STEP_MS = 520;
-const FIRST = ["Base", "Lip", "Support, 64°", "Strut"];
-const ADDED = ["Cable slot, 20 mm", "Window", "Rounded edges, 1 mm"];
-const MODEL_AT = 3200;
-const V1_BUILD = MODEL_AT + FIRST.length * STEP_MS + 200;
-const ASK = { at: V1_BUILD + 1300, typeMs: 2000 };
-const EDIT_AT = ASK.at + ASK.typeMs + 500;
-const V2 = { build: EDIT_AT + ADDED.length * STEP_MS + 200, ms: 3700 };
-const DONE_AT = V2.build + 300 + V2.ms + 1400;
-const LOOP_MS = DONE_AT + 6000;
+const PRINT_MS = 3700;
+/** The band starts this many models ahead of the hero, so the two don't show the same one. */
+const OFFSET = 1;
+const typing = (text: string) => text.length * 24;
 
-const edits = (steps: string[], at: number, first: boolean) =>
-    steps.map((step, i): Line => ({
-        at: at + i * STEP_MS,
-        kind: "call",
-        tool: first && i === 0 ? "create" : "insert",
-        text: `model.py · ${step.toLowerCase()}`,
-    }));
-const wires = (steps: string[], at: number) =>
-    steps.map((step, i): Shot => ({ at: at + i * STEP_MS, step, wire: true, caption: `MODELING · ${step.toUpperCase()}` }));
+/**
+ * The session the band plays back for one model, with Infill's real tool names: the agent writes model.py one feature
+ * at a time, each edit drawn as a wireframe, and builds version 1 (no print yet); asked for more, it adds the remaining
+ * features and builds version 2, which prints. The features are the model's own modeling steps, as in the hero.
+ */
+function session(model: SiteModel, scene: PrintScene) {
+    const { steps } = modelSteps(scene);
+    const first = steps.slice(0, model.firstSteps);
+    const added = steps.slice(model.firstSteps);
+    const lines: Line[] = [];
+    const shots: Shot[] = [];
+    const edit = (list: typeof steps, at: number, create: boolean) =>
+        list.forEach((step, i) => {
+            const t = at + i * STEP_MS;
+            const tool = create && i === 0 ? "create" : "insert";
+            lines.push({ at: t, kind: "call", tool, text: `model.py · ${step.label.toLowerCase()}` });
+            shots.push({ at: t, part: step.index, wire: true, caption: `MODELING · ${step.label.toUpperCase()}` });
+        });
 
-// The session the band plays back, with Infill's real tool names: the agent writes model.py one feature at a time, each
-// edit drawn as a wireframe, and builds (no print yet); asked for more, it adds the cable slot, the window and the
-// rounded edges, and builds again: the stand in the hero, which prints.
-const LINES: Line[] = [
-    { at: 0, kind: "user", text: "a phone stand for my desk that leans back about 64°", typeMs: 1500 },
-    { at: 2200, kind: "call", tool: "get_printer_profile", text: "PLA · 0.4 mm nozzle" },
-    { at: 2700, kind: "call", tool: "create_project", text: "Phone stand" },
-    ...edits(FIRST, MODEL_AT, true),
-    { at: V1_BUILD, kind: "call", tool: "build", text: "version 1" },
-    { at: V1_BUILD + 500, kind: "ok", text: "1 part, prints on its side without supports" },
-    { ...ASK, kind: "user", text: "add a slot for the charging cable and a window in the back, and round the edges" },
-    ...edits(ADDED, EDIT_AT, false),
-    { at: V2.build, kind: "call", tool: "build", text: "version 2" },
-    { at: V2.build + 300 + V2.ms + 200, kind: "ok", text: "walls 5 mm · fits the plate" },
-    { at: DONE_AT - 600, kind: "call", tool: "open_in_slicer", text: "1 plate" },
-    { at: DONE_AT, kind: "done", text: "Ready in your slicer: version 2, printed on its side." },
-];
+    lines.push({ at: 0, kind: "user", text: model.prompt, typeMs: typing(model.prompt) });
+    let t = typing(model.prompt) + 500;
+    lines.push({ at: t, kind: "call", tool: "get_printer_profile", text: "PLA · 0.4 mm nozzle" });
+    lines.push({ at: t + 500, kind: "call", tool: "create_project", text: model.project });
+    t += 1000;
+    edit(first, t, true);
+    t += first.length * STEP_MS + 200;
+    lines.push({ at: t, kind: "call", tool: "build", text: "version 1" });
+    shots.push({ at: t + 300, part: first.at(-1)!.index, wire: true, caption: "VERSION 1" });
+    lines.push({ at: t + 500, kind: "ok", text: `1 part, prints ${model.orientation} without supports` });
+    t += 1300;
+    lines.push({ at: t, kind: "user", text: model.followUp, typeMs: typing(model.followUp) });
+    t += typing(model.followUp) + 500;
+    edit(added, t, false);
+    t += added.length * STEP_MS + 200;
+    lines.push({ at: t, kind: "call", tool: "build", text: "version 2" });
+    shots.push({ at: t + 300, part: added.at(-1)!.index, ms: PRINT_MS, caption: "BUILDING VERSION 2", done: "VERSION 2 · READY TO PRINT" });
+    t += 300 + PRINT_MS + 200;
+    lines.push({ at: t, kind: "ok", text: model.check });
+    lines.push({ at: t + 600, kind: "call", tool: "open_in_slicer", text: "1 plate" });
+    lines.push({ at: t + 1200, kind: "done", text: `Ready in your slicer: version 2, printed ${model.orientation}.` });
+    return { lines, shots, loopMs: t + 1200 + 6000 };
+}
 
-const SHOTS: Shot[] = [
-    ...wires(FIRST, MODEL_AT),
-    // Version 1 builds but doesn't print: it stays a wireframe.
-    { at: V1_BUILD + 300, step: "Strut", wire: true, caption: "VERSION 1" },
-    ...wires(ADDED, EDIT_AT),
-    { at: V2.build + 300, step: "", ms: V2.ms, caption: "BUILDING VERSION 2", done: "VERSION 2 · READY TO PRINT" },
-];
+/** The terminal's lines for a session, all hidden; `typed` gets the span each user line types into. */
+function renderLines(body: HTMLElement, lines: Line[]) {
+    const els: HTMLElement[] = [];
+    const typed: (HTMLElement | null)[] = [];
+    body.replaceChildren();
+    for (const line of lines) {
+        const el = document.createElement("div");
+        el.className = `term-line ${line.kind}`;
+        el.hidden = true;
+        let span: HTMLElement | null = null;
+        if (line.kind === "user") {
+            span = document.createElement("span");
+            el.append("> ", span);
+        } else if (line.kind === "call") {
+            const tool = document.createElement("b");
+            tool.textContent = line.tool;
+            const text = document.createElement("span");
+            text.textContent = line.text;
+            el.append("● infill · ", tool, " ", text);
+        } else {
+            el.textContent = line.kind === "ok" ? `✓ ${line.text}` : line.text;
+        }
+        body.append(el);
+        els.push(el);
+        typed.push(span);
+    }
+    return { els, typed };
+}
 
 export function AgentBand() {
     const canvas = useRef<HTMLCanvasElement>(null);
     const body = useRef<HTMLDivElement>(null);
-    const lines = useRef<(HTMLDivElement | null)[]>([]);
-    const typed = useRef<(HTMLSpanElement | null)[]>([]);
     const caption = useRef<HTMLSpanElement>(null);
 
     useSiteScene(canvas, {
-        url: PHONE_STAND,
+        url: SITE_MODELS[OFFSET % SITE_MODELS.length]!.url,
         palette: "dark",
         fill: 0.78,
-        start: (scene) => {
-            // The last modeling step has no part of its own: it's the finished stand.
-            const stand = scene.indexOf("stand");
-            const parts = SHOTS.map((shot) => (shot.step ? scene.indexOf(`step:${shot.step}`) : -1)).map((i) => (i < 0 ? stand : i));
-            for (const name of scene.names) scene.setPartLayer(scene.indexOf(name), NOTHING);
+        start: (scene, load) => {
+            const models = modelRotation(scene, load, OFFSET);
+            let s = session(models.model, scene);
+            let view = body.current ? renderLines(body.current, s.lines) : null;
+            let loopStart = 0;
             let shown = -1;
 
             return (time, reduced) => {
-                const t = reduced ? LOOP_MS - 1000 : time % LOOP_MS;
-                LINES.forEach((line, i) => {
-                    const el = lines.current[i];
+                if (!reduced && time - loopStart >= s.loopMs) {
+                    // Next model once this session is over (or this one again, if the next hasn't loaded yet).
+                    if (models.next()) {
+                        s = session(models.model, scene);
+                        if (body.current) view = renderLines(body.current, s.lines);
+                        shown = -1;
+                    }
+                    loopStart = time;
+                }
+                const t = reduced ? s.loopMs - 1000 : time - loopStart;
+                s.lines.forEach((line, i) => {
+                    const el = view?.els[i];
                     if (el) el.hidden = t < line.at;
-                    const span = typed.current[i];
+                    const span = view?.typed[i];
                     if (line.kind === "user" && span)
-                        span.textContent = line.text.slice(0, Math.round(line.text.length * Math.min(1, (t - line.at) / line.typeMs)));
+                        span.textContent = line.text.slice(0, Math.round(line.text.length * Math.min(1, Math.max(0, (t - line.at) / line.typeMs))));
                 });
                 // Keep the newest line in view, like a terminal does.
                 if (body.current) body.current.scrollTop = body.current.scrollHeight;
 
                 // One part at a time: the latest shot's, as a wireframe or printing.
-                const i = SHOTS.findLastIndex((shot) => shot.at <= t);
-                const shot = SHOTS[i];
-                const part = i < 0 ? -1 : parts[i]!;
+                const shot = s.shots.findLast((x) => x.at <= t);
+                const part = shot ? shot.part : -1;
                 if (shown !== part) {
                     if (shown >= 0) scene.setPartLayer(shown, NOTHING);
                     shown = part;
                 }
                 let text = "WAITING FOR YOUR AGENT";
-                if (shot && part >= 0) {
-                    const [z0, z1] = scene.partRange(part);
+                if (shot) {
+                    const [z0, z1] = scene.partRange(shot.part);
                     if (shot.wire) {
-                        scene.setPartLayer(part, z0 - 1);
+                        scene.setPartLayer(shot.part, z0 - 1);
                         text = shot.caption;
                     } else {
                         const k = (t - shot.at) / shot.ms;
-                        scene.setPartLayer(part, k >= 1 ? EVERYTHING : z0 + (z1 - z0) * k);
+                        scene.setPartLayer(shot.part, k >= 1 ? EVERYTHING : z0 + (z1 - z0) * k);
                         text = k >= 1 ? shot.done : shot.caption;
                     }
                 }
@@ -122,7 +159,7 @@ export function AgentBand() {
             <div
                 className="term"
                 role="img"
-                aria-label="A terminal session in which an agent uses Infill's tools to write a phone stand's model feature by feature, build it, add a cable slot, a window and rounded edges, and send it to the slicer"
+                aria-label="A terminal session in which an agent uses Infill's tools to write a model feature by feature, build it, add the features you ask for, and send it to the slicer"
             >
                 <div className="term-bar" aria-hidden="true">
                     <i />
@@ -130,37 +167,7 @@ export function AgentBand() {
                     <i />
                     <span>~/projects</span>
                 </div>
-                <div ref={body} className="term-body" aria-hidden="true">
-                    {LINES.map((line, i) => (
-                        <div
-                            key={line.text}
-                            ref={(el) => {
-                                lines.current[i] = el;
-                            }}
-                            className={`term-line ${line.kind}`}
-                            hidden={i > 0}
-                        >
-                            {line.kind === "user" ? (
-                                <>
-                                    &gt;{" "}
-                                    <span
-                                        ref={(el) => {
-                                            typed.current[i] = el;
-                                        }}
-                                    />
-                                </>
-                            ) : line.kind === "call" ? (
-                                <>
-                                    ● infill · <b>{line.tool}</b> <span>{line.text}</span>
-                                </>
-                            ) : line.kind === "ok" ? (
-                                <>✓ {line.text}</>
-                            ) : (
-                                line.text
-                            )}
-                        </div>
-                    ))}
-                </div>
+                <div ref={body} className="term-body" aria-hidden="true" />
             </div>
             <figure className="band-figure">
                 <canvas ref={canvas} className="band-canvas" aria-hidden="true" />

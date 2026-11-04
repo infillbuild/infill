@@ -19,7 +19,7 @@ from pathlib import Path
 from build123d import *
 
 SCALE = 100  # units per mm
-OUT = Path(__file__).resolve().parent.parent / "public" / "site" / "phone-stand.bin"
+OUT = Path(__file__).resolve().parent.parent / "public" / "site"
 
 
 def phone_stand(angle: float, slot: float, width: float = 74.0, phone_t: float = 13.0, support_len: float = 100.0) -> list[tuple[str, Part]]:
@@ -85,11 +85,149 @@ def phone_stand(angle: float, slot: float, width: float = 74.0, phone_t: float =
     return steps
 
 
-def mesh(part: Part) -> tuple[list[float], list[int], list[float]]:
+
+def rounded_hex(radius: float, corner: float) -> None:
+    """A hexagon (circumradius) with rounded corners, in the current sketch."""
+    RegularPolygon(radius, 6)
+    fillet(vertices(), radius=corner)
+
+
+def hex_planter(wall: float = 2.4) -> list[tuple[str, Part]]:
+    """Printed upright, open at the top: a tapered hexagon with a flared rim, drain holes and channels underneath."""
+    height, rim_h = 84.0, 7.0
+    steps: list[tuple[str, Part]] = []
+    with BuildPart() as planter:
+        with BuildSketch():
+            rounded_hex(36, 5)
+        with BuildSketch(Plane.XY.offset(height)):
+            rounded_hex(46, 6)
+        loft()
+        steps.append(("Body", planter.part))
+
+        chamfer(planter.edges().group_by(Axis.Z)[0], length=1.2)
+        steps.append(("Chamfered base, 1.2 mm", planter.part))
+
+        offset(amount=-wall, openings=planter.faces().sort_by(Axis.Z)[-1])
+        steps.append((f"Hollow, {wall:g} mm walls", planter.part))
+
+        # A rim that flares out at about 30° from vertical, so it prints without supports.
+        with BuildPart() as rim:
+            with BuildSketch(Plane.XY.offset(height)):
+                rounded_hex(46, 6)
+            with BuildSketch(Plane.XY.offset(height + rim_h)):
+                rounded_hex(50, 6.5)
+            loft()
+            with BuildSketch(Plane.XY.offset(height)):
+                rounded_hex(46 - wall / math.cos(math.pi / 6), 6 - wall)
+            extrude(amount=rim_h, mode=Mode.SUBTRACT)
+        insert(rim.part)
+        steps.append(("Rim", planter.part))
+
+        with Locations(*[(14 * math.cos(a), 14 * math.sin(a), 0) for a in (math.pi / 2, math.pi * 7 / 6, math.pi * 11 / 6)], (0, 0, 0)):
+            Cylinder(3, 10, align=(Align.CENTER, Align.CENTER, Align.MIN), mode=Mode.SUBTRACT)
+        steps.append(("Drain holes", planter.part))
+
+        # Three channels across the bottom, so water can get out from under it.
+        for a in (0, 60, 120):
+            with Locations(Location((0, 0, 0), (0, 0, a))):
+                Box(100, 7, 1.6, align=(Align.CENTER, Align.CENTER, Align.MIN), mode=Mode.SUBTRACT)
+        steps.append(("Drain channels", planter.part))
+    return steps
+
+
+def desk_organizer(wall: float = 2.0) -> list[tuple[str, Part]]:
+    """Printed upright, open at the top: a block with a top sloping down to the front (low X), then dividers."""
+    depth, width, back_h, front_h = 92.0, 140.0, 96.0, 58.0
+    slope = Plane(origin=(0, 0, front_h), x_dir=(0, 1, 0), z_dir=(-(back_h - front_h), 0, depth))
+    steps: list[tuple[str, Part]] = []
+
+    def trim() -> None:
+        """Cut everything above the sloped top."""
+        extrude(Face.make_rect(400, 400, slope), amount=200, mode=Mode.SUBTRACT)
+
+    with BuildPart() as box:
+        with BuildSketch():
+            with Locations((depth / 2, 0)):
+                RectangleRounded(depth, width, 8)
+        extrude(amount=back_h)
+        steps.append(("Block", box.part))
+
+        trim()
+        steps.append(("Sloped top", box.part))
+
+        offset(amount=-wall, openings=box.faces().sort_by(Axis.Z)[-1])
+        steps.append((f"Hollow, {wall:g} mm walls", box.part))
+
+        # Pens at the back right; cards in slots at the front left.
+        with Locations((depth / 2, width / 2 - 46, 0)):
+            Box(depth - wall, wall, back_h, align=(Align.CENTER, Align.CENTER, Align.MIN))
+        trim()
+        steps.append(("Pen divider", box.part))
+
+        with Locations(*[(x, -20, 0) for x in (24, 46, 68)]):
+            Box(wall, width - 46 - 22, back_h, align=(Align.CENTER, Align.CENTER, Align.MIN))
+        trim()
+        steps.append(("Card slots", box.part))
+
+        # A notch in the front wall, to reach the cards.
+        with Locations((0, -20, front_h)):
+            Cylinder(16, 12, rotation=(0, 90, 0), mode=Mode.SUBTRACT)
+        steps.append(("Finger notch", box.part))
+    return steps
+
+
+def headphone_hook(desk: float = 26.0, width: float = 24.0, screw: float = 6.0) -> list[tuple[str, Part]]:
+    """Printed on its side: the side profile (x out from the desk edge, y up as mounted) extruded across its width (Z).
+
+    A clamp over the desk edge (top plate, spine, lower jaw) with a J-shaped hook below.
+    """
+    plate_t, jaw_t, spine_t, reach = 6.0, 9.0, 7.0, 50.0
+    hook_r, hook_t = 24.0, 7.0
+    top = jaw_t + desk
+    steps: list[tuple[str, Part]] = []
+
+    def slab(x0: float, y0: float, x1: float, y1: float) -> None:
+        extrude(Face.make_rect(x1 - x0, y1 - y0, Plane(origin=((x0 + x1) / 2, (y0 + y1) / 2, 0))), amount=width)
+
+    spine_low = -20.0
+    with BuildPart() as hook:
+        slab(0, top, reach, top + plate_t)
+        steps.append(("Top plate", hook.part))
+        slab(0, spine_low, spine_t, top + plate_t)
+        steps.append(("Spine", hook.part))
+        slab(0, 0, reach, jaw_t)
+        steps.append(("Lower jaw", hook.part))
+
+        # The J: half a ring below the spine.
+        cx = hook_r
+        with BuildSketch():
+            with Locations((cx, spine_low)):
+                Circle(hook_r)
+                Circle(hook_r - hook_t, mode=Mode.SUBTRACT)
+                Rectangle(2 * hook_r + 2, hook_r + 1, align=(Align.CENTER, Align.MIN), mode=Mode.SUBTRACT)
+        extrude(amount=width)
+        steps.append(("Hook", hook.part))
+
+        slab(2 * hook_r - hook_t, spine_low, 2 * hook_r, spine_low + 12)
+        steps.append(("Lip", hook.part))
+
+        with Locations((reach * 0.62, jaw_t / 2, width / 2)):
+            Cylinder(screw / 2, jaw_t + 2, rotation=(90, 0, 0), mode=Mode.SUBTRACT)
+        steps.append((f"Clamp screw, M{screw:g}", hook.part))
+
+        try:
+            fillet(hook.edges().filter_by(Axis.Z), radius=1.5)
+            steps.append(("Rounded edges, 1.5 mm", hook.part))
+        except Exception as err:
+            print("hook fillet skipped:", err)
+    return steps
+
+
+def mesh(part: Part, tolerance: float = 0.05) -> tuple[list[float], list[int], list[float]]:
     positions: list[float] = []
     indices: list[int] = []
     for face in part.faces():
-        verts, tris = face.tessellate(tolerance=0.05, angular_tolerance=0.2)
+        verts, tris = face.tessellate(tolerance=tolerance, angular_tolerance=0.2)
         start = len(positions) // 3
         for v in verts:
             positions += [v.X, v.Y, v.Z]
@@ -97,17 +235,18 @@ def mesh(part: Part) -> tuple[list[float], list[int], list[float]]:
             indices += [start + t[0], start + t[1], start + t[2]]
     edges: list[float] = []
     for edge in part.edges():
-        n = 2 if edge.geom_type == GeomType.LINE else max(8, int(edge.length / 1.2))
+        # Curves are sampled about every 1.2 mm, coarser with a coarser tessellation.
+        n = 2 if edge.geom_type == GeomType.LINE else max(8, int(edge.length / max(1.2, tolerance * 20)))
         pts = [edge.position_at(i / (n - 1)) for i in range(n)]
         for p, q in zip(pts, pts[1:]):
             edges += [p.X, p.Y, p.Z, q.X, q.Y, q.Z]
     return positions, indices, edges
 
 
-def pack(parts: list[tuple[str, Part]]) -> bytes:
+def pack(parts: list[tuple[str, Part]], tolerance: float = 0.05) -> bytes:
     headers, positions, indices, edges = [], [], [], []
     for name, part in parts:
-        p, i, e = mesh(part)
+        p, i, e = mesh(part, tolerance)
         if len(p) // 3 > 65535:
             raise ValueError(f"{name}: too many vertices for 16-bit indices")
         headers.append(
@@ -134,9 +273,19 @@ def pack(parts: list[tuple[str, Part]]) -> bytes:
 
 
 if __name__ == "__main__":
-    steps = phone_stand(angle=64, slot=20)
-    parts = [("stand", steps[-1][1])] + [(f"step:{label}", part) for label, part in steps[:-1]]
-    data = pack(parts)
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_bytes(data)
-    print(f"{OUT}: {len(data)} bytes; final step: {steps[-1][0]}")
+    # Name: (modeling steps, tessellation tolerance in mm; coarser for the planter's big curved walls).
+    models = {
+        "phone-stand": (phone_stand(angle=64, slot=20), 0.05),
+        "hex-planter": (hex_planter(), 0.15),
+        "desk-organizer": (desk_organizer(), 0.05),
+        "headphone-hook": (headphone_hook(), 0.05),
+    }
+    OUT.mkdir(parents=True, exist_ok=True)
+    for name, (steps, tolerance) in models.items():
+        # The finished model, labeled with its last modeling step ("final:<label>"), then the part after each step
+        # before it ("step:<label>").
+        parts = [(f"final:{steps[-1][0]}", steps[-1][1])] + [(f"step:{label}", part) for label, part in steps[:-1]]
+        data = pack(parts, tolerance)
+        (OUT / f"{name}.bin").write_bytes(data)
+        size = steps[-1][1].bounding_box().size
+        print(f"{name}.bin: {len(data)} bytes, {size.X:.0f} x {size.Y:.0f} x {size.Z:.0f} mm, steps: {[label for label, _ in steps]}")

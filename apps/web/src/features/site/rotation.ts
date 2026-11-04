@@ -1,0 +1,49 @@
+import { SITE_MODELS, type SiteModel } from "@/features/site/models";
+import type { MeshAsset } from "@/features/site/scene/mesh-asset";
+import type { PrintScene } from "@/features/site/scene/print-scene";
+import type { LoadModel } from "@/features/site/useSiteScene";
+
+/**
+ * Takes a scene through the site's models in turn, from `start`. The next model loads in the background while the
+ * current one plays; `next()` switches only once it's there, so a slow connection just shows the current one longer.
+ */
+export function modelRotation(scene: PrintScene, load: LoadModel, start: number) {
+    const ready = new Map<string, MeshAsset>();
+    const at = (i: number) => SITE_MODELS[i % SITE_MODELS.length]!;
+    const prefetch = (i: number) => {
+        const { url } = at(i);
+        if (!ready.has(url))
+            load(url).then(
+                (asset) => ready.set(url, asset),
+                (err) => console.error("site model:", err),
+            );
+    };
+    let index = start % SITE_MODELS.length;
+    prefetch(index + 1);
+    return {
+        get model(): SiteModel {
+            return at(index);
+        },
+        /** Show the next model if it has loaded; true when it switched. */
+        next(): boolean {
+            const asset = ready.get(at(index + 1).url);
+            if (!asset) return false;
+            index = (index + 1) % SITE_MODELS.length;
+            scene.setAsset(asset);
+            prefetch(index + 1);
+            return true;
+        },
+        /** Where the model is in the list, from 0. */
+        get index() {
+            return index;
+        },
+    };
+}
+
+/** A model's modeling steps in order, each with the part to draw for it; the last is the finished model. */
+export function modelSteps(scene: PrintScene): { final: number; steps: { index: number; label: string }[] } {
+    const final = scene.names.findIndex((name) => name.startsWith("final:"));
+    const steps = scene.names.flatMap((name, index) => (name.startsWith("step:") ? [{ index, label: name.slice(5) }] : []));
+    steps.push({ index: final, label: scene.names[final]!.slice(6) });
+    return { final, steps };
+}

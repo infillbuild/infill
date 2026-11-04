@@ -1,61 +1,75 @@
 import { useRef } from "react";
+import { SITE_MODELS, type SiteModel } from "@/features/site/models";
+import { modelRotation, modelSteps } from "@/features/site/rotation";
 import { LAYER_HEIGHT, NOTHING } from "@/features/site/scene/constants";
-import { PHONE_STAND, useSiteScene } from "@/features/site/useSiteScene";
+import type { PrintScene } from "@/features/site/scene/print-scene";
+import { useSiteScene } from "@/features/site/useSiteScene";
 
 const STEP_MS = 450;
-const RISE_MS = 12000;
 const HOLD_MS = 2600;
-/** The finished stand's own modeling step (the packed steps stop before it). */
-const LAST_STEP = "Rounded edges, 1 mm";
+/** Printing takes longer for taller parts, but not in proportion: a short part shouldn't crawl. */
+const riseMs = (layers: number) => 6000 + layers * 12;
 
-/** The hero: a phone stand modeled step by step as a wireframe, then printed layer by layer, turning slowly. */
+const caption = (model: SiteModel, index: number) => `FIG. 0${index + 1} · ${model.name} · 1 PART · PLA`;
+
+/** One model's loop: its modeling steps as wireframes, then the print, then a pause on the finished part. */
+function plan(scene: PrintScene) {
+    const { final, steps } = modelSteps(scene);
+    const [z0, z1] = scene.partRange(final);
+    const total = Math.round((z1 - z0) / LAYER_HEIGHT);
+    const modelMs = steps.length * STEP_MS;
+    const rise = riseMs(total);
+    return { final, steps, z0, z1, total, modelMs, rise, cycleMs: modelMs + rise + HOLD_MS };
+}
+
+/** The hero: the site's models in turn, each modeled step by step as a wireframe, then printed layer by layer, turning slowly. */
 export function HeroPrint() {
     const canvas = useRef<HTMLCanvasElement>(null);
     const callout = useRef<HTMLDivElement>(null);
     const label = useRef<HTMLSpanElement>(null);
     const readout = useRef<HTMLSpanElement>(null);
+    const figure = useRef<HTMLSpanElement>(null);
 
     useSiteScene(canvas, {
-        url: PHONE_STAND,
+        url: SITE_MODELS[0]!.url,
         palette: "light",
         fill: 0.8,
-        start: (scene) => {
-            const stand = scene.indexOf("stand");
-            const [z0, z1] = scene.partRange(stand);
-            const total = Math.round((z1 - z0) / LAYER_HEIGHT);
-            // The modeling steps: each an intermediate solid, then the finished stand itself.
-            const steps = [
-                ...scene.names.flatMap((name, index) => (name.startsWith("step:") ? [{ index, label: name.slice(5) }] : [])),
-                { index: stand, label: LAST_STEP },
-            ];
-            for (const name of scene.names) scene.setPartLayer(scene.indexOf(name), NOTHING);
-            const modelMs = steps.length * STEP_MS;
+        start: (scene, load) => {
+            const models = modelRotation(scene, load, 0);
+            let p = plan(scene);
+            let cycleStart = 0;
 
             return (t, reduced) => {
-                const cycle = reduced ? modelMs + RISE_MS * 0.55 : t % (modelMs + RISE_MS + HOLD_MS);
-                const modeling = cycle < modelMs;
-                const step = modeling ? Math.floor(cycle / STEP_MS) : steps.length - 1;
-                const k = modeling ? 0 : Math.min(1, (cycle - modelMs) / RISE_MS);
-                const layer = Math.max(1, Math.round(k * total));
+                if (!reduced && t - cycleStart >= p.cycleMs) {
+                    // Next model once this one's loop is over (or this one again, if the next hasn't loaded yet).
+                    if (models.next()) p = plan(scene);
+                    cycleStart = t;
+                }
+                const cycle = reduced ? p.modelMs + p.rise * 0.55 : t - cycleStart;
+                const modeling = cycle < p.modelMs;
+                const step = modeling ? Math.min(p.steps.length - 1, Math.floor(cycle / STEP_MS)) : p.steps.length - 1;
+                const k = modeling ? 0 : Math.min(1, (cycle - p.modelMs) / p.rise);
+                const layer = Math.max(1, Math.round(k * p.total));
                 const done = k >= 1;
 
-                // While modeling, only the current step shows, as a wireframe (its layer below the part). Then the stand prints.
-                steps.forEach((s, i) => {
-                    if (s.index !== stand) scene.setPartLayer(s.index, i === step && modeling ? z0 - 1 : NOTHING);
+                // While modeling, only the current step shows, as a wireframe (its layer below the part). Then the model prints.
+                p.steps.forEach((s, i) => {
+                    if (s.index !== p.final) scene.setPartLayer(s.index, i === step && modeling ? p.z0 - 1 : NOTHING);
                 });
                 scene.setPartLayer(
-                    stand,
-                    modeling ? (step === steps.length - 1 ? z0 - 1 : NOTHING) : done ? z1 + 1 : z0 + layer * LAYER_HEIGHT - LAYER_HEIGHT / 2,
+                    p.final,
+                    modeling ? (step === p.steps.length - 1 ? p.z0 - 1 : NOTHING) : done ? p.z1 + 1 : p.z0 + layer * LAYER_HEIGHT - LAYER_HEIGHT / 2,
                 );
                 scene.setTurn(reduced ? 0 : 0.28 * Math.sin(t / 5200));
                 const { anchor } = scene.render();
 
+                if (figure.current) figure.current.textContent = caption(models.model, models.index);
                 if (readout.current) {
                     readout.current.textContent = modeling
-                        ? `STEP ${step + 1} / ${steps.length} · ${steps[step]!.label.toUpperCase()}`
+                        ? `STEP ${step + 1} / ${p.steps.length} · ${p.steps[step]!.label.toUpperCase()}`
                         : done
-                          ? `${total} / ${total} LAYERS · DONE`
-                          : `LAYER ${layer} / ${total} · 0.2 MM`;
+                          ? `${p.total} / ${p.total} LAYERS · DONE`
+                          : `LAYER ${layer} / ${p.total} · 0.2 MM`;
                 }
                 if (callout.current && label.current) {
                     callout.current.hidden = !anchor;
@@ -63,7 +77,7 @@ export function HeroPrint() {
                         // Point left of the contour when the label wouldn't fit on its right.
                         callout.current.classList.toggle("flip", anchor.x > (canvas.current?.clientWidth ?? 0) - 170);
                         callout.current.style.transform = `translate(${anchor.x}px, ${anchor.y}px)`;
-                        label.current.textContent = `LAYER ${layer} / ${total}`;
+                        label.current.textContent = `LAYER ${layer} / ${p.total}`;
                     }
                 }
             };
@@ -76,7 +90,7 @@ export function HeroPrint() {
                 <canvas
                     ref={canvas}
                     className="hero-canvas"
-                    aria-label="A phone stand, modeled step by step as a wireframe, then printed: the printed part dithered, the rest as a wireframe"
+                    aria-label="Small household parts, each modeled step by step as a wireframe, then printed: the printed part dithered, the rest as a wireframe"
                 />
                 <div ref={callout} className="callout" hidden>
                     <i />
@@ -84,7 +98,7 @@ export function HeroPrint() {
                 </div>
             </div>
             <figcaption className="fig-caption">
-                <span>FIG. 01 · PHONE STAND · 1 PART · PLA</span>
+                <span ref={figure}>{caption(SITE_MODELS[0]!, 0)}</span>
                 <span ref={readout}>STEP 1 · BASE</span>
             </figcaption>
         </figure>

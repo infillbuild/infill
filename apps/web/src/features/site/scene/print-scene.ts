@@ -57,6 +57,8 @@ export class PrintScene {
     private scene = new THREE.Scene();
     private camera = new THREE.OrthographicCamera();
     private model = new THREE.Group();
+    private pivot = new THREE.Group();
+    private floor: THREE.Mesh | null = null;
     private parts: PartView[] = [];
     private palette: Palette;
     private shared = {
@@ -80,21 +82,44 @@ export class PrintScene {
         this.renderer.setClearColor(0x000000, 0);
         this.shared.uPixel.value = options.dither ?? 2;
         this.camera.up.set(0, 0, 1);
+        this.pivot.add(this.model);
+        this.scene.add(this.pivot);
+        this.setAsset(asset);
+    }
 
+    /** Show another model in place of the current one, on the same canvas (and WebGL context). Every part starts hidden. */
+    setAsset(asset: MeshAsset) {
+        this.clear();
         asset.box.getCenter(this.center);
         this.radius = asset.box.getSize(new THREE.Vector3()).length() / 2;
         this.model.position.copy(this.center).multiplyScalar(-1);
-        const pivot = new THREE.Group();
-        pivot.add(this.model);
-        pivot.position.copy(this.center);
-        this.pivot = pivot;
-        this.scene.add(pivot);
-        this.scene.add(this.shadow(asset));
-
+        this.pivot.position.copy(this.center);
+        this.floor = this.shadow(asset);
+        this.scene.add(this.floor);
         for (const part of asset.parts) this.parts.push(this.part(part));
+        for (let i = 0; i < this.parts.length; i++) this.setPartLayer(i, NOTHING);
+        this.frame();
     }
 
-    private pivot: THREE.Group;
+    /** Free the current model's GPU resources. The asset's own geometry stays usable: three.js uploads it again if needed. */
+    private clear() {
+        const free = (root: THREE.Object3D) =>
+            root.traverse((o) => {
+                const mesh = o as THREE.Mesh;
+                mesh.geometry?.dispose();
+                if (mesh.material) (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).forEach((m) => m.dispose());
+            });
+        for (const part of this.parts) {
+            free(part.group);
+            this.model.remove(part.group);
+        }
+        this.parts = [];
+        if (this.floor) {
+            free(this.floor);
+            this.scene.remove(this.floor);
+            this.floor = null;
+        }
+    }
 
     /** The model's turn about its vertical axis, radians (the scene's own motion). */
     setTurn(angle: number) {
@@ -148,6 +173,12 @@ export class PrintScene {
         this.renderer.setSize(width, height, false);
         this.size.set(width, height);
         this.shared.uPixel.value = 2 * ratio;
+        this.frame();
+    }
+
+    /** Fit the camera and the fat lines to the canvas and the current model. */
+    private frame() {
+        const { x: width, y: height } = this.size;
         for (const part of this.parts) {
             for (const m of part.edgeMaterials) m.resolution.set(width, height);
             part.contour.material.resolution.set(width, height);
@@ -190,11 +221,7 @@ export class PrintScene {
     }
 
     dispose() {
-        this.scene.traverse((o) => {
-            const mesh = o as THREE.Mesh;
-            if (mesh.material) (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).forEach((m) => m.dispose());
-        });
-        for (const part of this.parts) part.asset.geometry.dispose();
+        this.clear();
         this.renderer.dispose();
     }
 

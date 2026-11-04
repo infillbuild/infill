@@ -1,14 +1,19 @@
 import { useEffect, useEffectEvent, type RefObject } from "react";
+import type { MeshAsset } from "@/features/site/scene/mesh-asset";
 import type { Palette, PrintScene } from "@/features/site/scene/print-scene";
 
-export const PHONE_STAND = "/site/phone-stand.bin";
+export type LoadModel = (url: string) => Promise<MeshAsset>;
 
 type Options = {
+    /** The model the scene starts with. */
     url: string;
     palette: "light" | "dark";
     fill?: number;
-    /** Called once the scene is up; returns the per-frame step (time in ms since start, true with reduced motion). */
-    start: (scene: PrintScene) => (t: number, reduced: boolean) => void;
+    /**
+     * Called once the scene is up; returns the per-frame step (time in ms since start, true with reduced motion). `load`
+     * fetches another model (cached), for `scene.setAsset`.
+     */
+    start: (scene: PrintScene, load: LoadModel) => (t: number, reduced: boolean) => void;
 };
 
 /**
@@ -111,7 +116,7 @@ export function useSiteScene(canvas: RefObject<HTMLCanvasElement | null>, { url,
                 const colors: Palette = palette === "dark" ? DARK : LIGHT;
                 scene = new PrintScene(el, asset, colors, { fill });
                 resize();
-                step = onStart(scene);
+                step = onStart(scene, loadMeshAsset);
                 el.dataset.ready = "true";
                 if (reduced) step(0, true);
                 else if (visible) raf = requestAnimationFrame(tick);
