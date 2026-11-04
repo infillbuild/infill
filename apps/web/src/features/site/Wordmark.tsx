@@ -45,6 +45,15 @@ export function Wordmark() {
                     <pattern id="wm-lines" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
                         <path d="M0 0H14" />
                     </pattern>
+                    {/* Everything outside the letters: the outline is drawn at twice its width and only its outer half
+                        shows, so it follows the letters' joint outside, like a print's outer wall, with no crossings
+                        where letters or a glyph's own contours overlap. */}
+                    <mask id="wm-outside" maskUnits="userSpaceOnUse" x="-50" y="-50" width="1100" height="400">
+                        <rect x="-50" y="-50" width="1100" height="400" fill="white" />
+                        <text x="-8" y="318" fill="black">
+                            infill
+                        </text>
+                    </mask>
                     <clipPath id="wm-clip">
                         <text x="-8" y="318">
                             infill
@@ -54,7 +63,7 @@ export function Wordmark() {
                 <g clipPath="url(#wm-clip)">
                     <rect width="1000" height="250" fill={`url(#wm-${pattern.id})`} />
                 </g>
-                <text x="-8" y="318" className="wordmark-outline">
+                <text x="-8" y="318" className="wordmark-outline" mask="url(#wm-outside)">
                     infill
                 </text>
             </svg>
