@@ -658,14 +658,69 @@
     border-top: 1px solid var(--dark-rule);
     padding-top: 20px;
 }
-.site .connect code {
-    font: 14px/1.6 var(--mono);
+/* One tab per coding agent; the panel shows the command or config entry to add Infill */
+.site .connect-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    border-bottom: 1px solid var(--dark-rule);
+}
+.site .connect-tabs button {
+    font: 500 13px/1 var(--sans);
+    color: var(--dark-muted);
+    background: transparent;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+    padding: 10px 14px 11px;
+    cursor: pointer;
+}
+.site .connect-tabs button:hover {
     color: var(--dark-ink);
+}
+.site .connect-tabs button[aria-selected="true"] {
+    color: var(--dark-ink);
+    border-bottom-color: var(--dark-accent);
+}
+.site .connect-panel {
+    display: grid;
     background: var(--term);
     border: 1px solid var(--dark-rule);
+    min-width: 0;
+}
+.site .connect-where {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 8px 8px 14px;
+    border-bottom: 1px solid var(--dark-rule);
+    font: 500 11px var(--mono);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--dark-muted);
+}
+.site .connect-copy {
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    color: var(--dark-ink);
+    background: transparent;
+    border: 1px solid var(--dark-rule);
+    padding: 6px 10px;
+    cursor: pointer;
+}
+.site .connect-copy:hover {
+    border-color: var(--dark-muted);
+}
+.site .connect pre {
+    margin: 0;
     padding: 12px 14px;
     overflow-x: auto;
-    white-space: nowrap;
+}
+.site .connect pre code {
+    font: 14px/1.6 var(--mono);
+    color: var(--dark-ink);
+    white-space: pre;
 }
 .site .connect-note {
     font-size: 14px;

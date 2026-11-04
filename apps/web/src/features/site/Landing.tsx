@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { AgentBand } from "@/features/site/AgentBand";
+import { ConnectAgent } from "@/features/site/ConnectAgent";
 import { HeroPrint } from "@/features/site/HeroPrint";
 import { Wordmark } from "@/features/site/Wordmark";
 
@@ -133,16 +134,12 @@ export function Landing() {
                         <p className="eyebrow">Your agent</p>
                         <h2 id="agent-title">Use the agent you already have</h2>
                         <p>
-                            Connect Claude Code, OpenCode, Pi or any other MCP client to Infill. It designs in your terminal, and you watch every build in the
-                            browser.
+                            Connect Claude Code, Codex, Cursor, OpenCode, Pi or any other MCP client to Infill. It designs where you already work, and you watch
+                            every build in the browser.
                         </p>
                     </header>
                     <AgentBand />
-                    <div className="connect">
-                        <span className="eyebrow">Add Infill to Claude Code</span>
-                        <code>claude mcp add --transport http infill {MCP_URL}</code>
-                        <span className="connect-note">Other agents: add {MCP_URL} as an HTTP MCP server.</span>
-                    </div>
+                    <ConnectAgent url={MCP_URL} />
                 </div>
             </section>
 
