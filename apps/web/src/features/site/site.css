@@ -731,7 +731,7 @@
 }
 .site .site-footer .sheet {
     border-top: 1px solid var(--rule);
-    padding: 18px clamp(16px, 4vw, 56px) 28px;
+    padding: 22px clamp(16px, 4vw, 56px);
     display: flex;
     justify-content: space-between;
     gap: 12px;
