@@ -13,37 +13,36 @@ const PATTERNS = [
 /** Into the 1000-wide drawing the patterns are sized for. */
 const FIT = "scale(1.3736)"; // 728 wide → 1000
 
-/** The pattern this page load starts on, picked once in the browser. The server renders the first one. */
-const PAGE_PICK = typeof window === "undefined" ? 0 : Math.floor(Math.random() * PATTERNS.length);
+/** The pattern this page load starts on, picked once in the browser. The server picks none: just the outline. */
+const PAGE_PICK = typeof window === "undefined" ? null : Math.floor(Math.random() * PATTERNS.length);
 const noChanges = () => () => {};
 
 /**
- * The closing wordmark, cropped by the bottom of the page, filled with an infill pattern: a random one per page load (picked
- * in the browser, after the server-rendered first one), then the next one on each click.
+ * The closing wordmark, cropped by the bottom of the page, filled with an infill pattern: a random one per page load, then
+ * the next one on each click. The server renders it unfilled, so the page never shows one pattern and then another.
  */
 export function Wordmark() {
     const start = useSyncExternalStore(
         noChanges,
         () => PAGE_PICK,
-        () => 0,
+        () => null,
     );
     const [clicks, setClicks] = useState(0);
-    const index = (start + clicks) % PATTERNS.length;
-    const pattern = PATTERNS[index] ?? PATTERNS[0];
-    const next = PATTERNS[(index + 1) % PATTERNS.length] ?? PATTERNS[0];
+    const pattern = start === null ? null : (PATTERNS[(start + clicks) % PATTERNS.length] ?? PATTERNS[0]);
+    const next = start === null ? null : (PATTERNS[(start + clicks + 1) % PATTERNS.length] ?? PATTERNS[0]);
 
     return (
         <button
             type="button"
             className="wordmark"
-            aria-label={`Infill, filled with ${pattern.name.toLowerCase()} at ${pattern.density}. Show ${next.name.toLowerCase()} instead.`}
+            aria-label={
+                pattern && next ? `Infill, filled with ${pattern.name.toLowerCase()} at ${pattern.density}. Show ${next.name.toLowerCase()} instead.` : "Infill"
+            }
             onClick={() => setClicks((c) => c + 1)}
         >
             <span className="wordmark-label" aria-hidden="true">
                 <span>INFILL</span>
-                <span>
-                    {pattern.name.toUpperCase()} · {pattern.density}
-                </span>
+                <span>{pattern && `${pattern.name.toUpperCase()} · ${pattern.density}`}</span>
             </span>
             <svg viewBox="0 0 1000 330" aria-hidden="true">
                 <defs>
@@ -73,9 +72,7 @@ export function Wordmark() {
                         <path d={LETTERS} transform={FIT} />
                     </clipPath>
                 </defs>
-                <g clipPath="url(#wm-clip)">
-                    <rect width="1000" height="480" fill={`url(#wm-${pattern.id})`} />
-                </g>
+                <g clipPath="url(#wm-clip)">{pattern && <rect width="1000" height="480" fill={`url(#wm-${pattern.id})`} />}</g>
                 <g mask="url(#wm-outside)">
                     <path d={LETTERS} transform={FIT} className="wordmark-outline" />
                 </g>
