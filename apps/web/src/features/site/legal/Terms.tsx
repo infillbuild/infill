@@ -74,6 +74,10 @@ export function Terms() {
                 it is in Infill, your contact details, and a statement that you believe in good faith the use isn't authorized. We'll respond promptly and may
                 remove the material.
             </p>
+            <p>
+                If we remove something of yours, we'll tell you, and you can send a counter-notice to the same address if you believe it was removed by mistake.
+                We close the accounts of people who repeatedly infringe others' copyrights.
+            </p>
 
             <h2>Our name and logo</h2>
             <p>
