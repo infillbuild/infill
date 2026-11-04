@@ -32,9 +32,9 @@ export function Terms() {
 
             <h2>Your designs</h2>
             <p>
-                You own what you make in Infill. You give us permission to store, process, render and export it, only as needed to run Infill for you and to
-                keep it working. That permission ends when you delete it, apart from copies in backups until they're replaced. You're responsible for having the
-                rights to anything you upload or ask your agent to create.
+                As between you and us, you own what you make in Infill, to the extent it can be owned. You give us permission to store, process, render and
+                export it, only as needed to run Infill for you and to keep it working. That permission ends when you delete it, apart from copies in backups
+                until they're replaced. You're responsible for having the rights to anything you upload or ask your agent to create.
             </p>
 
             <h2>Printed parts</h2>
