@@ -313,7 +313,7 @@
     font: 500 11px var(--mono);
     letter-spacing: 0.06em;
     color: var(--accent);
-    padding-left: 44px;
+    padding-left: calc(var(--lead, 34px) + 6px);
     position: relative;
     white-space: nowrap;
     transform: translateY(-1px);
@@ -323,9 +323,15 @@
     position: absolute;
     left: 4px;
     top: 50%;
-    width: 34px;
+    width: var(--lead, 34px);
     height: 1px;
     background: var(--accent);
+}
+/* A backing in the page's color, so the label reads over the print, its shadow or the wireframe */
+.site .callout b {
+    font-weight: inherit;
+    background: var(--ground);
+    padding: 2px 4px;
 }
 .site .callout.flip {
     flex-direction: row-reverse;
@@ -335,7 +341,7 @@
     margin: -3.5px -3.5px 0 0;
 }
 .site .callout.flip span {
-    padding: 0 44px 0 0;
+    padding: 0 calc(var(--lead, 34px) + 6px) 0 0;
 }
 .site .callout.flip span::before {
     left: auto;

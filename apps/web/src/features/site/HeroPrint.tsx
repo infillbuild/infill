@@ -11,6 +11,30 @@ const HOLD_MS = 2600;
 /** Printing takes longer for taller parts, but not in proportion: a short part shouldn't crawl. */
 const riseMs = (layers: number) => 4000 + layers * 9;
 
+/** The leader line from the contour to the label: this long when there's room, never shorter than the minimum. */
+const LEAD = 34;
+const MIN_LEAD = 12;
+
+/**
+ * Put the layer label beside the contour, outside it: right of its rightmost point when the label fits there, else left
+ * of its leftmost point, else on whichever side has more room (with a shorter leader). It keeps its side while that
+ * still fits. The label has a backing in the page's color, so it stays readable over the print, its shadow or the
+ * wireframe.
+ */
+function placeCallout(callout: HTMLElement, label: HTMLElement, anchor: { right: { x: number; y: number }; left: { x: number; y: number } }, width: number) {
+    const need = label.offsetWidth + 10; // the label and the gap before it
+    const roomRight = width - anchor.right.x - need;
+    const roomLeft = anchor.left.x - need;
+    // Stay on the current side while it has room for the shortest leader, so the label doesn't hop as the model sways.
+    const was = callout.classList.contains("flip");
+    const flip = (was ? roomLeft : roomRight) >= MIN_LEAD ? was : roomRight < LEAD && (roomLeft >= LEAD || roomLeft > roomRight);
+    const at = flip ? anchor.left : anchor.right;
+    const lead = Math.max(MIN_LEAD, Math.min(LEAD, flip ? roomLeft : roomRight));
+    callout.classList.toggle("flip", flip);
+    callout.style.setProperty("--lead", `${lead}px`);
+    callout.style.transform = `translate(${at.x}px, ${at.y}px)`;
+}
+
 const caption = (model: SiteModel, index: number) => `FIG. 0${index + 1} · ${model.name} · 1 PART · PLA`;
 
 /** One model's loop: its modeling steps as wireframes, then the print, then a pause on the finished part. */
@@ -83,10 +107,8 @@ export function HeroPrint() {
                 if (callout.current && label.current) {
                     callout.current.hidden = !anchor;
                     if (anchor) {
-                        // Point left of the contour when the label wouldn't fit on its right.
-                        callout.current.classList.toggle("flip", anchor.x > (canvas.current?.clientWidth ?? 0) - 170);
-                        callout.current.style.transform = `translate(${anchor.x}px, ${anchor.y}px)`;
                         label.current.textContent = `LAYER ${layer} / ${p.total}`;
+                        placeCallout(callout.current, label.current, anchor, canvas.current?.clientWidth ?? 0);
                     }
                 }
             };
@@ -103,7 +125,9 @@ export function HeroPrint() {
                 />
                 <div ref={callout} className="callout" hidden>
                     <i />
-                    <span ref={label} />
+                    <span>
+                        <b ref={label} />
+                    </span>
                 </div>
             </div>
             <figcaption className="fig-caption">

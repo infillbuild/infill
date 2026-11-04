@@ -20,8 +20,11 @@ export const LIGHT: Palette = { ink: "#15181c", hidden: "#9aa2ad", accent: "#3d8
 export const DARK: Palette = { ink: "#e6e9ec", hidden: "#4a525c", accent: "#5a98f3" };
 
 export type Frame = {
-    /** Where the layer contour reaches furthest right on screen, in CSS px from the canvas's top left. Null with no contour. */
-    anchor: { x: number; y: number } | null;
+    /**
+     * Where the layer contour reaches furthest right and furthest left on screen, in CSS px from the canvas's top left.
+     * Null with no contour.
+     */
+    anchor: { right: { x: number; y: number }; left: { x: number; y: number } } | null;
 };
 
 type PartView = {
@@ -220,7 +223,8 @@ export class PrintScene {
         this.shared.uCenter.value.set(((c.x + 1) / 2) * this.size.x * ratio, ((c.y + 1) / 2) * this.size.y * ratio);
         this.shared.uRadius.value = Math.min(this.size.x, this.size.y) * ratio * 0.62;
 
-        let anchor: Frame["anchor"] = null;
+        let right: { x: number; y: number } | null = null;
+        let left: { x: number; y: number } | null = null;
         const p = new THREE.Vector3();
         for (const part of this.parts) {
             this.updateContour(part);
@@ -230,11 +234,13 @@ export class PrintScene {
             for (let i = 0; i < pts.length; i += 3) {
                 p.fromArray(pts, i).applyMatrix4(part.group.matrixWorld).project(this.camera);
                 const x = ((p.x + 1) / 2) * this.size.x;
-                if (!anchor || x > anchor.x) anchor = { x, y: ((1 - p.y) / 2) * this.size.y };
+                const y = ((1 - p.y) / 2) * this.size.y;
+                if (!right || x > right.x) right = { x, y };
+                if (!left || x < left.x) left = { x, y };
             }
         }
         this.renderer.render(this.scene, this.camera);
-        return { anchor };
+        return { anchor: right && left ? { right, left } : null };
     }
 
     dispose() {
