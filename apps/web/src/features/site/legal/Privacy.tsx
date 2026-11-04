@@ -37,8 +37,9 @@ export function Privacy() {
             </p>
             <h3>What your agent does</h3>
             <p>
-                When you connect a coding agent, it signs in as you, and we keep a record of the tools it calls on each project, so it can catch up on what
-                changed and you can see what it did. We also store the sign-in tokens your agent uses.
+                When you connect a coding agent, it signs in as you, and we keep a record of the tools it calls on each project and what they did, so it can
+                catch up on what changed and you can see what it did. We don't see your conversation with your agent, only the calls it makes to Infill. We also
+                store the sign-in tokens your agent uses.
             </p>
             <h3>Technical data</h3>
             <p>
@@ -50,9 +51,10 @@ export function Privacy() {
             <ul>
                 <li>We don't sell your personal information or share it for advertising.</li>
                 <li>We don't use analytics or advertising trackers.</li>
+                <li>We don't sell your designs or publish your private projects.</li>
                 <li>
-                    Infill doesn't send your designs to AI providers. Your coding agent reads and writes your projects through our MCP server; what your agent
-                    does with them is covered by your agreement with its provider.
+                    Running Infill doesn't involve sending your designs to AI providers. Your coding agent reads and writes your projects through our MCP
+                    server; what your agent does with them is covered by your agreement with its provider.
                 </li>
             </ul>
 
@@ -66,6 +68,10 @@ export function Privacy() {
             <ul>
                 <li>To run Infill: sign you in, build, render and export your projects, and connect your agent.</li>
                 <li>To keep it secure, prevent abuse, and fix problems.</li>
+                <li>
+                    To improve and develop Infill, including training and improving AI models, using your projects and the record of what your agent does. This
+                    is part of using Infill and can't be turned off; see our <Link to="/terms">terms</Link>.
+                </li>
                 <li>To contact you about your account or important changes to the service.</li>
                 <li>To meet legal obligations.</li>
             </ul>
@@ -73,6 +79,7 @@ export function Privacy() {
             <h2>Who we share it with</h2>
             <ul>
                 <li>The companies that host our servers and store our backups, only so they can provide that service to us.</li>
+                <li>Companies that help us train or run AI models, only to do that work for us and not for their own purposes.</li>
                 <li>GitHub or Google, if you choose to sign in with them.</li>
                 <li>The coding agent you connect, which reads and changes your projects because you asked it to.</li>
                 <li>Anyone you give an export link to. Export links contain a random token, need no sign-in, and stop working after 24 hours.</li>
@@ -82,7 +89,8 @@ export function Privacy() {
             <h2>How long we keep it</h2>
             <p>
                 We keep your account and projects until you delete them or ask us to. Server logs are kept for a limited time and then deleted. Backups can hold
-                deleted data for a short while longer before they're replaced.
+                deleted data for a short while longer before they're replaced. Deleting your data doesn't undo improvements or AI models we've already built
+                with it.
             </p>
 
             <h2>Your choices and rights</h2>

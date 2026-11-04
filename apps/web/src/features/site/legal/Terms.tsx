@@ -33,8 +33,13 @@ export function Terms() {
             <h2>Your designs</h2>
             <p>
                 As between you and us, you own what you make in Infill, to the extent it can be owned. You give us permission to store, process, render and
-                export it, only as needed to run Infill for you and to keep it working. That permission ends when you delete it, apart from copies in backups
-                until they're replaced. You're responsible for having the rights to anything you upload or ask your agent to create.
+                export it to run Infill for you. You're responsible for having the rights to anything you upload or ask your agent to create.
+            </p>
+            <p>
+                You also give us permission to use your designs and the record of what you and your agent do in Infill to operate, improve and develop Infill,
+                including to train and improve AI models. This permission is worldwide, royalty-free and continues after you delete your designs or account for
+                anything we've already built with them, such as trained models; otherwise it ends when you delete them, apart from copies in backups until
+                they're replaced. We won't sell your private designs or publish them.
             </p>
 
             <h2>Printed parts</h2>
