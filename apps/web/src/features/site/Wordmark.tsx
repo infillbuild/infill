@@ -11,7 +11,7 @@ const PATTERNS = [
 ] as const;
 
 /** Into the 1000-wide drawing the patterns are sized for. */
-const FIT = "scale(1.3514)";
+const FIT = "scale(1.4327)"; // 698 wide → 1000
 
 /** The closing wordmark, cropped by the bottom of the page, filled with an infill pattern; click it for the next one. */
 export function Wordmark() {
@@ -32,7 +32,7 @@ export function Wordmark() {
                     {pattern.name.toUpperCase()} · {pattern.density}
                 </span>
             </span>
-            <svg viewBox="0 0 1000 324" aria-hidden="true">
+            <svg viewBox="0 0 1000 344" aria-hidden="true">
                 <defs>
                     <pattern id="wm-grid" width="22" height="22" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
                         <path d="M0 0H22M0 0V22" />
@@ -52,8 +52,8 @@ export function Wordmark() {
                     {/* Everything outside the letters: the outline is drawn at twice its width and only its outer half
                         shows, so it follows the letters' joint outside, like a print's outer wall, with no crossings
                         where letters or a glyph's own contours overlap. */}
-                    <mask id="wm-outside" maskUnits="userSpaceOnUse" x="-50" y="-50" width="1100" height="420">
-                        <rect x="-50" y="-50" width="1100" height="420" fill="white" />
+                    <mask id="wm-outside" maskUnits="userSpaceOnUse" x="-50" y="-50" width="1100" height="480">
+                        <rect x="-50" y="-50" width="1100" height="480" fill="white" />
                         <path d={LETTERS} transform={FIT} fill="black" />
                     </mask>
                     <clipPath id="wm-clip">
@@ -61,7 +61,7 @@ export function Wordmark() {
                     </clipPath>
                 </defs>
                 <g clipPath="url(#wm-clip)">
-                    <rect width="1000" height="420" fill={`url(#wm-${pattern.id})`} />
+                    <rect width="1000" height="480" fill={`url(#wm-${pattern.id})`} />
                 </g>
                 <g mask="url(#wm-outside)">
                     <path d={LETTERS} transform={FIT} className="wordmark-outline" />

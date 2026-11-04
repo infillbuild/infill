@@ -726,7 +726,7 @@
 .site .wordmark .wordmark-outline {
     fill: none;
     stroke: var(--ink);
-    stroke-width: 3; /* scaled to 4 with the letters; half of it shows, the outer half (see the mask) */
+    stroke-width: 2.8; /* scaled to 4 with the letters; half of it shows, the outer half (see the mask) */
     stroke-linejoin: round;
 }
 .site .site-footer .sheet {
