@@ -755,8 +755,3 @@
         aspect-ratio: 1 / 0.8;
     }
 }
-@media (max-width: 560px) {
-    .site .site-nav .hide-sm {
-        display: none;
-    }
-}

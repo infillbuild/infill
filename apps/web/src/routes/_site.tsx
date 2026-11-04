@@ -37,12 +37,6 @@ function SiteLayout() {
                         </svg>
                     </Link>
                     <nav className="site-nav" aria-label="Site">
-                        <a href="/#how" className="hide-sm">
-                            How it works
-                        </a>
-                        <a href="/#agent" className="hide-sm">
-                            Your agent
-                        </a>
                         <Link to="/projects">Sign in</Link>
                         <Link to="/projects" className="btn small">
                             Start making
