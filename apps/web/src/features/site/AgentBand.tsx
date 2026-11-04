@@ -2,8 +2,6 @@ import { useRef } from "react";
 import { EVERYTHING, NOTHING } from "@/features/site/scene/constants";
 import { PHONE_STAND, useSiteScene } from "@/features/site/useSiteScene";
 
-const LOOP_MS = 26000;
-
 type Line =
     | { at: number; kind: "user"; text: string; typeMs: number }
     | { at: number; kind: "call"; tool: string; text: string }
@@ -19,9 +17,12 @@ const STEP_MS = 520;
 const FIRST = ["Base", "Lip", "Support, 64°", "Strut"];
 const ADDED = ["Cable slot, 20 mm", "Window", "Rounded edges, 1 mm"];
 const MODEL_AT = 3200;
-const V1 = { build: MODEL_AT + FIRST.length * STEP_MS + 200, ms: 3200 };
-const EDIT_AT = 12500;
+const V1_BUILD = MODEL_AT + FIRST.length * STEP_MS + 200;
+const ASK = { at: V1_BUILD + 1300, typeMs: 2000 };
+const EDIT_AT = ASK.at + ASK.typeMs + 500;
 const V2 = { build: EDIT_AT + ADDED.length * STEP_MS + 200, ms: 3700 };
+const DONE_AT = V2.build + 300 + V2.ms + 1400;
+const LOOP_MS = DONE_AT + 6000;
 
 const edits = (steps: string[], at: number, first: boolean) =>
     steps.map((step, i): Line => ({
@@ -34,26 +35,27 @@ const wires = (steps: string[], at: number) =>
     steps.map((step, i): Shot => ({ at: at + i * STEP_MS, step, wire: true, caption: `MODELING · ${step.toUpperCase()}` }));
 
 // The session the band plays back, with Infill's real tool names: the agent writes model.py one feature at a time, each
-// edit drawn as a wireframe, and builds; asked for more, it adds the cable slot, the window and the rounded edges, and
-// builds again: the stand in the hero.
+// edit drawn as a wireframe, and builds (no print yet); asked for more, it adds the cable slot, the window and the
+// rounded edges, and builds again: the stand in the hero, which prints.
 const LINES: Line[] = [
     { at: 0, kind: "user", text: "a phone stand for my desk that leans back about 64°", typeMs: 1500 },
     { at: 2200, kind: "call", tool: "get_printer_profile", text: "PLA · 0.4 mm nozzle" },
     { at: 2700, kind: "call", tool: "create_project", text: "Phone stand" },
     ...edits(FIRST, MODEL_AT, true),
-    { at: V1.build, kind: "call", tool: "build", text: "version 1" },
-    { at: V1.build + 300 + V1.ms + 200, kind: "ok", text: "1 part, prints on its side without supports" },
-    { at: 10000, kind: "user", text: "add a slot for the charging cable and a window in the back, and round the edges", typeMs: 2000 },
+    { at: V1_BUILD, kind: "call", tool: "build", text: "version 1" },
+    { at: V1_BUILD + 500, kind: "ok", text: "1 part, prints on its side without supports" },
+    { ...ASK, kind: "user", text: "add a slot for the charging cable and a window in the back, and round the edges" },
     ...edits(ADDED, EDIT_AT, false),
     { at: V2.build, kind: "call", tool: "build", text: "version 2" },
     { at: V2.build + 300 + V2.ms + 200, kind: "ok", text: "walls 5 mm · fits the plate" },
-    { at: 19300, kind: "call", tool: "open_in_slicer", text: "1 plate" },
-    { at: 19900, kind: "done", text: "Ready in your slicer: version 2, printed on its side." },
+    { at: DONE_AT - 600, kind: "call", tool: "open_in_slicer", text: "1 plate" },
+    { at: DONE_AT, kind: "done", text: "Ready in your slicer: version 2, printed on its side." },
 ];
 
 const SHOTS: Shot[] = [
     ...wires(FIRST, MODEL_AT),
-    { at: V1.build + 300, step: "Strut", ms: V1.ms, caption: "BUILDING VERSION 1", done: "VERSION 1" },
+    // Version 1 builds but doesn't print: it stays a wireframe.
+    { at: V1_BUILD + 300, step: "Strut", wire: true, caption: "VERSION 1" },
     ...wires(ADDED, EDIT_AT),
     { at: V2.build + 300, step: "", ms: V2.ms, caption: "BUILDING VERSION 2", done: "VERSION 2 · READY TO PRINT" },
 ];
