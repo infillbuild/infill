@@ -26,9 +26,12 @@ export function useSiteScene(canvas: RefObject<HTMLCanvasElement | null>, { url,
         let raf = 0;
         let visible = false;
         let step: ((t: number, reduced: boolean) => void) | null = null;
-        let t0 = 0;
-        let paused = 0;
-        let pausedAt = 0;
+        // The scene's own clock: the time between frames, added up. It starts at 0, never runs backward, and stands still
+        // while the canvas is off screen or the tab is in the background. (A frame's timestamp can be a few ms earlier
+        // than performance.now() read just before it, so subtracting a start time could give a negative time.)
+        let clock = 0;
+        let last: number | null = null;
+        let failed = false;
         const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
         const resize = () => {
@@ -78,19 +81,25 @@ export function useSiteScene(canvas: RefObject<HTMLCanvasElement | null>, { url,
                 scene?.spin(velocity);
                 velocity *= 0.92;
             }
-            step(now - t0 - paused, false);
+            if (last !== null) clock += Math.min(Math.max(now - last, 0), 100);
+            last = now;
             raf = requestAnimationFrame(tick);
+            try {
+                step(clock, false);
+            } catch (err) {
+                // Keep the loop going; one bad frame shouldn't freeze the page. Report it once.
+                if (!failed) console.error("site scene:", err);
+                failed = true;
+            }
         };
         const watcher = new IntersectionObserver((entries) => {
             const was = visible;
             visible = entries.some((e) => e.isIntersecting);
             if (reduced || !step) return;
             if (visible && !was) {
-                if (pausedAt) paused += performance.now() - pausedAt;
-                pausedAt = 0;
+                last = null;
                 raf = requestAnimationFrame(tick);
             } else if (!visible && was) {
-                pausedAt = performance.now();
                 cancelAnimationFrame(raf);
             }
         });
@@ -103,7 +112,6 @@ export function useSiteScene(canvas: RefObject<HTMLCanvasElement | null>, { url,
                 scene = new PrintScene(el, asset, colors, { fill });
                 resize();
                 step = onStart(scene);
-                t0 = performance.now();
                 el.dataset.ready = "true";
                 if (reduced) step(0, true);
                 else if (visible) raf = requestAnimationFrame(tick);
