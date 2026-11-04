@@ -682,8 +682,16 @@
 .site .wordmark {
     display: grid;
     gap: 6px;
+    width: calc(100% + 2 * clamp(16px, 4vw, 56px));
     margin-inline: calc(-1 * clamp(16px, 4vw, 56px));
-    padding-inline: clamp(16px, 4vw, 56px);
+    padding: 0 clamp(16px, 4vw, 56px);
+    /* A button: click for the next pattern */
+    font: inherit;
+    color: inherit;
+    text-align: inherit;
+    background: none;
+    border: 0;
+    cursor: pointer;
 }
 .site .wordmark-label {
     display: flex;

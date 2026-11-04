@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 // Real slicer infill patterns, one at a time, filling the closing wordmark.
 const PATTERNS = [
@@ -8,27 +8,27 @@ const PATTERNS = [
     { id: "triangles", name: "Triangles", density: "20%" },
     { id: "lines", name: "Lines", density: "10%" },
 ] as const;
-const CYCLE_MS = 3500;
 
-/** The closing wordmark, cropped by the bottom of the page, filled with an infill pattern that changes every few seconds. */
+/** The closing wordmark, cropped by the bottom of the page, filled with an infill pattern; click it for the next one. */
 export function Wordmark() {
     const [index, setIndex] = useState(0);
-    useEffect(() => {
-        if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-        const timer = setInterval(() => setIndex((i) => (i + 1) % PATTERNS.length), CYCLE_MS);
-        return () => clearInterval(timer);
-    }, []);
     const pattern = PATTERNS[index] ?? PATTERNS[0];
+    const next = PATTERNS[(index + 1) % PATTERNS.length] ?? PATTERNS[0];
 
     return (
-        <div className="wordmark">
-            <p className="wordmark-label" aria-hidden="true">
+        <button
+            type="button"
+            className="wordmark"
+            aria-label={`Infill, filled with ${pattern.name.toLowerCase()} at ${pattern.density}. Show ${next.name.toLowerCase()} instead.`}
+            onClick={() => setIndex((i) => (i + 1) % PATTERNS.length)}
+        >
+            <span className="wordmark-label" aria-hidden="true">
                 <span>INFILL</span>
                 <span>
                     {pattern.name.toUpperCase()} · {pattern.density}
                 </span>
-            </p>
-            <svg viewBox="0 0 1000 250" role="img" aria-label="Infill">
+            </span>
+            <svg viewBox="0 0 1000 250" aria-hidden="true">
                 <defs>
                     <pattern id="wm-grid" width="22" height="22" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
                         <path d="M0 0H22M0 0V22" />
@@ -58,6 +58,6 @@ export function Wordmark() {
                     infill
                 </text>
             </svg>
-        </div>
+        </button>
     );
 }
