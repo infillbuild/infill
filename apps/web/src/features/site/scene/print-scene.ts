@@ -3,7 +3,7 @@ import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import { EVERYTHING, LAYER_HEIGHT, NOTHING } from "@/features/site/scene/constants";
-import { contourAt, type MeshAsset, type PartAsset } from "@/features/site/scene/mesh-asset";
+import { contourAt, creasesOf, type MeshAsset, type PartAsset } from "@/features/site/scene/mesh-asset";
 
 // The site's drawing of a part being printed. What is already printed (below the current layer) is a solid rendered as
 // 1-bit ordered dither that fades into the page toward the edges; what is still to print is a hairline wireframe of the
@@ -34,6 +34,10 @@ type PartView = {
     contourPoints: number[];
     /** Segments the contour's buffer holds; it's reused for every layer and only replaced when a layer needs more. */
     contourCapacity: number;
+    /** Where curved faces turn away from the viewer, redrawn as the model turns; drawn like a visible edge. */
+    silhouette: LineSegments2;
+    silhouettePoints: number[];
+    silhouetteCapacity: number;
 };
 
 /** The shadow mask's size in texels, and the render layer its casters live on. */
@@ -220,6 +224,7 @@ export class PrintScene {
         const p = new THREE.Vector3();
         for (const part of this.parts) {
             this.updateContour(part);
+            if (part.group.visible) this.updateSilhouette(part);
             const pts = part.contourPoints;
             if (!part.contour.visible) continue;
             for (let i = 0; i < pts.length; i += 3) {
@@ -271,20 +276,24 @@ export class PrintScene {
         part.contourLayer = layer;
         part.contourPoints.length = 0;
         contourAt(part.asset, h, part.contourPoints);
-        const count = part.contourPoints.length / 6;
-        // three.js fixes how many segments a line geometry can draw the first time it renders it, so a layer with more
-        // segments than the first one drawn would lose some. Write into one buffer with room to spare instead, and start
-        // a new geometry only when a layer needs more room.
-        if (count > part.contourCapacity) {
-            part.contourCapacity = Math.max(count * 2, 256);
-            part.contour.geometry.dispose();
-            part.contour.geometry = new LineSegmentsGeometry().setPositions(new Float32Array(part.contourCapacity * 6));
+        part.contourCapacity = writeSegments(part.contour, part.contourPoints, part.contourCapacity);
+    }
+
+    /** The silhouettes of the part's curved faces as seen now: crease edges with one side facing the camera. */
+    private updateSilhouette(part: PartView) {
+        const creases = creasesOf(part.asset);
+        const pts = part.silhouettePoints;
+        pts.length = 0;
+        if (creases.length) {
+            // The view direction in the part's own coordinates (the model turns; the camera doesn't).
+            const view = this.viewDir.clone().transformDirection(part.group.matrixWorld.clone().invert());
+            for (let i = 0; i < creases.length; i += 12) {
+                const front = creases[i + 6]! * view.x + creases[i + 7]! * view.y + creases[i + 8]! * view.z;
+                const back = creases[i + 9]! * view.x + creases[i + 10]! * view.y + creases[i + 11]! * view.z;
+                if (front > 0 !== back > 0) for (let k = 0; k < 6; k++) pts.push(creases[i + k]!);
+            }
         }
-        const geometry = part.contour.geometry;
-        const buffer = (geometry.attributes.instanceStart as THREE.InterleavedBufferAttribute).data;
-        (buffer.array as Float32Array).set(part.contourPoints);
-        buffer.needsUpdate = true;
-        geometry.instanceCount = count;
+        part.silhouetteCapacity = writeSegments(part.silhouette, pts, part.silhouetteCapacity);
     }
 
     private part(asset: PartAsset): PartView {
@@ -404,6 +413,10 @@ export class PrintScene {
         };
         edges(true);
         edges(false);
+        const silhouette = new LineSegments2(new LineSegmentsGeometry(), edgeMaterials[1]);
+        silhouette.renderOrder = 6;
+        silhouette.frustumCulled = false;
+        group.add(silhouette);
 
         // 7: the current layer.
         const contour = new LineSegments2(
@@ -415,7 +428,19 @@ export class PrintScene {
         contour.visible = false;
         group.add(contour);
 
-        return { asset, group, layer, edgeMaterials, contour, contourLayer: NaN, contourPoints: [], contourCapacity: 0 };
+        return {
+            asset,
+            group,
+            layer,
+            edgeMaterials,
+            contour,
+            contourLayer: NaN,
+            contourPoints: [],
+            contourCapacity: 0,
+            silhouette,
+            silhouettePoints: [],
+            silhouetteCapacity: 0,
+        };
     }
 
     /** The ground under the model: dithered where the printed volume's shadow falls, softened at its edge. */
@@ -471,6 +496,26 @@ export class PrintScene {
         mesh.frustumCulled = false;
         return mesh;
     }
+}
+
+/**
+ * Put line segments (xyz xyz …) into a fat-line object; returns the segments its buffer holds now. three.js fixes how
+ * many segments a line geometry can draw the first time it renders it, so the buffer is reused with room to spare, and
+ * only replaced (a new geometry) when more segments need room.
+ */
+function writeSegments(lines: LineSegments2, points: number[], capacity: number): number {
+    const count = points.length / 6;
+    // Also on the first write, even of nothing: a new geometry has no buffer yet.
+    if (count > capacity || capacity === 0) {
+        capacity = Math.max(count * 2, 256);
+        lines.geometry.dispose();
+        lines.geometry = new LineSegmentsGeometry().setPositions(new Float32Array(capacity * 6));
+    }
+    const buffer = (lines.geometry.attributes.instanceStart as THREE.InterleavedBufferAttribute).data;
+    (buffer.array as Float32Array).set(points);
+    buffer.needsUpdate = true;
+    lines.geometry.instanceCount = count;
+    return capacity;
 }
 
 /** Teach a fat-line material the layer: hidden edges only above it. */

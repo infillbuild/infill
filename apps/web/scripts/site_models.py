@@ -9,6 +9,7 @@ terminal band builds the stand up to its strut first, then adds the rest when as
 Layout of the .bin (read by src/features/site/scene/mesh-asset.ts): u32 header length, the header (JSON, padded to
 4 bytes), then int16 positions (xyz, 0.01 mm), uint16 triangle indices (relative to each part's first vertex) and
 int16 edge segment endpoints (xyz, 0.01 mm). Every face has its own vertices, so normals stay sharp between faces.
+Each part's flat faces come first; "curvedFrom" is its first triangle on a curved face (where silhouettes can be).
 """
 
 import json
@@ -219,10 +220,15 @@ def headphone_hook(desk: float = 26.0, width: float = 16.0, screw: float = 5.0) 
     return steps
 
 
-def mesh(part: Part, tolerance: float = 0.05) -> tuple[list[float], list[int], list[float]]:
+def mesh(part: Part, tolerance: float = 0.05) -> tuple[list[float], list[int], list[float], int]:
+    """Positions, triangle indices, edge segments, and the first triangle on a curved face (flat faces come first)."""
     positions: list[float] = []
     indices: list[int] = []
-    for face in part.faces():
+    faces = sorted(part.faces(), key=lambda f: f.geom_type != GeomType.PLANE)
+    curved_from = None
+    for face in faces:
+        if curved_from is None and face.geom_type != GeomType.PLANE:
+            curved_from = len(indices) // 3
         verts, tris = face.tessellate(tolerance=tolerance, angular_tolerance=0.2)
         start = len(positions) // 3
         for v in verts:
@@ -236,13 +242,13 @@ def mesh(part: Part, tolerance: float = 0.05) -> tuple[list[float], list[int], l
         pts = [edge.position_at(i / (n - 1)) for i in range(n)]
         for p, q in zip(pts, pts[1:]):
             edges += [p.X, p.Y, p.Z, q.X, q.Y, q.Z]
-    return positions, indices, edges
+    return positions, indices, edges, len(indices) // 3 if curved_from is None else curved_from
 
 
 def pack(parts: list[tuple[str, Part]], tolerance: float = 0.05) -> bytes:
     headers, positions, indices, edges = [], [], [], []
     for name, part in parts:
-        p, i, e = mesh(part, tolerance)
+        p, i, e, curved_from = mesh(part, tolerance)
         if len(p) // 3 > 65535:
             raise ValueError(f"{name}: too many vertices for 16-bit indices")
         headers.append(
@@ -254,6 +260,7 @@ def pack(parts: list[tuple[str, Part]], tolerance: float = 0.05) -> bytes:
                 "triCount": len(i) // 3,
                 "edgeStart": len(edges) // 6,
                 "edgeCount": len(e) // 6,
+                "curvedFrom": curved_from,
             }
         )
         positions += p
