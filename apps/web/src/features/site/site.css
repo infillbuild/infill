@@ -197,6 +197,22 @@
 .site .site-nav a:not(.btn):hover {
     color: var(--ink);
 }
+.site .site-nav .github {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+}
+.site .site-nav .github svg {
+    width: 16px;
+    height: 16px;
+    fill: currentColor;
+}
+@media (max-width: 560px) {
+    /* The mark alone on phones, so the header stays on one line */
+    .site .site-nav .github span {
+        display: none;
+    }
+}
 
 /* Buttons: square, black, plain */
 .site .btn {
