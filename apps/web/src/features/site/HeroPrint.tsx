@@ -9,7 +9,7 @@ import { useSiteScene } from "@/features/site/useSiteScene";
 const STEP_MS = 450;
 const HOLD_MS = 2600;
 /** Printing takes longer for taller parts, but not in proportion: a short part shouldn't crawl. */
-const riseMs = (layers: number) => 6000 + layers * 12;
+const riseMs = (layers: number) => 4000 + layers * 9;
 
 const caption = (model: SiteModel, index: number) => `FIG. 0${index + 1} · ${model.name} · 1 PART · PLA`;
 

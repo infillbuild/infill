@@ -15,7 +15,7 @@ type Line =
 type Shot = { at: number; part: number; caption: string } & ({ wire: true } | { wire?: false; ms: number; done: string });
 
 const STEP_MS = 520;
-const PRINT_MS = 3700;
+const PRINT_MS = 3000;
 /** The band starts this many models ahead of the hero, so the two don't show the same one. */
 const OFFSET = 1;
 const typing = (text: string) => text.length * 24;
