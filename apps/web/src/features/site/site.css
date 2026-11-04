@@ -187,15 +187,24 @@
 .site .site-nav {
     display: flex;
     align-items: center;
-    gap: clamp(12px, 2.4vw, 28px);
+    gap: 4px;
     font-size: 14px;
 }
+/* Menu links as ghost buttons: the size of the small button, a background only on hover */
 .site .site-nav a:not(.btn) {
+    font: 500 14px/1 var(--sans);
     color: var(--muted);
     text-decoration: none;
+    padding: 9px 12px;
+    border: 1px solid transparent;
+    white-space: nowrap;
 }
 .site .site-nav a:not(.btn):hover {
     color: var(--ink);
+    background: color-mix(in oklch, var(--ink) 7%, transparent);
+}
+.site .site-nav .btn {
+    margin-left: 8px;
 }
 .site .site-nav .github {
     display: inline-flex;
@@ -203,14 +212,17 @@
     gap: 7px;
 }
 .site .site-nav .github svg {
-    width: 16px;
-    height: 16px;
+    width: 14px; /* the text's line height, so it's as tall as the other buttons */
+    height: 14px;
     fill: currentColor;
 }
 @media (max-width: 560px) {
     /* The mark alone on phones, so the header stays on one line */
     .site .site-nav .github span {
         display: none;
+    }
+    .site .site-nav a:not(.btn) {
+        padding-inline: 8px;
     }
 }
 
