@@ -15,6 +15,8 @@ import { Route as ConsentRouteImport } from './routes/consent'
 import { Route as RenderRouteImport } from './routes/render'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as SiteIndexRouteImport } from './routes/_site/index'
+import { Route as SitePrivacyRouteImport } from './routes/_site/privacy'
+import { Route as SiteTermsRouteImport } from './routes/_site/terms'
 import { Route as WorkbenchProjectsRouteImport } from './routes/_workbench/projects'
 import { Route as WorkbenchLLinkIdRouteImport } from './routes/_workbench/l.$linkId'
 import { Route as WorkbenchPProjectIdRouteImport } from './routes/_workbench/p.$projectId'
@@ -47,6 +49,16 @@ const SiteIndexRoute = SiteIndexRouteImport.update({
   path: '/',
   getParentRoute: () => SiteRoute,
 } as any)
+const SitePrivacyRoute = SitePrivacyRouteImport.update({
+  id: '/privacy',
+  path: '/privacy',
+  getParentRoute: () => SiteRoute,
+} as any)
+const SiteTermsRoute = SiteTermsRouteImport.update({
+  id: '/terms',
+  path: '/terms',
+  getParentRoute: () => SiteRoute,
+} as any)
 const WorkbenchProjectsRoute = WorkbenchProjectsRouteImport.update({
   id: '/projects',
   path: '/projects',
@@ -68,6 +80,8 @@ export interface FileRoutesByFullPath {
   '/consent': typeof ConsentRoute
   '/render': typeof RenderRoute
   '/sign-in': typeof SignInRoute
+  '/privacy': typeof SitePrivacyRoute
+  '/terms': typeof SiteTermsRoute
   '/projects': typeof WorkbenchProjectsRoute
   '/l/$linkId': typeof WorkbenchLLinkIdRoute
   '/p/$projectId': typeof WorkbenchPProjectIdRoute
@@ -77,6 +91,8 @@ export interface FileRoutesByTo {
   '/consent': typeof ConsentRoute
   '/render': typeof RenderRoute
   '/sign-in': typeof SignInRoute
+  '/privacy': typeof SitePrivacyRoute
+  '/terms': typeof SiteTermsRoute
   '/projects': typeof WorkbenchProjectsRoute
   '/l/$linkId': typeof WorkbenchLLinkIdRoute
   '/p/$projectId': typeof WorkbenchPProjectIdRoute
@@ -88,6 +104,8 @@ export interface FileRoutesById {
   '/consent': typeof ConsentRoute
   '/render': typeof RenderRoute
   '/sign-in': typeof SignInRoute
+  '/_site/privacy': typeof SitePrivacyRoute
+  '/_site/terms': typeof SiteTermsRoute
   '/_workbench/projects': typeof WorkbenchProjectsRoute
   '/_site/': typeof SiteIndexRoute
   '/_workbench/l/$linkId': typeof WorkbenchLLinkIdRoute
@@ -100,6 +118,8 @@ export interface FileRouteTypes {
     | '/consent'
     | '/render'
     | '/sign-in'
+    | '/privacy'
+    | '/terms'
     | '/projects'
     | '/l/$linkId'
     | '/p/$projectId'
@@ -109,6 +129,8 @@ export interface FileRouteTypes {
     | '/consent'
     | '/render'
     | '/sign-in'
+    | '/privacy'
+    | '/terms'
     | '/projects'
     | '/l/$linkId'
     | '/p/$projectId'
@@ -119,6 +141,8 @@ export interface FileRouteTypes {
     | '/consent'
     | '/render'
     | '/sign-in'
+    | '/_site/privacy'
+    | '/_site/terms'
     | '/_workbench/projects'
     | '/_site/'
     | '/_workbench/l/$linkId'
@@ -177,6 +201,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SiteIndexRouteImport
       parentRoute: typeof SiteRoute
     }
+    '/_site/privacy': {
+      id: '/_site/privacy'
+      path: '/privacy'
+      fullPath: '/privacy'
+      preLoaderRoute: typeof SitePrivacyRouteImport
+      parentRoute: typeof SiteRoute
+    }
+    '/_site/terms': {
+      id: '/_site/terms'
+      path: '/terms'
+      fullPath: '/terms'
+      preLoaderRoute: typeof SiteTermsRouteImport
+      parentRoute: typeof SiteRoute
+    }
     '/_workbench/projects': {
       id: '/_workbench/projects'
       path: '/projects'
@@ -202,10 +240,14 @@ declare module '@tanstack/react-router' {
 }
 
 interface SiteRouteChildren {
+  SitePrivacyRoute: typeof SitePrivacyRoute
+  SiteTermsRoute: typeof SiteTermsRoute
   SiteIndexRoute: typeof SiteIndexRoute
 }
 
 const SiteRouteChildren: SiteRouteChildren = {
+  SitePrivacyRoute: SitePrivacyRoute,
+  SiteTermsRoute: SiteTermsRoute,
   SiteIndexRoute: SiteIndexRoute,
 }
 

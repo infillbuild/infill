@@ -52,7 +52,11 @@ function SiteLayout() {
             <footer className="site-footer outer">
                 <div className="sheet">
                     <span>© Infill</span>
-                    <span>Open source under the AGPL</span>
+                    <nav className="footer-links" aria-label="Legal">
+                        <Link to="/privacy">Privacy</Link>
+                        <Link to="/terms">Terms</Link>
+                        <span>Open source under the AGPL</span>
+                    </nav>
                 </div>
             </footer>
         </div>

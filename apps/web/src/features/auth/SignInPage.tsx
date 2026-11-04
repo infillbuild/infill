@@ -48,6 +48,22 @@ export function SignInPage({ redirect }: { redirect?: string }) {
         <AuthCard
             title={creating ? "Create your Infill account" : "Sign in to Infill"}
             description={clientId ? `to continue to ${clientLabel(clientId, client?.client_name)}` : undefined}
+            footer={
+                // Only on the hosted service: a self-hosted copy isn't covered by infill.build's terms.
+                config.site && (
+                    <>
+                        By continuing, you agree to the{" "}
+                        <a href="/terms" className="underline underline-offset-4 hover:text-foreground">
+                            terms of service
+                        </a>{" "}
+                        and{" "}
+                        <a href="/privacy" className="underline underline-offset-4 hover:text-foreground">
+                            privacy policy
+                        </a>
+                        .
+                    </>
+                )
+            }
         >
             <form onSubmit={submit}>
                 <FieldGroup className="gap-5">
