@@ -16,9 +16,9 @@ export function Terms() {
         >
             <h2>The service</h2>
             <p>
-                Infill lets you design parts for 3D printing, on your own or with a coding agent, and export them for your slicer. These terms cover the hosted
-                service at infill.build. Infill's source code is published separately under the GNU Affero General Public License; that license, not these
-                terms, governs the code itself, including copies you run yourself.
+                Infill lets your coding agent design parts for 3D printing, shows every version in your browser where you can adjust it, and exports it for your
+                slicer. These terms cover the hosted service at infill.build. Infill's source code is published separately under the GNU Affero General Public
+                License; that license, not these terms, governs the code itself, including copies you run yourself.
             </p>
 
             <h2>Your account</h2>
