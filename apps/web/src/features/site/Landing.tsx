@@ -149,7 +149,7 @@ export function Landing() {
             <section className="sec closing" aria-labelledby="closing-title">
                 <div className="closing-row">
                     <h2 id="closing-title">
-                        What will you <span className="layers">make?</span>
+                        What will you <span className="layers">make</span>?
                     </h2>
                     <Link to="/projects" className="btn">
                         Start making
