@@ -20,6 +20,7 @@ function agents(url: string) {
             code: json({ $schema: "https://opencode.ai/config.json", mcp: { infill: { type: "remote", url } } }),
         },
         { name: "Pi", where: "In ~/.config/mcp/mcp.json", code: json({ mcpServers: { infill: { url } } }) },
+        { name: "Other", where: "Any MCP client: add as a remote (streamable HTTP) server", code: url },
     ];
 }
 
@@ -106,7 +107,6 @@ export function ConnectAgent({ url }: { url: string }) {
                     <code ref={code}>{agent.code}</code>
                 </pre>
             </div>
-            <span className="connect-note">Any other MCP client: add {url} as a remote (streamable HTTP) MCP server.</span>
         </div>
     );
 }

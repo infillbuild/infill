@@ -722,10 +722,6 @@
     color: var(--dark-ink);
     white-space: pre;
 }
-.site .connect-note {
-    font-size: 14px;
-    color: var(--dark-muted);
-}
 
 /* Closing: the wordmark, cropped by the page */
 .site .closing {
