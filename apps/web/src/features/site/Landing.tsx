@@ -11,7 +11,7 @@ export function Landing() {
             <section className="sec hero" aria-labelledby="hero-title">
                 <div className="hero-copy">
                     <h1 id="hero-title">
-                        If you can describe it, you can <span className="layers">print&nbsp;it.</span>
+                        If you can describe it, you can <span className="layers">print&nbsp;it</span>.
                     </h1>
                     <p className="lede">
                         Infill lets you design your own 3D prints. Describe what you want to make, and let your agent turn it into something you can print.
