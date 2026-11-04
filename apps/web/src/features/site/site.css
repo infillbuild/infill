@@ -166,12 +166,23 @@
 .site .site-header .sheet::after {
     right: -3px;
 }
+/* The logo mark and the drawn logotype (the closing wordmark's letters, whole and solid) */
 .site .brand {
-    font-weight: 800;
-    font-size: 20px;
-    letter-spacing: -0.04em;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
     color: var(--ink);
     text-decoration: none;
+}
+.site .brand img {
+    width: 22px;
+    height: 22px;
+}
+.site .brand svg {
+    display: block;
+    height: 17px;
+    width: auto;
+    fill: currentColor;
 }
 .site .site-nav {
     display: flex;

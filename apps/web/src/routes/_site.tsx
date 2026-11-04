@@ -1,6 +1,7 @@
 import { createFileRoute, Link, Outlet, redirect } from "@tanstack/react-router";
 import { configQuery } from "@/api/app";
 import { load } from "@/api/load";
+import { LETTERS, LETTERS_VIEWBOX } from "@/features/site/logotype";
 import siteCss from "@/features/site/site.css?url";
 
 // The public site (infill.build): server-rendered, unlike the workbench. It shares nothing with the workbench but the
@@ -29,8 +30,11 @@ function SiteLayout() {
         <div className="site">
             <header className="site-header outer">
                 <div className="sheet">
-                    <Link to="/" className="brand">
-                        infill
+                    <Link to="/" className="brand" aria-label="Infill">
+                        <img src="/logo.svg" alt="" />
+                        <svg viewBox={LETTERS_VIEWBOX} aria-hidden="true">
+                            <path d={LETTERS} />
+                        </svg>
                     </Link>
                     <nav className="site-nav" aria-label="Site">
                         <a href="/#how" className="hide-sm">
