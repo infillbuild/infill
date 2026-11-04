@@ -459,7 +459,8 @@ export class PrintScene {
                         for (int j = -2; j <= 2; j++) shade += texture2D(uMask, uv + vec2(float(i), float(j)) * uTexel * 1.5).a;
                     shade /= 25.0;
                     float fade = clamp(1.45 - length(gl_FragCoord.xy - uCenter) / uRadius, 0.0, 1.0);
-                    if (0.28 * shade * fade <= bayer4(floor(gl_FragCoord.xy / uPixel))) discard;
+                    // 5 of the 4x4 pattern's 16 dots where the shadow is full (the levels go in sixteenths).
+                    if (0.33 * shade * fade <= bayer4(floor(gl_FragCoord.xy / uPixel))) discard;
                     gl_FragColor = vec4(uInk, 1.0);
                 }
             `,
