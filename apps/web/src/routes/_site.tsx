@@ -43,7 +43,7 @@ function SiteLayout() {
                         </svg>
                     </Link>
                     <nav className="site-nav" aria-label="Site">
-                        <a href={REPO_URL} className="github" aria-label="Infill on GitHub">
+                        <a href={REPO_URL} className="github" aria-label="Infill on GitHub (opens in a new tab)" target="_blank" rel="noopener noreferrer">
                             <svg viewBox="0 0 16 16" aria-hidden="true">
                                 <path d={GITHUB_MARK} />
                             </svg>
@@ -67,7 +67,9 @@ function SiteLayout() {
                     <nav className="footer-links" aria-label="Legal">
                         <Link to="/privacy">Privacy</Link>
                         <Link to="/terms">Terms</Link>
-                        <a href={REPO_URL}>GitHub</a>
+                        <a href={REPO_URL} target="_blank" rel="noopener noreferrer">
+                            GitHub
+                        </a>
                     </nav>
                 </div>
             </footer>
