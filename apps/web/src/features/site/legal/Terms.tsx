@@ -76,7 +76,10 @@ export function Terms() {
             </p>
 
             <h2>Price</h2>
-            <p>Infill is free to use for now. If we introduce paid plans, we'll tell you first, and you won't be charged without agreeing to it.</p>
+            <p>
+                Infill is in early testing and free to use for a limited time. We reserve the right to charge for Infill in the future, for example through paid
+                plans or limits on free use. We'll tell you before any charges or new limits apply, and you won't be charged without agreeing to it.
+            </p>
 
             <h2>Changes and ending</h2>
             <p>
