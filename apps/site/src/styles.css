@@ -38,6 +38,12 @@
     html {
         color-scheme: light;
     }
+    /* In-page links glide to their section (the sections clear the sticky header with scroll-margin). */
+    @media (prefers-reduced-motion: no-preference) {
+        html {
+            scroll-behavior: smooth;
+        }
+    }
     h1,
     h2,
     h3 {

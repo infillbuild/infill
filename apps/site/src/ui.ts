@@ -10,7 +10,8 @@ export const section =
 
 export const eyebrow = "font-mono text-[11px] leading-[1.4] font-medium tracking-[0.08em] text-muted uppercase";
 
-const buttonBase = "inline-block border font-sans leading-none font-medium whitespace-nowrap no-underline";
+/** Buttons lay out as a row, so an icon after the label sits on the text's center line. */
+const buttonBase = "inline-flex items-center justify-center gap-2 border font-sans leading-none font-medium whitespace-nowrap no-underline";
 /** The solid black button. */
 export const button = `${buttonBase} border-ink bg-ink px-5 py-[13px] text-[15px] text-ground hover:bg-ink-hover`;
 export const buttonSmall = `${buttonBase} border-ink bg-ink px-3.5 py-[9px] text-sm text-ground hover:bg-ink-hover`;
