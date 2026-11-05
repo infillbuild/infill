@@ -33,8 +33,16 @@ export function Landing() {
                         <a href={APP_URL} className={button}>
                             Start making
                         </a>
-                        <a href="#agent" className={buttonGhost}>
+                        <a href="#agent" className={`${buttonGhost} group`}>
                             Connect your agent
+                            {/* Down to the agent section; it nudges down on hover. */}
+                            <svg
+                                viewBox="0 0 16 16"
+                                aria-hidden="true"
+                                className="ml-2 inline-block size-3.5 fill-none stroke-current stroke-[1.5] align-[-1px] motion-safe:transition-transform motion-safe:group-hover:translate-y-0.5"
+                            >
+                                <path d="M8 2v11M3.5 8.5 8 13l4.5-4.5" strokeLinecap="square" />
+                            </svg>
                         </a>
                     </div>
                 </div>
