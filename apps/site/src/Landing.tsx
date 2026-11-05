@@ -1,25 +1,17 @@
 import { AgentBand } from "./AgentBand";
 import { ConnectAgent } from "./ConnectAgent";
 import { HeroPrint } from "./HeroPrint";
+import { ArrowDownIcon, ButtonLink, Cell, CellGrid, CellTitle, Eyebrow, Section, SectionHead, Tag } from "./components";
 import { APP_URL } from "./Layout";
-import { SectionHead } from "./SectionHead";
 import { Wordmark } from "./Wordmark";
-import { button, buttonGhost, eyebrow, section } from "./ui";
 
 const MCP_URL = "https://infill.build/mcp";
-
-/** A grid of hairline cells, each with a node at its top left corner. */
-const cells = "grid border-t border-l border-rule";
-const cell = "cell-node grid min-w-0 content-start gap-3 border-r border-b border-rule p-6";
-const cellTitle = "text-[19px] font-semibold tracking-[-0.015em]";
-const tag = "inline-flex items-center gap-[7px] justify-self-start border border-rule bg-ground px-[9px] py-[5px] font-mono text-xs font-medium text-accent";
-const tagOk = `${tag} before:size-1.5 before:bg-accent before:content-['']`;
 
 export function Landing() {
     return (
         <>
-            <section
-                className={`${section} grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] items-center pt-[clamp(40px,6vw,72px)] pb-[clamp(32px,4vw,48px)] max-[860px]:grid-cols-1`}
+            <Section
+                className="grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] items-center pt-[clamp(40px,6vw,72px)] pb-[clamp(32px,4vw,48px)] max-[860px]:grid-cols-1"
                 aria-labelledby="hero-title"
             >
                 <div className="grid content-center gap-[22px]">
@@ -30,28 +22,19 @@ export function Landing() {
                         Infill lets you design your own 3D prints. Describe what you want to make, and let your agent turn it into something you can print.
                     </p>
                     <div className="flex flex-wrap gap-2.5">
-                        <a href={APP_URL} className={button}>
-                            Start making
-                        </a>
-                        <a href="#agent" className={`${buttonGhost} group`}>
+                        <ButtonLink href={APP_URL}>Start making</ButtonLink>
+                        <ButtonLink variant="ghost" href="#agent">
                             Connect your agent
-                            {/* Down to the agent section; it nudges down on hover. */}
-                            <svg
-                                viewBox="0 0 16 16"
-                                aria-hidden="true"
-                                className="size-3.5 shrink-0 fill-none stroke-current stroke-[1.5] motion-safe:transition-transform motion-safe:group-hover:translate-y-0.5"
-                            >
-                                <path d="M8 2v11M3.5 8.5 8 13l4.5-4.5" strokeLinecap="square" />
-                            </svg>
-                        </a>
+                            <ArrowDownIcon />
+                        </ButtonLink>
                     </div>
                 </div>
                 <HeroPrint />
-            </section>
+            </Section>
 
-            <section className={section} id="how" aria-labelledby="how-title">
+            <Section id="how" aria-labelledby="how-title">
                 <SectionHead label="How it works" title="From an idea to a part that fits" id="how-title" />
-                <ol className={`${cells} grid-cols-[repeat(auto-fit,minmax(min(100%,260px),1fr))]`}>
+                <CellGrid as="ol" min={260}>
                     <Step n="01" title="Describe it">
                         Say what you need in plain words: what it's for, what it attaches to, the sizes you measured.
                     </Step>
@@ -61,39 +44,39 @@ export function Landing() {
                     <Step n="03" title="Print it">
                         Walls, overhangs and every joint are checked for your printer and material. Then it goes to your slicer, plates laid out.
                     </Step>
-                </ol>
-            </section>
+                </CellGrid>
+            </Section>
 
-            <section className={section} aria-labelledby="change-title">
+            <Section aria-labelledby="change-title">
                 <SectionHead label="In the browser" title="Change it the way you'd explain it" id="change-title">
                     Point at the part you mean, drag a number, or just say what's wrong. Your agent picks it up from there.
                 </SectionHead>
-                <div className={`${cells} grid-cols-[repeat(auto-fit,minmax(min(100%,250px),1fr))]`}>
-                    <div className={`${cell} bg-cell`}>
-                        <h3 className={cellTitle}>Point at a face</h3>
+                <CellGrid min={250}>
+                    <Cell filled>
+                        <CellTitle>Point at a face</CellTitle>
                         <svg viewBox="0 0 220 120" aria-hidden="true" className="h-auto w-full max-w-[260px]">
                             <path d="M60 44 L110 19 L170 49 L120 74 Z" className="fill-accent/14 stroke-accent stroke-[1.4]" />
                             <path d="M60 44 V79 L120 109 V74 M120 109 L170 84 V49" className="fill-none stroke-ink stroke-1" />
                             <path d="M118 40 l0 16 l4 -4 l3 7 l3 -1 l-3 -7 l6 0 z" className="fill-accent" />
                         </svg>
-                        <span className={tag}>Top face · round the corners, 3 mm</span>
-                    </div>
-                    <div className={`${cell} bg-cell`}>
-                        <h3 className={cellTitle}>Drag a parameter</h3>
+                        <Tag>Top face · round the corners, 3 mm</Tag>
+                    </Cell>
+                    <Cell filled>
+                        <CellTitle>Drag a parameter</CellTitle>
                         <Slider label="Wall thickness" min="1.2" max="4.0" value="2.0 mm" at={0.4} />
                         <Slider label="Hinge clearance" min="0.1" max="0.5" value="0.3 mm" at={0.5} />
-                    </div>
-                    <div className={`${cell} bg-cell`}>
-                        <h3 className={cellTitle}>Checked before you print</h3>
+                    </Cell>
+                    <Cell filled>
+                        <CellTitle>Checked before you print</CellTitle>
                         <div className="grid justify-items-start gap-1.5">
-                            <span className={tagOk}>Walls 2 mm and up</span>
-                            <span className={tagOk}>Overhangs supported</span>
-                            <span className={tagOk}>Lid · sliding fit</span>
-                            <span className={tagOk}>Fits the plate</span>
+                            <Tag check>Walls 2 mm and up</Tag>
+                            <Tag check>Overhangs supported</Tag>
+                            <Tag check>Lid · sliding fit</Tag>
+                            <Tag check>Fits the plate</Tag>
                         </div>
-                    </div>
-                    <div className={`${cell} bg-cell`}>
-                        <h3 className={cellTitle}>Straight to your slicer</h3>
+                    </Cell>
+                    <Cell filled>
+                        <CellTitle>Straight to your slicer</CellTitle>
                         <svg viewBox="0 0 220 120" aria-hidden="true" className="h-auto w-full max-w-[260px]">
                             <rect x="40" y="12" width="140" height="96" className="fill-ground stroke-node stroke-1 [stroke-dasharray:3_3]" />
                             <g className="fill-none stroke-ink stroke-1">
@@ -105,66 +88,62 @@ export function Landing() {
                                 <rect x="54" y="74" width="44" height="16" />
                             </g>
                         </svg>
-                        <span className={tag}>1 plate · printer and filament set</span>
-                    </div>
-                </div>
-            </section>
+                        <Tag>1 plate · printer and filament set</Tag>
+                    </Cell>
+                </CellGrid>
+            </Section>
 
-            <section className={section} aria-labelledby="ideas-title">
+            <Section aria-labelledby="ideas-title">
                 <SectionHead label="What you can make" title="Anything you can describe in shapes and sizes" id="ideas-title">
                     Parts, enclosures, mechanisms, and models with geometric forms. Organic shapes like figurines aren't a good fit yet: Infill models in exact
                     CAD geometry, not sculpted meshes.
                 </SectionHead>
-                <ul className={`${cells} grid-cols-[repeat(auto-fit,minmax(min(100%,250px),1fr))]`}>
+                <CellGrid as="ul" min={250}>
                     <Idea kind="REPLACEMENT PART">“A knob for my stove. The shaft is 6 mm with a flat side.”</Idea>
                     <Idea kind="MOUNT">“A wall mount for my router, two screws, cables out the bottom.”</Idea>
                     <Idea kind="ENCLOSURE">“A case for a Raspberry Pi 5 with a sliding lid and vents over the CPU.”</Idea>
                     <Idea kind="MODEL">“An arch bridge for my model railway, split so it fits on the plate.”</Idea>
-                </ul>
-            </section>
+                </CellGrid>
+            </Section>
 
-            <section className="rail-nodes scroll-mt-16 border-t border-rule bg-dark text-dark-ink" id="agent" aria-labelledby="agent-title">
-                <div className="grid gap-9 px-gutter py-[clamp(48px,7vw,88px)]">
-                    <SectionHead label="Your agent" title="Use the agent you already have" id="agent-title" dark>
-                        Connect Claude Code, Codex, Cursor, OpenCode, Pi or any other MCP client to Infill. It designs where you already work, and you watch
-                        every build in the browser.
-                    </SectionHead>
-                    <AgentBand />
-                    <ConnectAgent url={MCP_URL} />
-                </div>
-            </section>
+            <Section tone="dark" id="agent" aria-labelledby="agent-title">
+                <SectionHead label="Your agent" title="Use the agent you already have" id="agent-title">
+                    Connect Claude Code, Codex, Cursor, OpenCode, Pi or any other MCP client to Infill. It designs where you already work, and you watch every
+                    build in the browser.
+                </SectionHead>
+                <AgentBand />
+                <ConnectAgent url={MCP_URL} />
+            </Section>
 
-            <section className={`${section} overflow-hidden pb-0`} aria-labelledby="closing-title">
+            <Section className="overflow-hidden pb-0" aria-labelledby="closing-title">
                 <div className="flex flex-wrap items-end justify-between gap-6">
                     <h2 id="closing-title" className="text-[clamp(36px,5vw,64px)] leading-none font-bold tracking-[-0.04em]">
                         What will you <span className="layers">make</span>?
                     </h2>
-                    <a href={APP_URL} className={button}>
-                        Start making
-                    </a>
+                    <ButtonLink href={APP_URL}>Start making</ButtonLink>
                 </div>
                 <Wordmark />
-            </section>
+            </Section>
         </>
     );
 }
 
 function Step({ n, title, children }: { n: string; title: string; children: string }) {
     return (
-        <li className={cell}>
-            <span className={eyebrow}>{n}</span>
-            <h3 className={cellTitle}>{title}</h3>
+        <Cell as="li">
+            <Eyebrow as="span">{n}</Eyebrow>
+            <CellTitle>{title}</CellTitle>
             <p className="text-muted">{children}</p>
-        </li>
+        </Cell>
     );
 }
 
 function Idea({ kind, children }: { kind: string; children: string }) {
     return (
-        <li className={cell}>
-            <span className={eyebrow}>{kind}</span>
+        <Cell as="li">
+            <Eyebrow as="span">{kind}</Eyebrow>
             <p className="text-lg leading-[1.45] tracking-[-0.01em]">{children}</p>
-        </li>
+        </Cell>
     );
 }
 

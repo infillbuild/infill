@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type KeyboardEvent } from "react";
-import { eyebrow } from "./ui";
+import { Eyebrow } from "./components";
 
 const json = (value: unknown) => JSON.stringify(value, null, 2);
 
@@ -77,7 +77,7 @@ export function ConnectAgent({ url }: { url: string }) {
 
     return (
         <div className="grid gap-2 border-t border-dark-rule pt-5">
-            <span className={`${eyebrow} text-dark-muted`}>Add Infill to your agent</span>
+            <Eyebrow as="span">Add Infill to your agent</Eyebrow>
             <div className="flex flex-wrap border-b border-dark-rule" role="tablist" aria-label="Coding agent" onKeyDown={onKeyDown}>
                 {list.map((a, i) => (
                     <button

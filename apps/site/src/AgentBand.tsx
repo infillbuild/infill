@@ -4,7 +4,7 @@ import { ModelNav } from "./ModelNav";
 import { modelRotation, modelSteps } from "./rotation";
 import { EVERYTHING, NOTHING } from "./scene/constants";
 import type { PrintScene } from "./scene/print-scene";
-import { figCaption } from "./ui";
+import { FigureCaption } from "./components";
 import { useSiteScene } from "./useSiteScene";
 
 type Line =
@@ -200,10 +200,9 @@ export function AgentBand() {
                     className="relative block size-full cursor-grab touch-pan-y select-none max-[860px]:aspect-[1/0.8] [&.dragging]:cursor-grabbing"
                     aria-hidden="true"
                 />
-                <figcaption className={`${figCaption} border-dark-rule text-dark-muted`}>
+                <FigureCaption>
                     <span className="inline-flex items-center gap-2.5">
                         <ModelNav
-                            dark
                             onStep={(delta) => {
                                 pick.current = (pick.current ?? 0) + delta;
                                 redraw();
@@ -212,7 +211,7 @@ export function AgentBand() {
                         <span ref={caption}>WAITING FOR YOUR AGENT</span>
                     </span>
                     <span>LIVE IN YOUR BROWSER</span>
-                </figcaption>
+                </FigureCaption>
             </figure>
         </div>
     );

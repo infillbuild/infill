@@ -4,7 +4,7 @@ import { ModelNav } from "./ModelNav";
 import { modelRotation, modelSteps } from "./rotation";
 import { LAYER_HEIGHT, NOTHING } from "./scene/constants";
 import type { PrintScene } from "./scene/print-scene";
-import { figCaption } from "./ui";
+import { FigureCaption } from "./components";
 import { useSiteScene } from "./useSiteScene";
 
 const STEP_MS = 450;
@@ -137,7 +137,7 @@ export function HeroPrint() {
                     </span>
                 </div>
             </div>
-            <figcaption className={`${figCaption} border-rule text-muted`}>
+            <FigureCaption>
                 <span className="inline-flex items-center gap-2.5">
                     <ModelNav
                         onStep={(delta) => {
@@ -148,7 +148,7 @@ export function HeroPrint() {
                     <span ref={figure}>{caption(SITE_MODELS[0]!, 0)}</span>
                 </span>
                 <span ref={readout}>STEP 1 · BASE</span>
-            </figcaption>
+            </FigureCaption>
         </figure>
     );
 }

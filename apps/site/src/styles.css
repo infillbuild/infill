@@ -147,8 +147,8 @@
     }
 }
 
-/* Running text of the legal pages: headings, lists with square markers like the sheet's nodes, links. */
-@utility legal-prose {
+/* Long running text (<Prose>, on the legal pages): headings, lists with square markers like the sheet's nodes, links. */
+@utility prose {
     display: grid;
     gap: 14px;
     max-width: 68ch;
