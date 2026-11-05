@@ -2,7 +2,18 @@ import type { ReactNode } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 /** The frame of the sign-in and consent pages: the logo, a title, and the form under it. */
-export function AuthCard({ title, description, children }: { title: string; description?: ReactNode; children: ReactNode }) {
+export function AuthCard({
+    title,
+    description,
+    footer,
+    children,
+}: {
+    title: string;
+    description?: ReactNode;
+    /** A line under the card, e.g. the terms. */
+    footer?: ReactNode;
+    children: ReactNode;
+}) {
     return (
         <div className="flex min-h-full items-center justify-center bg-viewport p-4">
             <div className="flex w-full max-w-sm flex-col gap-6">
@@ -17,6 +28,7 @@ export function AuthCard({ title, description, children }: { title: string; desc
                     </CardHeader>
                     <CardContent>{children}</CardContent>
                 </Card>
+                {footer && <p className="text-center text-xs text-muted-foreground">{footer}</p>}
             </div>
         </div>
     );

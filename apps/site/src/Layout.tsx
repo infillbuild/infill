@@ -1,0 +1,56 @@
+import type { ReactNode } from "react";
+import logo from "./assets/logo.svg?url";
+import { ButtonLink, Frame, GitHubIcon, Sheet, TextLink } from "./components";
+import { LETTERS, LETTERS_VIEWBOX } from "./logotype";
+
+/** Infill's source, linked from the header and footer like most open source products. */
+const REPO_URL = "https://github.com/infillbuild/infill";
+
+/** Where the app is: same origin for now, so "Sign in" and "Start making" are plain links to its pages. */
+export const APP_URL = "/projects";
+
+/** Every page of the site: the sticky header, the drawing sheet with the page in it, and the footer. */
+export function SiteLayout({ children }: { children: ReactNode }) {
+    return (
+        <div className="min-h-full bg-ground font-sans text-base leading-[1.6] text-ink antialiased">
+            <Frame as="header" className="sticky top-[env(safe-area-inset-top,0px)] z-10 border-b border-rule bg-ground">
+                <Sheet className="rail-nodes-bottom flex items-center justify-between gap-4 px-gutter py-3.5">
+                    <a href="/" className="inline-flex items-center gap-2 text-ink no-underline" aria-label="Infill">
+                        <img src={logo} alt="" className="size-[22px]" />
+                        <svg viewBox={LETTERS_VIEWBOX} aria-hidden="true" className="block h-[17px] w-auto fill-current">
+                            <path d={LETTERS} />
+                        </svg>
+                    </a>
+                    <nav className="flex items-center gap-1" aria-label="Site">
+                        <ButtonLink variant="nav" size="sm" href={REPO_URL} external className="gap-[7px]" aria-label="Infill on GitHub (opens in a new tab)">
+                            <GitHubIcon />
+                            {/* The mark alone on phones, so the header stays on one line. */}
+                            <span className="max-[560px]:hidden">GitHub</span>
+                        </ButtonLink>
+                        <ButtonLink variant="nav" size="sm" href={APP_URL}>
+                            Sign in
+                        </ButtonLink>
+                        <ButtonLink size="sm" href={APP_URL} className="ml-2">
+                            Start making
+                        </ButtonLink>
+                    </nav>
+                </Sheet>
+            </Frame>
+            <Frame as="main">
+                <Sheet>{children}</Sheet>
+            </Frame>
+            <Frame as="footer">
+                <Sheet className="flex flex-wrap justify-between gap-3 border-t border-rule px-gutter py-[22px] text-[13px] text-muted">
+                    <span>© Infill</span>
+                    <nav className="flex flex-wrap gap-x-5 gap-y-1.5" aria-label="Legal">
+                        <TextLink href="/privacy">Privacy</TextLink>
+                        <TextLink href="/terms">Terms</TextLink>
+                        <TextLink href={REPO_URL} external>
+                            GitHub
+                        </TextLink>
+                    </nav>
+                </Sheet>
+            </Frame>
+        </div>
+    );
+}

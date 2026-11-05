@@ -1,28 +1,23 @@
-import { createFileRoute, Link, Outlet, redirect } from "@tanstack/react-router";
+import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import { PAGES, SiteLayout } from "@infill/site";
+import siteCss from "@infill/site/styles.css?url";
 import { configQuery } from "@/api/app";
 import { load } from "@/api/load";
 
-// The public site (infill.build): server-rendered, unlike the workbench. A stand-in until the hosted app launches; it shares
-// nothing with the workbench but the root, so it can move into an app of its own once it outgrows a few pages.
-// Only the hosted app shows it (INFILL_SITE=1); everywhere else its pages go to the projects.
+// The public website (infill.build) lives in its own package, apps/site, with its own styles; these routes only mount
+// it. Only the hosted app shows it (INFILL_SITE=1); everywhere else its pages go to the projects.
 export const Route = createFileRoute("/_site")({
     beforeLoad: async ({ context: { queryClient } }) => {
         const config = await load(() => queryClient.query(configQuery));
         if (!config.site) throw redirect({ to: "/projects", replace: true });
     },
-    component: SiteLayout,
+    head: () => ({
+        meta: [{ title: PAGES.landing.title }, { name: "description", content: PAGES.landing.description }],
+        links: [{ rel: "stylesheet", href: siteCss }],
+    }),
+    component: () => (
+        <SiteLayout>
+            <Outlet />
+        </SiteLayout>
+    ),
 });
-
-function SiteLayout() {
-    return (
-        <div className="flex min-h-full flex-col">
-            <header className="flex items-center justify-between px-6 py-4">
-                <Link to="/">Infill</Link>
-                <Link to="/projects">Open Infill</Link>
-            </header>
-            <main className="flex-1 px-6">
-                <Outlet />
-            </main>
-        </div>
-    );
-}
