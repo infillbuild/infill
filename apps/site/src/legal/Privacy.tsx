@@ -98,8 +98,7 @@ export function Privacy() {
             <p>
                 We keep your account and projects until you delete them or ask us to. Server logs are kept for a limited time and then deleted. We delete a
                 project's sandbox when you delete the project, and otherwise within about a week of its last use. Backups can hold deleted data for a short
-                while longer before they're replaced. Deleting your data doesn't undo improvements or AI models we've already built
-                with it.
+                while longer before they're replaced. Deleting your data doesn't undo improvements or AI models we've already built with it.
             </p>
 
             <h2>Your choices and rights</h2>
