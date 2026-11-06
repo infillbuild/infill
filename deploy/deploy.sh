@@ -9,7 +9,12 @@ ref="${2:-HEAD}"
 version="$(git rev-parse --short=12 "$ref^{commit}")"
 
 echo "Building the worker template"
-npm run --silent sandbox:template
+# From the commit's worker, not this checkout's, and under its own tag, which is the one that version of the app starts
+# (compose.yml): the app and the worker always match, and nothing built elsewhere reaches this server.
+worker="$(mktemp -d)"
+trap 'rm -rf "$worker"' EXIT
+git archive "$ref" worker | tar -x -C "$worker"
+INFILL_WORKER_DIR="$worker/worker" INFILL_E2B_TEMPLATE="infill-worker:$version" npm run --silent sandbox:template
 
 echo "Building infill:$version on $host"
 # At low priority: the other services on the host keep running during the build.

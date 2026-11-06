@@ -62,7 +62,7 @@ deploy/deploy.sh <ssh host>
 
 ## Roll back
 
-The last three versions stay on the server. Set `INFILL_VERSION` in `/srv/infill/.env` to the one you want, and run `docker compose up -d` in `/srv/infill`. The template keeps the newer worker until you rebuild it from that commit with `npm run sandbox:template`.
+The last three versions stay on the server, each with its own worker template. Set `INFILL_VERSION` in `/srv/infill/.env` to the one you want, and run `docker compose up -d` in `/srv/infill`.
 
 ## Restore a backup
 

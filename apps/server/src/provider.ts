@@ -29,8 +29,62 @@ export interface SandboxProvider {
     /** Checks it can work, when the server starts, so a problem shows there and not in someone's first build. */
     prepare: () => Promise<void>;
     start: (project: string, events: WorkerEvents) => Promise<WorkerHandle>;
+    /** The project is gone: removes whatever of it is left here, including what an earlier run of this server left. */
+    forget: (project: string) => Promise<void>;
     close: () => void;
 }
 
 /** The worker was gone before it received a job, so the job can simply go to a new one. */
 export class WorkerLost extends Error {}
+
+/** The longest line a worker may send: a result, with about 100 MB of file in base64. */
+const MAX_LINE_CHARS = 140 * 1024 * 1024;
+/** What this server holds of unfinished lines from all workers, so that together they can't run it out of memory. */
+const MAX_HELD_CHARS = 280 * 1024 * 1024;
+let heldByAll = 0;
+
+/**
+ * A worker's stdout, split into lines. Scripts run in the worker and can write anything to it, so this holds a limited
+ * amount: past that it calls `onTooMuch`, and the caller stops the worker.
+ */
+export class WorkerOutput {
+    private parts: string[] = [];
+    private held = 0;
+    private closed = false;
+
+    constructor(
+        private readonly onLine: (line: string) => void,
+        private readonly onTooMuch: () => void,
+    ) {}
+
+    push(data: string): void {
+        let start = 0;
+        let end: number;
+        while (!this.closed && (end = data.indexOf("\n", start)) >= 0) {
+            const line = this.parts.join("") + data.slice(start, end);
+            this.release();
+            start = end + 1;
+            if (line) this.onLine(line);
+        }
+        if (this.closed || start === data.length) return;
+        this.parts.push(start ? data.slice(start) : data);
+        this.held += data.length - start;
+        heldByAll += data.length - start;
+        if (this.held > MAX_LINE_CHARS || heldByAll > MAX_HELD_CHARS) {
+            this.close();
+            this.onTooMuch();
+        }
+    }
+
+    /** Lets go of what it holds, and takes no more. */
+    close(): void {
+        this.closed = true;
+        this.release();
+    }
+
+    private release(): void {
+        heldByAll -= this.held;
+        this.held = 0;
+        this.parts = [];
+    }
+}
