@@ -2,7 +2,7 @@
 // components without rendering them in React, so there are no hooks, and "use no memo" keeps the React Compiler from adding
 // some. Styles are inline, and an element with more than one child has to say display: flex.
 import type { CSSProperties, ReactNode } from "react";
-import { INFILL_PATTERNS, LETTERS, LETTERS_VIEWBOX, type InfillPatternId } from "../logotype";
+import { LETTERS, LETTERS_VIEWBOX } from "../logotype";
 import { OG_HEIGHT, OG_WIDTH, PAGES, type PageKey } from "../seo";
 import scene from "./scene.png?inline";
 
@@ -156,63 +156,16 @@ export function LandingCard() {
     );
 }
 
-/** A content page's: its title and description over the wordmark, filled with an infill pattern and cropped by the bottom edge. */
-export function ContentCard({ page, pattern }: { page: PageKey; pattern: InfillPatternId }) {
+/** A content page's: just what it is, set low on the sheet. */
+export function ContentCard({ page }: { page: PageKey }) {
     "use no memo";
     const { path, shareTitle, description } = PAGES[page];
-    const fill = INFILL_PATTERNS.find((p) => p.id === pattern)!;
-    const fit = "scale(1.3736)"; // the letters are 728 wide; the drawing is 1000 wide
     return (
         <Sheet path={path}>
-            <div style={{ position: "absolute", left: RAIL + 32, right: RAIL + 32, top: HEADER + 44, display: "flex", flexDirection: "column" }}>
-                <div style={{ fontSize: 92, lineHeight: 1, fontWeight: 700, letterSpacing: "-0.04em" }}>{shareTitle}</div>
-                <div style={{ marginTop: 22, maxWidth: 860, fontSize: 30, lineHeight: 1.3, color: MUTED }}>{description}</div>
+            <div style={{ position: "absolute", left: RAIL + 32, right: RAIL + 32, bottom: 64, display: "flex", flexDirection: "column" }}>
+                <div style={{ fontSize: 104, lineHeight: 1, fontWeight: 700, letterSpacing: "-0.04em" }}>{shareTitle}</div>
+                <div style={{ marginTop: 24, maxWidth: 860, fontSize: 32, lineHeight: 1.3, color: MUTED }}>{description}</div>
             </div>
-            <div
-                style={{
-                    position: "absolute",
-                    left: RAIL + 32,
-                    right: RAIL + 32,
-                    top: 368,
-                    display: "flex",
-                    justifyContent: "space-between",
-                    ...mono,
-                    fontSize: 15,
-                    color: MUTED,
-                }}
-            >
-                <div>INFILL</div>
-                <div>
-                    {fill.name.toUpperCase()} · {fill.density}
-                </div>
-            </div>
-            <div style={{ position: "absolute", left: RAIL + 32, right: RAIL + 32, top: 396, height: 1, backgroundColor: RULE }} />
-            <svg viewBox="0 0 1000 200" width={OG_WIDTH - 2 * RAIL - 64} height={208} style={{ position: "absolute", left: RAIL + 32, top: 422 }}>
-                <defs>
-                    <pattern
-                        id="fill"
-                        width={fill.width}
-                        height={fill.height}
-                        patternUnits="userSpaceOnUse"
-                        patternTransform={"rotate" in fill ? `rotate(${fill.rotate})` : undefined}
-                    >
-                        <path d={fill.d} fill="none" stroke={INK} strokeWidth={1.6} />
-                    </pattern>
-                    <mask id="outside" maskUnits="userSpaceOnUse" x={-50} y={-50} width={1100} height={480}>
-                        <rect x={-50} y={-50} width={1100} height={480} fill="white" />
-                        <path d={LETTERS} transform={fit} fill="black" />
-                    </mask>
-                    <clipPath id="letters">
-                        <path d={LETTERS} transform={fit} />
-                    </clipPath>
-                </defs>
-                <g clipPath="url(#letters)">
-                    <rect width={1000} height={480} fill="url(#fill)" />
-                </g>
-                <g mask="url(#outside)">
-                    <path d={LETTERS} transform={fit} fill="none" stroke={INK} strokeWidth={2.9} strokeLinejoin="round" />
-                </g>
-            </svg>
         </Sheet>
     );
 }

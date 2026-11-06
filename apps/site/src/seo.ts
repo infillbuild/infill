@@ -16,14 +16,14 @@ export const PAGES = {
         path: "/privacy",
         title: "Privacy policy · Infill",
         shareTitle: "Privacy policy",
-        imageAlt: "Infill's privacy policy, over the Infill wordmark filled with a honeycomb pattern.",
+        imageAlt: "Privacy policy, with the Infill logo.",
         description: "What Infill collects when you use infill.build, why, and what you can do about it.",
     },
     terms: {
         path: "/terms",
         title: "Terms of service · Infill",
         shareTitle: "Terms of service",
-        imageAlt: "Infill's terms of service, over the Infill wordmark filled with a grid pattern.",
+        imageAlt: "Terms of service, with the Infill logo.",
         description: "The terms for using Infill at infill.build.",
     },
 };

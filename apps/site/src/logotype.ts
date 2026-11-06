@@ -15,21 +15,3 @@ export const LETTERS = [
 
 /** The whole letters, top line to baseline (the closing wordmark crops them at the bottom instead). */
 export const LETTERS_VIEWBOX = "10 10 708 290";
-
-/** Real slicer infill patterns, for filling the wordmark: one tile of each, drawn for a wordmark 1000 wide. */
-export const INFILL_PATTERNS = [
-    { id: "gyroid", name: "Gyroid", density: "15%", width: 40, height: 40, d: "M0 20 C10 4 10 4 20 20 S30 36 40 20 M20 0 C4 10 4 10 20 20 S36 30 20 40" },
-    { id: "honeycomb", name: "Honeycomb", density: "20%", width: 20, height: 34.64, d: "M10 0 L20 5.77 V17.32 L10 23.09 L0 17.32 V5.77 Z M10 23.09 V34.64" },
-    { id: "grid", name: "Grid", density: "15%", width: 22, height: 22, rotate: 45, d: "M0 0H22M0 0V22" },
-    {
-        id: "triangles",
-        name: "Triangles",
-        density: "20%",
-        width: 24,
-        height: 41.57,
-        d: "M0 0 H24 M0 20.78 H24 M0 41.57 H24 M0 41.57 L24 0 M-12 20.78 L0 0 M12 41.57 L36 0 M0 0 L24 41.57 M-12 20.78 L0 41.57 M12 0 L36 41.57",
-    },
-    { id: "lines", name: "Lines", density: "10%", width: 14, height: 14, rotate: -45, d: "M0 0H14" },
-] as const;
-
-export type InfillPatternId = (typeof INFILL_PATTERNS)[number]["id"];

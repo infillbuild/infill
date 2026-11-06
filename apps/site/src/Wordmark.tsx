@@ -1,5 +1,14 @@
 import { useState, useSyncExternalStore } from "react";
-import { INFILL_PATTERNS as PATTERNS, LETTERS } from "./logotype";
+import { LETTERS } from "./logotype";
+
+// Real slicer infill patterns, one at a time, filling the closing wordmark.
+const PATTERNS = [
+    { id: "gyroid", name: "Gyroid", density: "15%" },
+    { id: "honeycomb", name: "Honeycomb", density: "20%" },
+    { id: "grid", name: "Grid", density: "15%" },
+    { id: "triangles", name: "Triangles", density: "20%" },
+    { id: "lines", name: "Lines", density: "10%" },
+] as const;
 
 /** Into the 1000-wide drawing the patterns are sized for. */
 const FIT = "scale(1.3736)"; // 728 wide → 1000
@@ -39,18 +48,24 @@ export function Wordmark() {
             </span>
             <svg viewBox="0 0 1000 330" aria-hidden="true" className="block h-auto w-full">
                 <defs>
-                    {PATTERNS.map((p) => (
-                        <pattern
-                            key={p.id}
-                            id={`wm-${p.id}`}
-                            width={p.width}
-                            height={p.height}
-                            patternUnits="userSpaceOnUse"
-                            patternTransform={"rotate" in p ? `rotate(${p.rotate})` : undefined}
-                        >
-                            <path d={p.d} className={PATTERN_LINE} />
-                        </pattern>
-                    ))}
+                    <pattern id="wm-grid" width="22" height="22" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                        <path d="M0 0H22M0 0V22" className={PATTERN_LINE} />
+                    </pattern>
+                    <pattern id="wm-gyroid" width="40" height="40" patternUnits="userSpaceOnUse">
+                        <path d="M0 20 C10 4 10 4 20 20 S30 36 40 20 M20 0 C4 10 4 10 20 20 S36 30 20 40" className={PATTERN_LINE} />
+                    </pattern>
+                    <pattern id="wm-honeycomb" width="20" height="34.64" patternUnits="userSpaceOnUse">
+                        <path d="M10 0 L20 5.77 V17.32 L10 23.09 L0 17.32 V5.77 Z M10 23.09 V34.64" className={PATTERN_LINE} />
+                    </pattern>
+                    <pattern id="wm-triangles" width="24" height="41.57" patternUnits="userSpaceOnUse">
+                        <path
+                            d="M0 0 H24 M0 20.78 H24 M0 41.57 H24 M0 41.57 L24 0 M-12 20.78 L0 0 M12 41.57 L36 0 M0 0 L24 41.57 M-12 20.78 L0 41.57 M12 0 L36 41.57"
+                            className={PATTERN_LINE}
+                        />
+                    </pattern>
+                    <pattern id="wm-lines" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+                        <path d="M0 0H14" className={PATTERN_LINE} />
+                    </pattern>
                     {/* Everything outside the letters: the outline is drawn at twice its width and only its outer half
                         shows, so it follows the letters' joint outside, like a print's outer wall, with no crossings
                         where letters or a glyph's own contours overlap. */}

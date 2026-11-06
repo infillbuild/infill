@@ -20,8 +20,8 @@ const FONTS = [
 /** Each page's image; add a page here and it has one. Models can take their own props the same way. */
 const CARDS: Record<PageKey, () => React.ReactNode> = {
     landing: () => <LandingCard />,
-    privacy: () => <ContentCard page="privacy" pattern="honeycomb" />,
-    terms: () => <ContentCard page="terms" pattern="grid" />,
+    privacy: () => <ContentCard page="privacy" />,
+    terms: () => <ContentCard page="terms" />,
 };
 
 const rendered = new Map<PageKey, Promise<Uint8Array<ArrayBuffer>>>();
