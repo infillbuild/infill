@@ -1,8 +1,6 @@
 import { lazy, Suspense, type ReactNode } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import { ClientOnly, createRootRouteWithContext, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
-import { Toaster } from "@/components/ui/sonner";
-import { TooltipProvider } from "@/components/ui/tooltip";
 import { readFlag } from "@/lib/storage";
 
 // Set the theme class before the first paint, so dark mode never flashes light.
@@ -37,15 +35,11 @@ function RootDocument({ children }: { children: ReactNode }) {
     );
 }
 
+// Tooltips and toasts belong to the app (see AppProviders); the public site loads neither.
 function Root() {
     return (
         <>
-            {/* Tooltips wait for a deliberate hover (Base UI's default; shadcn's provider opens them instantly). Once one is open, the next opens right away. */}
-            <TooltipProvider delay={600}>
-                <Outlet />
-            </TooltipProvider>
-            {/* Above the stage, clear of its floating tool bar at the bottom. */}
-            <Toaster position="top-center" offset={16} />
+            <Outlet />
             <ClientOnly>{wantsDevtools() && <Suspense>{<Devtools />}</Suspense>}</ClientOnly>
         </>
     );

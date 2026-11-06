@@ -39,8 +39,9 @@ export function loadMeshAsset(url: string): Promise<MeshAsset> {
     if (!pending) {
         pending = fetch(url)
             .then((res) => {
-                if (!res.ok) throw new Error(`${url}: ${res.status}`);
-                return res.arrayBuffer();
+                if (!res.ok || !res.body) throw new Error(`${url}: ${res.status}`);
+                // The files are gzipped as they are (scripts/site_models.py), whatever the server does.
+                return new Response(res.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
             })
             .then(decode);
         cache.set(url, pending);

@@ -1,4 +1,5 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import { AppProviders } from "@/components/AppProviders";
 import { ConnectionNotice } from "@/components/ConnectionNotice";
 import { Spinner } from "@/components/ui/spinner";
 import { configQuery } from "@/api/app";
@@ -34,10 +35,12 @@ export const Route = createFileRoute("/_workbench")({
 function WorkbenchLayout() {
     useServerEvents();
     return (
-        <div className="flex h-full flex-col">
-            <Outlet />
-            <ConnectionNotice />
-        </div>
+        <AppProviders>
+            <div className="flex h-full flex-col">
+                <Outlet />
+                <ConnectionNotice />
+            </div>
+        </AppProviders>
     );
 }
 

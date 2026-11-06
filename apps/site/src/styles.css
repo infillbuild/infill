@@ -6,6 +6,25 @@
 
 @source "./";
 
+/* Stand-ins with Geist's widths and vertical metrics, for the moment before it loads, so the swap doesn't rewrap the text
+   and move the page. Arial (or its metric twin on Linux) on most systems, Roboto on Android. */
+@font-face {
+    font-family: "Geist Fallback";
+    src: local("Arial"), local("Liberation Sans"), local("Helvetica Neue");
+    size-adjust: 104.76%;
+    ascent-override: 95.94%;
+    descent-override: 28.16%;
+    line-gap-override: 0%;
+}
+@font-face {
+    font-family: "Geist Fallback Android";
+    src: local("Roboto");
+    size-adjust: 104.99%;
+    ascent-override: 95.73%;
+    descent-override: 28.1%;
+    line-gap-override: 0%;
+}
+
 /* A drawing sheet: cool grey ground, hairline rules with square nodes where they cross, ink, one blue. Light only, with
    one dark band (the agent's terminal). */
 @theme {
@@ -26,7 +45,7 @@
     --color-term-dot: #3a414a;
     --color-term-path: #5c646e;
 
-    --font-sans: "Geist Variable", "Helvetica Neue", Arial, sans-serif;
+    --font-sans: "Geist Variable", "Geist Fallback", "Geist Fallback Android", "Helvetica Neue", Arial, sans-serif;
     --font-mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
 
     --container-sheet: 1200px;

@@ -1,14 +1,13 @@
 import { MutationCache, QueryClient } from "@tanstack/react-query";
-import { createRouter } from "@tanstack/react-router";
+import { createRouter, lazyRouteComponent } from "@tanstack/react-router";
 import { setupRouterSsrQueryIntegration } from "@tanstack/react-router-ssr-query";
-import { toast } from "sonner";
 import { errorMessage } from "@/api/client";
-import { ErrorState } from "@/components/ErrorState";
 import { routeTree } from "./routeTree.gen";
 
 /**
  * One router and query client per request on the server, one per tab in the browser.
  * Start registers it for type-safe links and params in the generated routeTree.gen.ts.
+ * This is in the bundle the public website loads too, so what only the app needs (toasts, its error page) loads on demand.
  */
 export function getRouter() {
     const queryClient = new QueryClient({
@@ -20,7 +19,7 @@ export function getRouter() {
         // A 401 would send the user to sign-in here, once there is one.
         mutationCache: new MutationCache({
             onError: (err, _vars, _ctx, mutation) => {
-                if (!mutation.meta?.silent) toast.error(errorMessage(err));
+                if (!mutation.meta?.silent) void import("sonner").then(({ toast }) => toast.error(errorMessage(err)));
             },
         }),
     });
@@ -31,7 +30,7 @@ export function getRouter() {
         defaultPreload: "intent",
         // Loaders read from the query cache, which decides what is fresh.
         defaultPreloadStaleTime: 0,
-        defaultErrorComponent: ErrorState,
+        defaultErrorComponent: lazyRouteComponent(() => import("@/components/ErrorState"), "ErrorState"),
     });
     setupRouterSsrQueryIntegration({ router, queryClient });
     return router;

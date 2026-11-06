@@ -3,11 +3,15 @@ import type { MeshAsset } from "./scene/mesh-asset";
 import type { PrintScene } from "./scene/print-scene";
 import type { LoadModel } from "./useSiteScene";
 
+/** How long the page has to itself before the next model starts loading. */
+const AHEAD_AFTER_MS = 2000;
+
 /**
- * Takes a scene through the site's models in turn, from `start`. The next and previous models load in the background
- * while the current one plays; `next()` switches only once it's there, so a slow connection just shows the current one longer.
+ * Takes a scene through the site's models in turn, from `start`. The next model loads in the background while the
+ * current one plays (unless `still`: nothing will play it); `next()` switches only once it's there, so a slow connection
+ * just shows the current one longer. Going back loads the model when it's asked for.
  */
-export function modelRotation(scene: PrintScene, load: LoadModel, start: number) {
+export function modelRotation(scene: PrintScene, load: LoadModel, start: number, still: boolean) {
     const ready = new Map<string, MeshAsset>();
     const waiting = new Set<string>();
     const wrap = (i: number) => ((i % SITE_MODELS.length) + SITE_MODELS.length) % SITE_MODELS.length;
@@ -22,8 +26,7 @@ export function modelRotation(scene: PrintScene, load: LoadModel, start: number)
     };
     let index = wrap(start);
     prefetch(index);
-    prefetch(index + 1);
-    prefetch(index - 1);
+    if (!still) setTimeout(() => prefetch(index + 1), AHEAD_AFTER_MS);
     return {
         get model(): SiteModel {
             return at(index);
@@ -35,7 +38,6 @@ export function modelRotation(scene: PrintScene, load: LoadModel, start: number)
             index = wrap(index + 1);
             scene.setAsset(asset);
             prefetch(index + 1);
-            prefetch(index - 1);
             return true;
         },
         /**
@@ -62,7 +64,6 @@ export function modelRotation(scene: PrintScene, load: LoadModel, start: number)
             index = wrap(i);
             scene.setAsset(asset);
             prefetch(index + 1);
-            prefetch(index - 1);
             return true;
         },
         /** Where the model is in the list, from 0. */
