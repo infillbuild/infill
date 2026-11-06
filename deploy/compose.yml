@@ -1,0 +1,38 @@
+# Infill on one host, behind a reverse proxy on the external Docker network `proxy` (it reaches infill:7777). Settings are
+# in .env next to this file; deploy/README.md has the setup, and deploy.sh keeps INFILL_VERSION current.
+name: infill
+
+services:
+    infill:
+        image: infill:${INFILL_VERSION}
+        container_name: infill
+        restart: unless-stopped
+        init: true
+        env_file: .env
+        environment:
+            # The worker built from the same commit (deploy.sh).
+            INFILL_E2B_TEMPLATE: infill-worker:${INFILL_VERSION}
+        volumes:
+            - data:/data
+            - ./backups:/backups
+        networks: [proxy]
+        # No published ports: only the proxy reaches it.
+        read_only: true
+        tmpfs: ["/tmp:size=512m,mode=1777"]
+        cap_drop: [ALL]
+        # Chromium's shared memory, and a limit (with Chromium in it) so a leak can't take the host's other services down.
+        shm_size: 256m
+        mem_limit: 1536m
+        healthcheck:
+            test: ["CMD", "node", "-e", "fetch('http://localhost:7777/api/config').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+            interval: 15s
+            timeout: 5s
+            retries: 5
+            start_period: 30s
+
+volumes:
+    data:
+
+networks:
+    proxy:
+        external: true

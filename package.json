@@ -23,7 +23,8 @@
         "examples": "tsx apps/server/scripts/examples.ts",
         "check-docs": "tsx apps/server/scripts/check-docs.ts",
         "isolation": "tsx apps/server/scripts/isolation.ts",
-        "worker:image": "docker build --load -t infill-worker:dev worker"
+        "worker:image": "docker build --load -t infill-worker:dev worker",
+        "sandbox:template": "tsx apps/server/scripts/sandbox-template.ts"
     },
     "engines": {
         "node": ">=22"

@@ -14,7 +14,7 @@ Companion to [concept-brief.md](concept-brief.md). The helper library imported b
 │  Workspace service: projects, files, params, requirements, references,          │
 │                     links, versions                                             │
 │  Store: SQLite                    (hosted: the same, + object storage)          │
-│  Geometry client: a pool of workers, each in a sandbox, limits, restarts        │
+│  Geometry client: a worker per project, each in a sandbox, limits, restarts     │
 │  Agent renderer: headless Chromium + shared scene package → PNG                 │
 └────────────────────────────────────┬────────────────────────────────────────────┘
                                      │  RPC: JSON lines over stdin/stdout
@@ -88,7 +88,7 @@ One package draws the model, for both the browser viewport and the agent's rende
 - **Workspace service:** projects, files, parameters, requirements, references, links and versions. All writes go through it, and each write emits an event to the browser.
 - **Edit tools:** str_replace, insert, etc. are implemented here. They're plain text operations and never need Python.
 - **Geometry client** (`geometry.ts`, `sandbox.ts`):
-    - a pool of Python workers (`INFILL_WORKERS`, 2 by default), each running one job at a time; a project goes back to the worker that last ran it while that one is free (it keeps the last build for the export, query or describe after it), else to any free worker, so one project's slow build doesn't hold up another's
+    - a Python worker per project, running one job at a time, so a script can't see another user's work. Workers start when first needed, and stop when idle (locally) or pause (hosted);
     - each worker starts in a sandbox (`INFILL_SANDBOX`): `macos` (the default on a Mac: Seatbelt through `sandbox-exec`; no network, no other programs, writes only in the worker's scratch folder, no file contents from the home and temporary folders beyond Python's own), `docker` (a container per worker from `worker/Dockerfile`: no network, read-only file system with a tmpfs as scratch, memory, CPU and process limits, optionally gVisor with `INFILL_WORKER_RUNTIME=runsc`) or `off`. The worker gets a minimal environment, none of the server's variables.
     - inside the worker, an audit hook (`guard.py`) turns what the sandbox blocks into errors the agent can act on ("Model scripts can't use the network"), while model and query code run. It is not the boundary: scripts can switch it off; the sandbox still holds then (`npm run isolation` checks both).
     - limits per job: time (`INFILL_BUILD_TIMEOUT_MS`, 120 s) and memory (`INFILL_WORKER_MEMORY_MB`, 2048; watched here and checked against the worker's peak after each job, or the container's own limit). Over a limit, the worker is stopped and the job fails with a message saying which; it restarts on the next job and rebuilds from the stored files.
@@ -113,7 +113,7 @@ One package draws the model, for both the browser viewport and the agent's rende
 
 ### Geometry worker (Python)
 
-A pool of long-lived Python processes (`INFILL_WORKERS`), each sandboxed and running one job at a time. build123d is already imported, so builds start fast, and each worker keeps its last build's shapes in memory, so `query`, `describe`, `match` and `export` on the same files don't rebuild; a project goes back to the worker that has its last build while that one is free. Every method gets the files, the param overrides and the printer profile. RPC methods:
+A long-lived Python process per project, sandboxed and running one job at a time. build123d is already imported, so builds start fast, and it keeps its last build's shapes in memory, so `query`, `describe`, `match` and `export` on the same files don't rebuild. Every method gets the files, the param overrides and the printer profile. RPC methods:
 
 | Method                                       | Does                                                                                                                                                                 |
 | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -126,7 +126,7 @@ A pool of long-lived Python processes (`INFILL_WORKERS`), each sandboxed and run
 Requirements aren't checked yet (M4), so there is no `check` method; printability checks run as part of `build`.
 
 - **Locally,** a worker is the uv-managed Python started in macOS's sandbox (`INFILL_SANDBOX=macos`, the default on a Mac): no network, no other programs, writes only in its scratch folder, and memory and time limits per job. It runs model scripts and `query` code with `exec`.
-- **Hosted,** a worker is a container from `worker/Dockerfile` (`INFILL_SANDBOX=docker`, gVisor recommended) with no network and a read-only file system; files go in and out over the protocol only. See [hosting.md](hosting.md), step 3.
+- **Hosted,** a worker runs in an E2B sandbox (`INFILL_SANDBOX=e2b`): a VM per project with the internet blocked, started from a template that holds it running, paused when idle. See [hosting.md](hosting.md), step 3.
 
 ### Helper library `infill` (imported by model scripts, lives in the worker)
 
@@ -339,7 +339,7 @@ Infill is headed to be a hosted, multi-user app. [hosting.md](hosting.md) has wh
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | App server       | TypeScript; users and owners, one built-in user unless sign-in is required; refuses requests not addressed to its public URL or localhost | same code, multi-tenant, accounts                                                                 |
 | Storage          | SQLite through Kysely (async), meshes and file snapshots as JSON in it, exports on disk behind links that last a day                      | SQLite on a persistent disk with backups, object storage; Postgres once there are several servers |
-| Geometry workers | a pool of Python workers (2), each in macOS's sandbox: no network, files only in scratch, memory and time limits                          | the same pool in containers under gVisor, with CPU limits; more workers as users grow             |
+| Geometry workers | a Python worker per project, in macOS's sandbox: no network, files only in scratch, memory and time limits                                | a Python worker per project, in an E2B sandbox                                                    |
 | Agent renderer   | local headless Chrome                                                                                                                     | headless Chromium in containers, software rendering                                               |
 | Agent            | external via MCP (stateless; as the local user, or signed in over OAuth with sign-in required)                                            | built-in agent (Claude API, text editor tool) + remote MCP with OAuth                             |
 | Slicer handoff   | Bambu Studio's link to the export, presets from the installed Bambu Studio                                                                | the same link, presets from the worker image (a pinned Bambu Studio release)                      |

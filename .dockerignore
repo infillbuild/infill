@@ -1,0 +1,16 @@
+# What the app image is built from (deploy/app.Dockerfile).
+**/node_modules
+**/dist
+**/.tanstack
+**/.DS_Store
+.git
+.github
+.claude
+.agents
+.env
+docs
+examples
+worker
+deploy
+!deploy/app.Dockerfile
+*.md

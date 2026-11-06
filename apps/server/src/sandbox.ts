@@ -1,16 +1,98 @@
-// How a geometry worker process starts: directly, in macOS's sandbox, or in a container. Agent-written code only runs in
-// the worker, so this is the security boundary; worker/src/infill_worker/guard.py only turns what it blocks into clear
-// errors. docs/hosting.md (step 3) compares the options.
+// Where a geometry worker runs: on this machine (directly, in macOS's sandbox or in a container) or in a hosted sandbox
+// (e2b.ts). Agent-written code only runs in the worker, so this is the security boundary; worker/src/infill_worker/guard.py
+// only turns what it blocks into clear errors. docs/hosting.md (step 3) compares the options.
 import { execFile, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import readline from "node:readline";
 import { promisify } from "node:util";
 import { config } from "./config.ts";
+import { E2BProvider } from "./e2b.ts";
+import { WorkerOutput, type SandboxProvider, type WorkerEvents, type WorkerHandle } from "./provider.ts";
 
 const run = promisify(execFile);
 
-export type SandboxMode = "off" | "macos" | "docker";
+export type SandboxMode = "off" | "macos" | "docker" | "e2b";
+
+export function createProvider(mode: SandboxMode, memoryMb: number): SandboxProvider {
+    const provider = mode === "e2b" ? new E2BProvider() : new LocalProvider(mode, memoryMb);
+    if (config.hosted && !provider.isolated) {
+        throw new Error(`${config.publicUrl} would let anyone run code on this machine with INFILL_SANDBOX=${mode}. Use e2b (or docker).`);
+    }
+    return provider;
+}
+
+/** After this long without a job a local worker stops; the next job starts another. */
+const LOCAL_IDLE_MS = 10 * 60_000;
+
+/** A worker process on this machine, in the sandbox `launch` sets up. */
+class LocalProvider implements SandboxProvider {
+    readonly description: string;
+    readonly isolated: boolean;
+
+    constructor(
+        private readonly mode: Exclude<SandboxMode, "e2b">,
+        private readonly memoryMb: number,
+    ) {
+        this.description = `sandbox ${mode}, a worker per project`;
+        this.isolated = mode !== "off";
+    }
+
+    async prepare(): Promise<void> {
+        if (this.mode !== "docker") await pythonEnvironment();
+    }
+
+    async start(_project: string, events: WorkerEvents): Promise<WorkerHandle> {
+        const launched = await launch(this.mode, `infill-worker-${randomBytes(4).toString("hex")}`, this.memoryMb);
+        const proc = spawn(launched.command, launched.args, { cwd: config.workerDir, env: launched.env, stdio: ["pipe", "pipe", "pipe"] });
+        readline.createInterface({ input: proc.stderr }).on("line", events.stderr);
+        proc.stdin.on("error", () => undefined);
+        let idleTimer: NodeJS.Timeout | undefined;
+        let ended = false;
+        let stoppedBecause: string | null = null;
+        const stop = () => {
+            proc.kill("SIGKILL");
+            // A container outlives its CLI; its cleanup removes it.
+            if (!launched.watchMemory) launched.cleanup();
+        };
+        const output = new WorkerOutput(events.line, () => {
+            stoppedBecause = "it sent more output than a result can be";
+            stop();
+        });
+        proc.stdout.setEncoding("utf8").on("data", (data: string) => output.push(data));
+        const end = (code: number | null, signal: string | null) => {
+            if (ended) return;
+            ended = true;
+            clearTimeout(idleTimer);
+            output.close();
+            launched.cleanup();
+            events.exit(code, stoppedBecause ?? signal);
+        };
+        proc.on("error", (err) => end(null, err.message));
+        // "close", not "exit": the last lines of output have been read by then.
+        proc.on("close", end);
+        return {
+            pid: launched.watchMemory ? proc.pid : undefined,
+            ready: false,
+            send: async (line) => {
+                clearTimeout(idleTimer);
+                proc.stdin.write(line);
+            },
+            idle: () => {
+                clearTimeout(idleTimer);
+                idleTimer = setTimeout(stop, LOCAL_IDLE_MS).unref();
+            },
+            stop,
+        };
+    }
+
+    /** A worker on this machine ends when it's stopped, and leaves nothing behind. */
+    async forget(): Promise<void> {}
+
+    close(): void {}
+}
 
 export type Launch = {
     command: string;
@@ -57,7 +139,7 @@ function workerEnv(scratch: string): NodeJS.ProcessEnv {
     return env;
 }
 
-export async function launch(mode: SandboxMode, name: string, memoryMb: number): Promise<Launch> {
+async function launch(mode: Exclude<SandboxMode, "e2b">, name: string, memoryMb: number): Promise<Launch> {
     if (mode === "docker") return dockerLaunch(name, memoryMb);
     const py = await pythonEnvironment();
     const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `${name}-`)));

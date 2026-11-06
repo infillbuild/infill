@@ -20,6 +20,13 @@ import sys
 import traceback
 from typing import Any
 
+WARM_UP_MODEL = """from build123d import *
+import infill
+
+def model():
+    return infill.Part("Warm-up", Box(10, 10, 10) - Cylinder(2, 10))
+"""
+
 
 def main() -> None:
     proto_fd = os.dup(1)
@@ -33,6 +40,12 @@ def main() -> None:
     from infill_worker.export import export
     from infill_worker.params import ParamEditError, set_param_default
 
+    # A worker that gets saved while it runs (a hosted sandbox's template): what it loads lazily gets loaded now, and the
+    # file says it can be saved.
+    ready_file = os.environ.get("INFILL_READY_FILE")
+    if ready_file:
+        builder.run_build({"model.py": WARM_UP_MODEL}, {}, None)
+
     guard.install()
 
     def send(msg: dict[str, Any]) -> None:
@@ -42,6 +55,9 @@ def main() -> None:
         out.flush()
 
     send({"id": 0, "event": "ready", "pid": os.getpid()})
+    if ready_file:
+        with open(ready_file, "w", encoding="utf-8") as f:
+            f.write("ready")
 
     for line in sys.stdin:
         line = line.strip()

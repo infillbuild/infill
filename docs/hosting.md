@@ -15,16 +15,15 @@ This document says where the code stands (assessed 2026-10-25, updated as steps 
 - **The trust boundary.** The server never runs agent-written code; the worker gets files in, sends results out and holds no state. Hosting changes how strongly the worker is isolated, not where the boundary is.
 - **Users and owners (step 1).** Users are Better Auth's, in the same database; every project has an owner, and every API route, MCP tool and event is scoped to who may see it. Locally a built-in user owns everything and nobody signs in; with `INFILL_SIGN_IN=1`, people sign in on the web app and MCP clients sign in as them over OAuth (step 4).
 - **Async store (step 2).** Kysely over `node:sqlite`: typed queries, one connection shared with Better Auth, Kysely's migrator. SQLite is the database for the first release; the schema and queries stay portable, so Postgres can become a dialect behind the same instance (§4).
-- **Worker isolation (step 3, prototype).** A pool of geometry workers, each in a sandbox (macOS's locally, a container for hosting) with no network, no files outside its scratch folder, and memory and time limits; exports come back over the protocol.
+- **Worker isolation (step 3).** A geometry worker per project, each in a sandbox (macOS's locally, an E2B sandbox hosted) with no network, no files beyond its own, and memory and time limits; exports come back over the protocol.
 - **Sign-in and the edge (step 4).** People sign in on the web app (email and password, GitHub and Google where configured), and MCP clients sign in as them over OAuth. The server answers to the hosts its configuration names (the public URL's, localhost, `INFILL_ALLOWED_HOSTS`) and only same-origin or public-URL pages. Exports are links that need no session and last a day, so a remote agent or Bambu Studio can download them; "Open in Bambu Studio" opens Bambu Studio's link to such an export, the same way locally and hosted, and the worker image carries Bambu Studio's presets.
 
 ### Not ready
 
 - **Storage.** File snapshots and meshes are JSON in the database, which is one SQLite file: a deployment needs a disk that outlives the server and continuous backups. Exports are files in the data folder (`exports/<project>/<token>/`), served by the app server; object storage with signed URLs can take them over.
 - **One server process.** Per-project build locks and undo stacks are in-memory maps in `Workspace`, events go through an in-process bus, and the worker caches the last build. The MCP endpoint keeps no session, but the server as a whole does, so only one instance can run. That is enough for a first launch.
-- **Geometry worker in production.** The prototype (step 3) sandboxes workers locally (macOS's sandbox) and in containers, and CI runs the isolation test in gVisor on a Linux host; the app server still starts containers through a local Docker CLI.
 - **Agent renders.** Headless Chrome through `playwright-core`. Hosted containers have no GPU; neither does CI, where Google Chrome renders the smoke test's images in software, complete (they are kept as an artifact of each run).
-- **Deployment.** No container image, CI or deploy configuration. The README assumes uv and Google Chrome are installed on the machine.
+- **Agent renders in production.** Chromium runs in the app's container, next to the database, one render at a time. A shared render service of its own (no secrets, no network, a mesh in and a PNG out) is the next step.
 
 ## 2. The path: five steps
 
@@ -68,7 +67,7 @@ The order puts the changes that touch the most code first, while they are still 
 
 **What landed:**
 
-- **A pool of workers** behind the `GeometryWorker` interface (`INFILL_WORKERS`, 2 by default), each running one job at a time. Every call names its project; a project goes back to the worker that last ran it while that worker is free (it keeps the last build for the export, query or describe that follows), else to any free worker, else to the shortest queue. Workers start with the server, so they are warm; one user's slow build no longer delays another's.
+- **A worker per project** (since 2026-11-06; a shared pool before, but a worker keeps whatever a script left in it, so one user's script could see the next user's files), running one job at a time, behind `SandboxProvider` (`apps/server/src/provider.ts`). What follows described the pool: Every call names its project; a project goes back to the worker that last ran it while that worker is free (it keeps the last build for the export, query or describe that follows), else to any free worker, else to the shortest queue. Workers start with the server, so they are warm; one user's slow build no longer delays another's.
 - **A sandbox per worker** (`apps/server/src/sandbox.ts`, `INFILL_SANDBOX`):
     - `macos`, the default on a Mac: Seatbelt through `sandbox-exec`. No network, no other programs (Python only), writes only in the worker's own scratch folder, and no file contents from the home folder, `/private/tmp` and `/private/var/folders` beyond the Python environment, the worker's source and the Bambu presets. The rest of the system (libraries, fonts) stays readable, as on any Mac. `sandbox-exec` is deprecated by Apple but works on macOS 26.
     - `docker`: a container per worker from `worker/Dockerfile` (`npm run worker:image`): `--network none`, a read-only file system with a 1 GB tmpfs as scratch, `--memory` (no swap), `--cpus 1`, `--pids-limit 64`, no capabilities, `no-new-privileges`, a non-root user. `INFILL_WORKER_RUNTIME=runsc` runs it in gVisor.
@@ -108,7 +107,20 @@ Before this step (one worker started through `uv run`, no sandbox) builds and pr
 - **Firecracker microVMs:** a kernel per worker, the strongest isolation of the three; a VM boots in a fraction of a second, but each worker then pays Python and OCCT's start (about 1.5 s here) and its own memory, so they have to stay warm per active user. Needs KVM (bare metal or nested virtualization) or a platform built on it.
 - **A hosted sandbox service:** someone else runs the VMs, billed per second, but every call crosses the network, and a preview's mesh is a few hundred KB to MBs, which a slider drag (about 170 ms now) would feel.
 
-**Recommendation:** containers with gVisor for the first hosted version: the worker image and the `docker` launcher as tested, `runsc` as the runtime, a warm pool per app server, and cgroup limits for memory and CPU. It keeps previews local and fast and puts a kernel between agent code and the host. Firecracker is the step up if Infill ever runs untrusted code for many users on shared hosts. The choice of provider follows: a host where gVisor runs (a VM we manage, or a platform that sandboxes containers with it).
+**Decision (2026-11-06):** a hosted sandbox service, E2B, after measuring it (below). Containers with gVisor were the recommendation until then; they are still the fallback, and the `docker` launcher stays.
+
+**Measured on E2B** (2026-11-05, from a small VM in the US, 2 vCPUs and 1 GiB; the hinged box from the smoke test):
+
+|                               |                                                               |
+| ----------------------------- | ------------------------------------------------------------- |
+| New sandbox, attached         | about 1.3 s                                                   |
+| Its first full build          | 5 to 6 s, up to 13 s, memory still loading from the snapshot  |
+| Full build after that         | about 0.85 s                                                  |
+| Preview, round trip           | about 294 ms (208 ms in the worker, about 86 ms in transport) |
+| Pause, then resume and attach | about 200 ms, then about 330 ms, memory and last build intact |
+| Result of 0.7 / 2.2 / 11.8 MB | about 170 ms / 290 ms / 2.4 s in transport                    |
+
+**How it works hosted** (`apps/server/src/e2b.ts`): the template (`npm run sandbox:template`) saves the worker while it runs, so a new sandbox has it ready, and the server attaches to its stdin and stdout through E2B's command API, with the same protocol as a local worker. A sandbox per project, with the internet blocked; 30 s after its last job it pauses, since the server can't see an agent waiting for its user, and the next job resumes it. It holds nothing the server doesn't have, so losing one costs one rebuild. Model code has root in its sandbox; `npm run isolation -- --sandbox e2b` checks the internet stays blocked past the guard. Scripts can look connected to a blocked address, so the test wants an answer.
 
 **Left:**
 
@@ -147,14 +159,14 @@ Before this step (one worker started through `uv run`, no sandbox) builds and pr
 
 ### Step 5: Deploy
 
-- one container image: Node, the uv-managed Python environment, Chromium with software rendering
+- one container image: Node and Chromium with software rendering ([deploy/](../deploy/README.md))
 - SQLite on a disk that outlives deployments, with continuous backups (Litestream to object storage, or scheduled `VACUUM INTO` copies); object storage for meshes and exports; the worker sandboxes from step 3
 - configuration through environment variables (`INFILL_PUBLIC_URL`, `INFILL_HOST` and the rest of `apps/server/src/config.ts`)
 - one app server instance at first
 
 **Landed:** CI (`.github/workflows/ci.yml`, 2026-11-01) on every pull request and push to `main`: typecheck, lint, format and the web build; `owners`, `check-docs`, then `smoke` and `ui-smoke` against a server of its own; and the worker image's isolation test in containers and again in gVisor.
 
-**Done when:** a staging deployment runs the smoke tests against itself.
+**Done when:** a deployment runs the smoke tests against itself.
 
 ## 3. After the five steps
 
@@ -174,7 +186,7 @@ Before this step (one worker started through `uv run`, no sandbox) builds and pr
 
 **Not decided yet:**
 
-- hosting provider: step 3 recommends containers with gVisor, so a host where gVisor runs
+- where the app server runs after its first small VM
 - how the community and sharing work
 
 ### Sign-in test: Better Auth and Claude Code (2026-10-25)
