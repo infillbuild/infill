@@ -10,7 +10,8 @@
 .env
 docs
 examples
-worker
+worker/.venv
+**/__pycache__
 deploy
 !deploy/app.Dockerfile
 *.md

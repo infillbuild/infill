@@ -4,7 +4,7 @@ name: infill
 
 services:
     infill:
-        image: infill:${INFILL_VERSION}
+        image: ghcr.io/infillbuild/infill:${INFILL_VERSION}
         container_name: infill
         restart: unless-stopped
         init: true
