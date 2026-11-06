@@ -1,10 +1,16 @@
+export type Analytics = { scriptUrl: string; websiteId: string; scriptIntegrity: string | null };
+
 /**
- * Umami, on our own server, for the public pages only; the privacy policy says what it records. `data-domains` keeps a
- * copy of the site anywhere else from counting as a visit to ours.
+ * Umami on the public pages, where this deployment is set up for it; the privacy policy says what it records. The script
+ * runs on the app's origin, so its hash pins it: if it ever changes, the browser doesn't run it.
  */
-export const ANALYTICS_SCRIPT = {
-    src: "https://analytics.augustfogstudios.com/script.js",
-    defer: true,
-    "data-website-id": "993d9908-4483-4ad1-a564-d1eda7e168ba",
-    "data-domains": "infill.build",
-};
+export function analyticsScript({ scriptUrl, websiteId, scriptIntegrity }: Analytics) {
+    return {
+        src: scriptUrl,
+        defer: true,
+        "data-website-id": websiteId,
+        // A URL's query string could hold anything.
+        "data-exclude-search": "true",
+        ...(scriptIntegrity && { integrity: scriptIntegrity, crossOrigin: "anonymous" as const }),
+    };
+}

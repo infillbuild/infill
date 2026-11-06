@@ -34,6 +34,12 @@ function defaultDataDir(appName: string): string {
     return path.join(setting("XDG_DATA_HOME") ?? path.join(os.homedir(), ".local", "share"), appName.toLowerCase());
 }
 
+function analyticsSetup(): { scriptUrl: string; websiteId: string; scriptIntegrity: string | null } | null {
+    const scriptUrl = setting("INFILL_UMAMI_SCRIPT_URL");
+    const websiteId = setting("INFILL_UMAMI_WEBSITE_ID");
+    return scriptUrl && websiteId ? { scriptUrl, websiteId, scriptIntegrity: setting("INFILL_UMAMI_SCRIPT_INTEGRITY") ?? null } : null;
+}
+
 /** How geometry workers start (sandbox.ts): macOS's sandbox where there is one, else directly; e2b for hosting. */
 function sandboxMode(): "off" | "macos" | "docker" | "e2b" {
     const mode = setting("INFILL_SANDBOX") ?? (process.platform === "darwin" && fs.existsSync("/usr/bin/sandbox-exec") ? "macos" : "off");
@@ -103,6 +109,8 @@ export const config = {
     signIn: setting("INFILL_SIGN_IN") === "1",
     /** The public site at / (INFILL_SITE=1), for the hosted app. Off, / opens the projects. */
     site: setting("INFILL_SITE") === "1",
+    /** Umami on the public site, only where it's set up: any other copy of Infill loads nothing from anyone's analytics. */
+    analytics: analyticsSetup(),
     /** OAuth apps for "Continue with GitHub" and "with Google", where configured. */
     oauthApps: { github: oauthApp("github"), google: oauthApp("google") },
     /** Signs sessions and OAuth requests. Unset, auth.ts generates one into the data folder. */

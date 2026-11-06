@@ -47,9 +47,9 @@ export function Privacy() {
             </p>
             <h3>Visits to our website</h3>
             <p>
-                We count visits to the public pages of infill.build with Umami, an analytics tool we run on our own servers. It records the page, the site you
-                came from, your browser, operating system, device type and language, and your approximate location, worked out from your IP address. It sets no
-                cookies, doesn't store your IP address, isn't linked to your account, and doesn't run in the app.
+                We count visits to the public pages of infill.build with Umami, an analytics tool we run on our own servers. It records the page and its title,
+                the site you came from, your browser, operating system, device type, screen size and language, and your approximate location, worked out from
+                your IP address. It sets no cookies, doesn't keep your IP address in its records, isn't linked to your account, and doesn't run in the app.
             </p>
 
             <h2>What we don't do</h2>
