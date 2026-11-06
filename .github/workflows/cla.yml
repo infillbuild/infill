@@ -18,8 +18,9 @@ permissions:
 jobs:
     cla:
         name: CLA
-        # Comments only matter when they could be the signing sentence; contains() ignores case.
-        if: github.event_name == 'pull_request_target' || (github.event.issue.pull_request && contains(github.event.comment.body, 'I have read the CLA'))
+        # A private repository has no outside contributors, so this starts by itself when the repository goes public. Comments
+        # only matter when they could be the signing sentence; contains() ignores case.
+        if: ${{ !github.event.repository.private && (github.event_name == 'pull_request_target' || (github.event.issue.pull_request && contains(github.event.comment.body, 'I have read the CLA'))) }}
         # No concurrency group: a queued run it replaced could be someone's signature. Writes retry on conflict instead.
         runs-on: ubuntu-24.04
         steps:

@@ -18,22 +18,6 @@ jobs:
     checks:
         name: Typecheck, lint, format, build
         runs-on: ubuntu-24.04
-        steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-              with:
-                  node-version-file: .nvmrc
-                  cache: npm
-            - run: npm ci
-            - run: npm run typecheck
-            - run: npm run lint
-            - run: npm run format:check
-            - run: npm run build
-
-    # Which of the slower jobs a pull request needs, from the files it touches. Pushes to main run them all.
-    changes:
-        name: Changed files
-        runs-on: ubuntu-24.04
         outputs:
             server: ${{ steps.paths.outputs.server }}
             sandbox: ${{ steps.paths.outputs.sandbox }}
@@ -41,7 +25,10 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   fetch-depth: 2
-            - id: paths
+            # Which of the slower jobs a pull request needs, from the files it touches. Pushes to main run them all. A step and
+            # not a job of its own, since a job bills whole minutes and the slower jobs wait for this one anyway.
+            - name: Changed files
+              id: paths
               run: |
                   if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
                       echo "server=true" >> "$GITHUB_OUTPUT"
@@ -59,18 +46,32 @@ jobs:
                           *) server=true ;;
                       esac
                       case "$file" in
-                          # What the worker image and the isolation script are built from.
-                          worker/* | apps/server/* | packages/* | package.json | package-lock.json | .nvmrc | tsconfig.base.json | .github/workflows/*) sandbox=true ;;
+                          # The worker image, and the isolation script with what it runs. e2b.ts only gets imported, since this job
+                          # has no E2B. Nothing in the image comes from npm, and the server job runs the packages the script uses
+                          # (tsx, fastify, zod), so package-lock.json is left to that job and to the run on main.
+                          worker/* | apps/server/scripts/isolation.ts | apps/server/scripts/fixtures/hinge_box.py | packages/schemas/*) sandbox=true ;;
+                          apps/server/src/config.ts | apps/server/src/geometry.ts | apps/server/src/provider.ts | apps/server/src/sandbox.ts) sandbox=true ;;
+                          # The commands it runs, on which Node, and the job itself.
+                          package.json | .nvmrc | .github/workflows/ci.yml) sandbox=true ;;
                       esac
                   done < <(git diff --name-only HEAD^1 HEAD)
                   echo "server=$server sandbox=$sandbox"
                   echo "server=$server" >> "$GITHUB_OUTPUT"
                   echo "sandbox=$sandbox" >> "$GITHUB_OUTPUT"
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version-file: .nvmrc
+                  cache: npm
+            - run: npm ci
+            - run: npm run typecheck
+            - run: npm run lint
+            - run: npm run format:check
+            - run: npm run build
 
     server:
         name: Owners, docs, smoke, UI smoke
-        needs: changes
-        if: needs.changes.outputs.server == 'true'
+        needs: checks
+        if: needs.checks.outputs.server == 'true'
         runs-on: ubuntu-24.04
         env:
             # No sandbox on Linux without containers; the sandbox job checks those.
@@ -111,8 +112,8 @@ jobs:
 
     sandbox:
         name: Worker sandbox (containers, gVisor)
-        needs: changes
-        if: needs.changes.outputs.sandbox == 'true'
+        needs: checks
+        if: needs.checks.outputs.sandbox == 'true'
         runs-on: ubuntu-24.04
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
