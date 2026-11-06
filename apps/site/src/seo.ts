@@ -17,16 +17,14 @@ export const PAGES = {
         title: "Privacy Policy | Infill",
         shareTitle: "Privacy Policy",
         imageAlt: "Privacy Policy, with the Infill logo.",
-        description:
-            "What data Infill collects, from your account to your projects and agent activity, how it's used, who it's shared with, and how to delete it.",
+        description: "How Infill collects, uses and protects your data, and the choices you have.",
     },
     terms: {
         path: "/terms",
         title: "Terms of Service | Infill",
         shareTitle: "Terms of Service",
         imageAlt: "Terms of Service, with the Infill logo.",
-        description:
-            "The agreement for using Infill: who owns your designs, how they can be used, what you can't make, and what the print checks don't guarantee.",
+        description: "The terms that govern your use of Infill, including your account, your designs and acceptable use.",
     },
 };
 

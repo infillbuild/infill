@@ -156,15 +156,25 @@ export function LandingCard() {
     );
 }
 
-/** A content page's: just what it is, set low on the sheet. */
+/** A content page's: just its title, set low on the sheet. Link previews show the description under the image anyway. */
 export function ContentCard({ page }: { page: PageKey }) {
     "use no memo";
-    const { path, shareTitle, description } = PAGES[page];
+    const { path, shareTitle } = PAGES[page];
     return (
         <Sheet path={path}>
-            <div style={{ position: "absolute", left: RAIL + 32, right: RAIL + 32, bottom: 64, display: "flex", flexDirection: "column" }}>
-                <div style={{ fontSize: 104, lineHeight: 1, fontWeight: 700, letterSpacing: "-0.04em" }}>{shareTitle}</div>
-                <div style={{ marginTop: 24, maxWidth: 860, fontSize: 32, lineHeight: 1.3, color: MUTED }}>{description}</div>
+            <div
+                style={{
+                    position: "absolute",
+                    left: RAIL + 32,
+                    right: RAIL + 32,
+                    bottom: 64,
+                    fontSize: 120,
+                    lineHeight: 1,
+                    fontWeight: 700,
+                    letterSpacing: "-0.04em",
+                }}
+            >
+                {shareTitle}
             </div>
         </Sheet>
     );
