@@ -12,12 +12,16 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as SiteRouteImport } from './routes/_site'
 import { Route as WorkbenchRouteImport } from './routes/_workbench'
 import { Route as ConsentRouteImport } from './routes/consent'
+import { Route as LlmsDottxtRouteImport } from './routes/llms[.]txt'
 import { Route as RenderRouteImport } from './routes/render'
+import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SignInRouteImport } from './routes/sign-in'
+import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as SiteIndexRouteImport } from './routes/_site/index'
 import { Route as SitePrivacyRouteImport } from './routes/_site/privacy'
 import { Route as SiteTermsRouteImport } from './routes/_site/terms'
 import { Route as WorkbenchProjectsRouteImport } from './routes/_workbench/projects'
+import { Route as OgChar123pageChar125DotpngRouteImport } from './routes/og.{$page}[.]png'
 import { Route as WorkbenchLLinkIdRouteImport } from './routes/_workbench/l.$linkId'
 import { Route as WorkbenchPProjectIdRouteImport } from './routes/_workbench/p.$projectId'
 
@@ -34,14 +38,29 @@ const ConsentRoute = ConsentRouteImport.update({
   path: '/consent',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LlmsDottxtRoute = LlmsDottxtRouteImport.update({
+  id: '/llms.txt',
+  path: '/llms.txt',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const RenderRoute = RenderRouteImport.update({
   id: '/render',
   path: '/render',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RobotsDottxtRoute = RobotsDottxtRouteImport.update({
+  id: '/robots.txt',
+  path: '/robots.txt',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SignInRoute = SignInRouteImport.update({
   id: '/sign-in',
   path: '/sign-in',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
+  id: '/sitemap.xml',
+  path: '/sitemap.xml',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SiteIndexRoute = SiteIndexRouteImport.update({
@@ -64,6 +83,12 @@ const WorkbenchProjectsRoute = WorkbenchProjectsRouteImport.update({
   path: '/projects',
   getParentRoute: () => WorkbenchRoute,
 } as any)
+const OgChar123pageChar125DotpngRoute =
+  OgChar123pageChar125DotpngRouteImport.update({
+    id: '/og/{$page}.png',
+    path: '/og/{$page}.png',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const WorkbenchLLinkIdRoute = WorkbenchLLinkIdRouteImport.update({
   id: '/l/$linkId',
   path: '/l/$linkId',
@@ -78,22 +103,30 @@ const WorkbenchPProjectIdRoute = WorkbenchPProjectIdRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof SiteIndexRoute
   '/consent': typeof ConsentRoute
+  '/llms.txt': typeof LlmsDottxtRoute
   '/render': typeof RenderRoute
+  '/robots.txt': typeof RobotsDottxtRoute
   '/sign-in': typeof SignInRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/privacy': typeof SitePrivacyRoute
   '/terms': typeof SiteTermsRoute
   '/projects': typeof WorkbenchProjectsRoute
+  '/og/{$page}.png': typeof OgChar123pageChar125DotpngRoute
   '/l/$linkId': typeof WorkbenchLLinkIdRoute
   '/p/$projectId': typeof WorkbenchPProjectIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof SiteIndexRoute
   '/consent': typeof ConsentRoute
+  '/llms.txt': typeof LlmsDottxtRoute
   '/render': typeof RenderRoute
+  '/robots.txt': typeof RobotsDottxtRoute
   '/sign-in': typeof SignInRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/privacy': typeof SitePrivacyRoute
   '/terms': typeof SiteTermsRoute
   '/projects': typeof WorkbenchProjectsRoute
+  '/og/{$page}.png': typeof OgChar123pageChar125DotpngRoute
   '/l/$linkId': typeof WorkbenchLLinkIdRoute
   '/p/$projectId': typeof WorkbenchPProjectIdRoute
 }
@@ -102,11 +135,15 @@ export interface FileRoutesById {
   '/_site': typeof SiteRouteWithChildren
   '/_workbench': typeof WorkbenchRouteWithChildren
   '/consent': typeof ConsentRoute
+  '/llms.txt': typeof LlmsDottxtRoute
   '/render': typeof RenderRoute
+  '/robots.txt': typeof RobotsDottxtRoute
   '/sign-in': typeof SignInRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/_site/privacy': typeof SitePrivacyRoute
   '/_site/terms': typeof SiteTermsRoute
   '/_workbench/projects': typeof WorkbenchProjectsRoute
+  '/og/{$page}.png': typeof OgChar123pageChar125DotpngRoute
   '/_site/': typeof SiteIndexRoute
   '/_workbench/l/$linkId': typeof WorkbenchLLinkIdRoute
   '/_workbench/p/$projectId': typeof WorkbenchPProjectIdRoute
@@ -116,22 +153,30 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/consent'
+    | '/llms.txt'
     | '/render'
+    | '/robots.txt'
     | '/sign-in'
+    | '/sitemap.xml'
     | '/privacy'
     | '/terms'
     | '/projects'
+    | '/og/{$page}.png'
     | '/l/$linkId'
     | '/p/$projectId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/consent'
+    | '/llms.txt'
     | '/render'
+    | '/robots.txt'
     | '/sign-in'
+    | '/sitemap.xml'
     | '/privacy'
     | '/terms'
     | '/projects'
+    | '/og/{$page}.png'
     | '/l/$linkId'
     | '/p/$projectId'
   id:
@@ -139,11 +184,15 @@ export interface FileRouteTypes {
     | '/_site'
     | '/_workbench'
     | '/consent'
+    | '/llms.txt'
     | '/render'
+    | '/robots.txt'
     | '/sign-in'
+    | '/sitemap.xml'
     | '/_site/privacy'
     | '/_site/terms'
     | '/_workbench/projects'
+    | '/og/{$page}.png'
     | '/_site/'
     | '/_workbench/l/$linkId'
     | '/_workbench/p/$projectId'
@@ -153,8 +202,12 @@ export interface RootRouteChildren {
   SiteRoute: typeof SiteRouteWithChildren
   WorkbenchRoute: typeof WorkbenchRouteWithChildren
   ConsentRoute: typeof ConsentRoute
+  LlmsDottxtRoute: typeof LlmsDottxtRoute
   RenderRoute: typeof RenderRoute
+  RobotsDottxtRoute: typeof RobotsDottxtRoute
   SignInRoute: typeof SignInRoute
+  SitemapDotxmlRoute: typeof SitemapDotxmlRoute
+  OgChar123pageChar125DotpngRoute: typeof OgChar123pageChar125DotpngRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -180,6 +233,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConsentRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/llms.txt': {
+      id: '/llms.txt'
+      path: '/llms.txt'
+      fullPath: '/llms.txt'
+      preLoaderRoute: typeof LlmsDottxtRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/render': {
       id: '/render'
       path: '/render'
@@ -187,11 +247,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RenderRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/robots.txt': {
+      id: '/robots.txt'
+      path: '/robots.txt'
+      fullPath: '/robots.txt'
+      preLoaderRoute: typeof RobotsDottxtRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/sign-in': {
       id: '/sign-in'
       path: '/sign-in'
       fullPath: '/sign-in'
       preLoaderRoute: typeof SignInRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sitemap.xml': {
+      id: '/sitemap.xml'
+      path: '/sitemap.xml'
+      fullPath: '/sitemap.xml'
+      preLoaderRoute: typeof SitemapDotxmlRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_site/': {
@@ -221,6 +295,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/projects'
       preLoaderRoute: typeof WorkbenchProjectsRouteImport
       parentRoute: typeof WorkbenchRoute
+    }
+    '/og/{$page}.png': {
+      id: '/og/{$page}.png'
+      path: '/og/{$page}.png'
+      fullPath: '/og/{$page}.png'
+      preLoaderRoute: typeof OgChar123pageChar125DotpngRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/_workbench/l/$linkId': {
       id: '/_workbench/l/$linkId'
@@ -273,8 +354,12 @@ const rootRouteChildren: RootRouteChildren = {
   SiteRoute: SiteRouteWithChildren,
   WorkbenchRoute: WorkbenchRouteWithChildren,
   ConsentRoute: ConsentRoute,
+  LlmsDottxtRoute: LlmsDottxtRoute,
   RenderRoute: RenderRoute,
+  RobotsDottxtRoute: RobotsDottxtRoute,
   SignInRoute: SignInRoute,
+  SitemapDotxmlRoute: SitemapDotxmlRoute,
+  OgChar123pageChar125DotpngRoute: OgChar123pageChar125DotpngRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

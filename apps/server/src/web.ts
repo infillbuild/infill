@@ -18,6 +18,8 @@ export type ServePage = (req: FastifyRequest, reply: FastifyReply) => Promise<vo
  */
 export async function serveWebApp(app: FastifyInstance, enabled: boolean): Promise<ServePage | null> {
     const isApi = (url: string) => url.startsWith("/api/") || url.startsWith("/mcp");
+    // The public site's own files, which Start's routes draw rather than the client build holding them.
+    const isSiteFile = (pathname: string) => /^\/(robots\.txt|sitemap\.xml|llms\.txt|og\/[a-z0-9-]+\.png)$/.test(pathname);
     const nothingAt = (req: FastifyRequest) => problem(404, "not_found", `Nothing at ${req.method} ${req.url.split("?")[0]}.`);
     const notFound = (req: FastifyRequest, reply: FastifyReply) => sendProblem(reply, nothingAt(req));
     if (!enabled) {
@@ -66,7 +68,10 @@ export async function serveWebApp(app: FastifyInstance, enabled: boolean): Promi
     });
     app.setNotFoundHandler((req, reply) => {
         const pathname = req.url.split("?")[0] ?? "";
-        if (req.method === "GET" && !isApi(pathname) && !/\.[a-z0-9]+$/i.test(pathname)) return servePage(req, reply);
+        const isPage = req.method === "GET" && !/\.[a-z0-9]+$/i.test(pathname);
+        // Link checkers and previews may ask with HEAD first.
+        const isFile = (req.method === "GET" || req.method === "HEAD") && isSiteFile(pathname);
+        if (!isApi(pathname) && (isPage || isFile)) return servePage(req, reply);
         return notFound(req, reply);
     });
     return servePage;
