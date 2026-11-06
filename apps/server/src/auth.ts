@@ -31,13 +31,17 @@ const { github, google } = config.oauthApps;
 /** The social providers people can sign in with, besides email and password. */
 export const signInProviders: SignInProvider[] = [...(github ? ["github" as const] : []), ...(google ? ["google" as const] : [])];
 
+if (config.signIn && !config.emailSignIn && signInProviders.length === 0) {
+    throw new Error("With INFILL_EMAIL_SIGN_IN=0 nobody could sign in: set up a GitHub or Google OAuth app, or turn email sign-in back on.");
+}
+
 function authOptions(db: Db) {
     return {
         baseURL: config.publicUrl,
         secret: config.authSecret ?? storedSecret(),
         // The store's database and connection: users sit next to what they own.
         database: { db, type: "sqlite" as const },
-        emailAndPassword: { enabled: true },
+        emailAndPassword: { enabled: config.emailSignIn },
         // Users, sessions and OAuth records get our ids too (session tokens and secrets stay Better Auth's random ones).
         advanced: { database: { generateId: () => newId() } },
         socialProviders: { ...(github && { github }), ...(google && { google }) },

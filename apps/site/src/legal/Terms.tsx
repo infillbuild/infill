@@ -25,7 +25,7 @@ export function Terms() {
                 <li>
                     You must be at least 13 to use Infill. If you're under the age of majority where you live, you need a parent's or guardian's permission.
                 </li>
-                <li>Give us accurate information, keep your password safe, and tell us if someone else gets into your account.</li>
+                <li>Give us accurate information, keep your account safe, and tell us if someone else gets into your account.</li>
                 <li>You're responsible for what happens in your account, including what a coding agent you connect does there.</li>
             </ul>
 

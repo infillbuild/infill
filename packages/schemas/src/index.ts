@@ -432,15 +432,15 @@ export type SignInProvider = (typeof SIGN_IN_PROVIDERS)[number];
 
 /**
  * GET /api/config: how this server is set up, for the app: where agents connect, how people sign in, and whether it
- * shows the public site. `signIn.required` false: nobody signs in (the built-in local user); `providers`: social sign-in
- * offered besides email and password. `site` false: / opens the projects. `analytics` null: the public site counts no
- * visits and loads no script for it.
+ * shows the public site. `signIn.required` false: nobody signs in (the built-in local user); `email`: email and password
+ * work, sign-up included; `providers`: social sign-in on offer. `site` false: / opens the projects. `analytics` null: the
+ * public site counts no visits and loads no script for it.
  */
 export const ServerConfigSchema = z.object({
     mcpUrl: z.string(),
     site: z.boolean(),
     analytics: z.object({ scriptUrl: z.string(), websiteId: z.string(), scriptIntegrity: z.string().nullable() }).nullable(),
-    signIn: z.object({ required: z.boolean(), providers: z.array(z.enum(SIGN_IN_PROVIDERS)) }),
+    signIn: z.object({ required: z.boolean(), email: z.boolean(), providers: z.array(z.enum(SIGN_IN_PROVIDERS)) }),
 });
 export type ServerConfig = z.infer<typeof ServerConfigSchema>;
 

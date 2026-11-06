@@ -15,6 +15,7 @@ const PROVIDERS: Record<SignInProvider, string> = { github: "GitHub", google: "G
 
 export function SignInPage({ redirect }: { redirect?: string }) {
     const { data: config } = useSuspenseQuery(configQuery);
+    const email = config.signIn.email;
     const [creating, setCreating] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -67,61 +68,70 @@ export function SignInPage({ redirect }: { redirect?: string }) {
         >
             <form onSubmit={submit}>
                 <FieldGroup className="gap-5">
-                    {creating && (
+                    {email && creating && (
                         <Field>
                             <FieldLabel htmlFor="name">Name</FieldLabel>
                             <Input id="name" name="name" autoComplete="name" required />
                         </Field>
                     )}
-                    <Field>
-                        <FieldLabel htmlFor="email">Email</FieldLabel>
-                        <Input id="email" name="email" type="email" autoComplete="email" required />
-                    </Field>
-                    <Field>
-                        <FieldLabel htmlFor="password">Password</FieldLabel>
-                        <Input
-                            id="password"
-                            name="password"
-                            type="password"
-                            autoComplete={creating ? "new-password" : "current-password"}
-                            minLength={creating ? 8 : undefined}
-                            required
-                        />
-                    </Field>
+                    {email && (
+                        <>
+                            <Field>
+                                <FieldLabel htmlFor="email">Email</FieldLabel>
+                                <Input id="email" name="email" type="email" autoComplete="email" required />
+                            </Field>
+                            <Field>
+                                <FieldLabel htmlFor="password">Password</FieldLabel>
+                                <Input
+                                    id="password"
+                                    name="password"
+                                    type="password"
+                                    autoComplete={creating ? "new-password" : "current-password"}
+                                    minLength={creating ? 8 : undefined}
+                                    required
+                                />
+                            </Field>
+                        </>
+                    )}
                     {error && <FieldError>{error}</FieldError>}
-                    <Button type="submit" disabled={busy}>
-                        {busy && <Spinner />}
-                        {creating ? "Create account" : "Sign in"}
-                    </Button>
+                    {email && (
+                        <Button type="submit" disabled={busy}>
+                            {busy && <Spinner />}
+                            {creating ? "Create account" : "Sign in"}
+                        </Button>
+                    )}
                     {config.signIn.providers.length > 0 && (
                         <>
-                            <FieldSeparator>or</FieldSeparator>
+                            {email && <FieldSeparator>or</FieldSeparator>}
                             {config.signIn.providers.map((p) => (
                                 <Button
                                     key={p}
                                     type="button"
-                                    variant="outline"
+                                    variant={email ? "outline" : "default"}
                                     disabled={busy}
                                     onClick={() => void go(() => signInWith(p, new URL(target, window.location.origin).href))}
                                 >
+                                    {!email && busy && <Spinner />}
                                     Continue with {PROVIDERS[p]}
                                 </Button>
                             ))}
                         </>
                     )}
-                    <p className="text-center text-sm text-muted-foreground">
-                        {creating ? "Have an account?" : "New to Infill?"}{" "}
-                        <button
-                            type="button"
-                            className="font-medium text-foreground underline-offset-4 hover:underline"
-                            onClick={() => {
-                                setCreating(!creating);
-                                setError(null);
-                            }}
-                        >
-                            {creating ? "Sign in" : "Create an account"}
-                        </button>
-                    </p>
+                    {email && (
+                        <p className="text-center text-sm text-muted-foreground">
+                            {creating ? "Have an account?" : "New to Infill?"}{" "}
+                            <button
+                                type="button"
+                                className="font-medium text-foreground underline-offset-4 hover:underline"
+                                onClick={() => {
+                                    setCreating(!creating);
+                                    setError(null);
+                                }}
+                            >
+                                {creating ? "Sign in" : "Create an account"}
+                            </button>
+                        </p>
+                    )}
                 </FieldGroup>
             </form>
         </AuthCard>

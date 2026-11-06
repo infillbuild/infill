@@ -18,6 +18,9 @@ The host runs a reverse proxy in Docker on an external network called `proxy` (C
     INFILL_VERSION=none
     INFILL_PUBLIC_URL=https://your.domain
     INFILL_SIGN_IN=1
+    INFILL_EMAIL_SIGN_IN=0
+    INFILL_GOOGLE_CLIENT_ID=<an OAuth client of type "Web application">
+    INFILL_GOOGLE_CLIENT_SECRET=<its secret>
     INFILL_SITE=1
     BETTER_AUTH_SECRET=<openssl rand -hex 32>
     E2B_API_KEY=<from the E2B dashboard>
