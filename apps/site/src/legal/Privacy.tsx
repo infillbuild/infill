@@ -45,11 +45,17 @@ export function Privacy() {
                 Like most websites, our servers log requests: your IP address, browser, the page or API called, and when. We use these logs to keep the service
                 running and secure.
             </p>
+            <h3>Visits to our website</h3>
+            <p>
+                We count visits to the public pages of infill.build with Umami, an analytics tool we run on our own servers. It records the page and its title,
+                the site you came from, your browser, operating system, device type, screen size and language, and your approximate location, worked out from
+                your IP address. It sets no cookies, doesn't keep your IP address in its records, isn't linked to your account, and doesn't run in the app.
+            </p>
 
             <h2>What we don't do</h2>
             <ul>
                 <li>We don't sell your personal information or share it for advertising.</li>
-                <li>We don't use analytics or advertising trackers.</li>
+                <li>We don't use advertising trackers, or analytics in the app.</li>
                 <li>We don't sell your designs or publish your private projects.</li>
                 <li>
                     Running Infill doesn't involve sending your designs to AI providers. Your coding agent reads and writes your projects through our MCP
@@ -60,7 +66,7 @@ export function Privacy() {
             <h2>Cookies and storage in your browser</h2>
             <p>
                 We set one cookie when you sign in, to keep you signed in. The app also stores a few interface preferences in your browser, such as whether
-                panels are open. Neither is used for tracking.
+                panels are open. Neither is used for tracking, and our website analytics use no cookies.
             </p>
 
             <h2>How we use your information</h2>
@@ -79,6 +85,8 @@ export function Privacy() {
             <h2>Who we share it with</h2>
             <ul>
                 <li>The companies that host our servers and store our backups, only so they can provide that service to us.</li>
+                <li>E2B, whose isolated sandboxes run your model code and hold your model files, to build and export your projects.</li>
+                <li>Cloudflare, which sits in front of infill.build and passes along everything sent to and from it, to deliver and protect the service.</li>
                 <li>Companies that help us train or run AI models, only to do that work for us and not for their own purposes.</li>
                 <li>GitHub or Google, if you choose to sign in with them.</li>
                 <li>The coding agent you connect, which reads and changes your projects because you asked it to.</li>
@@ -88,9 +96,9 @@ export function Privacy() {
 
             <h2>How long we keep it</h2>
             <p>
-                We keep your account and projects until you delete them or ask us to. Server logs are kept for a limited time and then deleted. Backups can hold
-                deleted data for a short while longer before they're replaced. Deleting your data doesn't undo improvements or AI models we've already built
-                with it.
+                We keep your account and projects until you delete them or ask us to. Server logs are kept for a limited time and then deleted. We delete a
+                project's sandbox when you delete the project, and otherwise within about a week of its last use. Backups can hold deleted data for a short
+                while longer before they're replaced. Deleting your data doesn't undo improvements or AI models we've already built with it.
             </p>
 
             <h2>Your choices and rights</h2>

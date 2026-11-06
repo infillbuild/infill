@@ -46,6 +46,22 @@ The host runs a reverse proxy in Docker on an external network called `proxy` (C
 
 The server fetches its own keys through its public URL to check MCP access tokens, so the container has to be able to reach it.
 
+## Count visits to the public site
+
+Umami loads only where it's set up. Add to `.env`:
+
+```
+INFILL_UMAMI_SCRIPT_URL=https://your.umami/script.js
+INFILL_UMAMI_WEBSITE_ID=<from Umami>
+INFILL_UMAMI_SCRIPT_INTEGRITY=sha384-<hash>
+```
+
+The script runs on the app's origin, so its hash pins it. After upgrading Umami the script can change, and browsers then refuse it and visits stop counting, until the hash is updated:
+
+```bash
+curl -s https://your.umami/script.js | openssl dgst -sha384 -binary | openssl base64 -A
+```
+
 ## Behind Cloudflare
 
 - Set the SSL/TLS mode to Full (strict). Flexible loops, since the proxy redirects HTTP to HTTPS.

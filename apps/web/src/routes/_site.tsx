@@ -1,5 +1,5 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
-import { PAGES, SiteLayout } from "@infill/site";
+import { analyticsScript, PAGES, SiteLayout } from "@infill/site";
 import siteCss from "@infill/site/styles.css?url";
 import { configQuery } from "@/api/app";
 import { load } from "@/api/load";
@@ -10,10 +10,12 @@ export const Route = createFileRoute("/_site")({
     beforeLoad: async ({ context: { queryClient } }) => {
         const config = await load(() => queryClient.query(configQuery));
         if (!config.site) throw redirect({ to: "/projects", replace: true });
+        return { analytics: config.analytics };
     },
-    head: () => ({
+    head: ({ match: { context } }) => ({
         meta: [{ title: PAGES.landing.title }, { name: "description", content: PAGES.landing.description }],
         links: [{ rel: "stylesheet", href: siteCss }],
+        scripts: context.analytics ? [analyticsScript(context.analytics)] : [],
     }),
     component: () => (
         <SiteLayout>
