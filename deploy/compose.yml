@@ -9,6 +9,9 @@ services:
         restart: unless-stopped
         init: true
         env_file: .env
+        environment:
+            # The worker built from the same commit (deploy.sh).
+            INFILL_E2B_TEMPLATE: infill-worker:${INFILL_VERSION}
         volumes:
             - data:/data
             - ./backups:/backups

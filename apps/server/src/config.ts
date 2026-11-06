@@ -72,7 +72,7 @@ export const config = {
     dbPath: path.join(dataDir, "infill.db"),
     exportDir: path.join(dataDir, "exports"),
     repoRoot,
-    workerDir: path.join(repoRoot, "worker"),
+    workerDir: setting("INFILL_WORKER_DIR") ?? path.join(repoRoot, "worker"),
     /** Development (npm run dev): Vite runs inside the server and serves the web app from source with HMR. */
     dev: setting("INFILL_DEV") === "1",
     webRoot: path.join(repoRoot, "apps", "web"),
@@ -97,6 +97,8 @@ export const config = {
     /** With INFILL_SANDBOX=e2b: the template (npm run sandbox:template), and how long a sandbox stays on after its last job. */
     e2bTemplate: setting("INFILL_E2B_TEMPLATE") ?? "infill-worker",
     sandboxIdleMs: numberSetting("INFILL_SANDBOX_IDLE_MS", 30_000),
+    /** With INFILL_SANDBOX=e2b: how many sandboxes run at once, under the plan's limit, so E2B never refuses someone's build. */
+    maxSandboxes: numberSetting("INFILL_MAX_SANDBOXES", 16),
     /** Sign-in required (INFILL_SIGN_IN=1): the browser API needs a session. Off, every request is the built-in local user. */
     signIn: setting("INFILL_SIGN_IN") === "1",
     /** The public site at / (INFILL_SITE=1), for the hosted app. Off, / opens the projects. */

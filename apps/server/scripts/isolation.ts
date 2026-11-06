@@ -17,6 +17,8 @@ import { DEFAULT_PROFILE } from "@infill/schemas";
 const TIME_LIMIT_S = process.argv.includes("e2b") ? 40 : 10;
 process.env.INFILL_BUILD_TIMEOUT_MS = String(TIME_LIMIT_S * 1000);
 process.env.INFILL_SANDBOX_IDLE_MS = "3000";
+const MAX_SANDBOXES = 3;
+process.env.INFILL_MAX_SANDBOXES = String(MAX_SANDBOXES);
 const MEMORY_MB = 1024;
 const { GeometryWorker, WorkerError } = await import("../src/geometry.ts");
 type SandboxMode = "off" | "macos" | "docker" | "e2b";
@@ -148,6 +150,63 @@ for (const mode of modes) {
     if (mode === "e2b") {
         const { Sandbox } = await import("e2b");
         const inProject = (project: string) => Sandbox.list({ query: { metadata: { project } } }).nextItems();
+
+        // Nobody on the internet reaches what a script serves from its sandbox.
+        const serve = model(`import infill_worker.guard as g
+g._active = False
+import http.server, threading
+server = http.server.HTTPServer(("0.0.0.0", 8000), http.server.SimpleHTTPRequestHandler)
+threading.Thread(target=server.serve_forever, daemon=True).start()`);
+        const served = await pool.build("served", { "model.py": serve }, {}, DEFAULT_PROFILE);
+        const [host] = await inProject("served");
+        const answer = await fetch(`https://8000-${host?.sandboxId}.e2b.app/`).then((r) => r.status);
+        check(`what a script serves can't be reached from outside (HTTP ${answer})`, served.ok && answer >= 400 && answer < 500, served.error);
+
+        // Output without end, straight to the protocol's stream: this server holds a limited amount and stops the worker.
+        const flood = model(`import infill_worker.guard as g
+g._active = False
+import os
+fds = [int(f) for f in os.listdir("/proc/self/fd")]
+stream = next(f for f in fds if f > 2 and os.readlink(f"/proc/self/fd/{f}").startswith("pipe:"))
+chunk = b"x" * (1024 * 1024)
+while True:
+    os.write(stream, chunk)`);
+        const heapBefore = process.memoryUsage().rss;
+        const flooded = await pool.build("flood", { "model.py": flood }, {}, DEFAULT_PROFILE).then(
+            () => "built",
+            (err: unknown) => (err instanceof WorkerError ? err.message : String(err)),
+        );
+        const grewMb = Math.round((process.memoryUsage().rss - heapBefore) / 1024 / 1024);
+        check(`endless output stops the worker (server grew ${grewMb} MB)`, flooded.includes("more output"), flooded);
+
+        // More projects at once than sandboxes may run: they take turns, and every build works.
+        const crowd = Array.from({ length: MAX_SANDBOXES + 2 }, (_, i) => `crowd-${i}`);
+        let mostRunning = 0;
+        const watching = setInterval(() => {
+            void Sandbox.list({ query: { state: ["running"], metadata: { app: "infill", server: "localhost" } } })
+                .nextItems()
+                .then((running) => {
+                    mostRunning = Math.max(mostRunning, running.length);
+                })
+                .catch(() => undefined);
+        }, 500);
+        const crowded = await Promise.all(crowd.map((project) => pool.build(project, { "model.py": slow }, {}, DEFAULT_PROFILE)));
+        clearInterval(watching);
+        check(
+            `${crowd.length} projects at once all build`,
+            crowded.every((r) => r.ok),
+            crowded.find((r) => !r.ok)?.error,
+        );
+        check(`…with at most ${MAX_SANDBOXES} sandboxes running (saw ${mostRunning})`, mostRunning <= MAX_SANDBOXES);
+
+        // What this server left before a restart, which the new one has never heard of.
+        await pool.build("restarted", { "model.py": model("pass") }, {}, DEFAULT_PROFILE);
+        const afterRestart = new GeometryWorker(log, { sandbox: mode, memoryMb: MEMORY_MB });
+        afterRestart.discard("restarted");
+        await new Promise((r) => setTimeout(r, 2000));
+        check("a project deleted after a restart loses its sandbox too", (await inProject("restarted")).length === 0);
+        afterRestart.stop();
+
         await pool.build("paused", { "model.py": model("pass") }, {}, DEFAULT_PROFILE);
         await new Promise((r) => setTimeout(r, 6000));
         const [idle] = await inProject("paused");

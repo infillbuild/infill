@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
+import path from "node:path";
 import type { FastifyBaseLogger } from "fastify";
 import { z } from "zod";
 import {
@@ -20,6 +21,10 @@ import { createProvider, type SandboxMode } from "./sandbox.ts";
 export type ParamEdit = { path: string; content: string; old: unknown; new: unknown; oldText: string; newText: string; line: number };
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout };
+
+const MIN_FREE_DISK_BYTES = 2 * 1024 ** 3;
+/** How much of one stderr line is kept: a script can write as long a line as it likes. */
+const MAX_STDERR_LINE_CHARS = 2000;
 
 /** The file the server wrote, the copies in it (instance or spare names) and which plate, if any (null: the assembly as STEP). */
 export type ExportResult = {
@@ -130,6 +135,10 @@ export class GeometryWorker {
             "path" | "bytes"
         > & { data: string };
         const bytes = Buffer.from(data, "base64");
+        // The file comes from the worker, so it could be anything; the database shares this disk, and needs room to work.
+        const disk = fs.statfsSync(path.dirname(outPath));
+        if (disk.bavail * disk.bsize - bytes.length < MIN_FREE_DISK_BYTES)
+            throw new WorkerError("The server is short of disk space for exports. Try again later.");
         fs.writeFileSync(outPath, bytes);
         return { ...out, path: outPath, bytes: bytes.length };
     }
@@ -154,6 +163,7 @@ export class GeometryWorker {
     discard(key: string): void {
         this.workers.get(key)?.stop();
         this.workers.delete(key);
+        this.provider.forget(key).catch((err: unknown) => this.log.warn(`[worker ${key}] couldn't remove its sandbox: ${errorText(err)}`));
     }
 
     private run(key: string, method: string, params: unknown, timeoutMs: number): Promise<unknown> {
@@ -178,6 +188,8 @@ class WorkerProcess {
     private stopReason: string | null = null;
     /** Ending this worker on purpose to give its job to a new one: the job isn't over. */
     private replacing = false;
+    /** Its project is gone, or the server is stopping: jobs still queued don't start another worker. */
+    private stopped = false;
 
     constructor(
         private readonly project: string,
@@ -194,10 +206,12 @@ class WorkerProcess {
     }
 
     stop(): void {
+        this.stopped = true;
         this.kill();
     }
 
     private async call(method: string, params: unknown, timeoutMs: number): Promise<unknown> {
+        if (this.stopped) throw new WorkerError("The project's worker has stopped.");
         await this.ensure();
         let handle = this.handle!;
         const id = this.nextId++;
@@ -272,7 +286,8 @@ class WorkerProcess {
             this.provider
                 .start(this.project, {
                     line: (line) => this.onLine(line, begin),
-                    stderr: (line) => {
+                    stderr: (whole) => {
+                        const line = whole.slice(0, MAX_STDERR_LINE_CHARS);
                         this.stderrTail.push(line);
                         if (this.stderrTail.length > 50) this.stderrTail.shift();
                         // Startup output shows; later output only with INFILL_DEBUG_WORKER.
@@ -307,6 +322,11 @@ class WorkerProcess {
                 })
                 .then(
                     (started_) => {
+                        // Stopped while it started: `exit` follows, and ends the wait.
+                        if (this.stopped) {
+                            started_.stop();
+                            return;
+                        }
                         handle = started_;
                         this.handle = started_;
                         if (started_.ready) begin();

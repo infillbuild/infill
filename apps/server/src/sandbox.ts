@@ -10,7 +10,7 @@ import readline from "node:readline";
 import { promisify } from "node:util";
 import { config } from "./config.ts";
 import { E2BProvider } from "./e2b.ts";
-import type { SandboxProvider, WorkerEvents, WorkerHandle } from "./provider.ts";
+import { WorkerOutput, type SandboxProvider, type WorkerEvents, type WorkerHandle } from "./provider.ts";
 
 const run = promisify(execFile);
 
@@ -47,26 +47,32 @@ class LocalProvider implements SandboxProvider {
     async start(_project: string, events: WorkerEvents): Promise<WorkerHandle> {
         const launched = await launch(this.mode, `infill-worker-${randomBytes(4).toString("hex")}`, this.memoryMb);
         const proc = spawn(launched.command, launched.args, { cwd: config.workerDir, env: launched.env, stdio: ["pipe", "pipe", "pipe"] });
-        readline.createInterface({ input: proc.stdout }).on("line", events.line);
         readline.createInterface({ input: proc.stderr }).on("line", events.stderr);
         proc.stdin.on("error", () => undefined);
         let idleTimer: NodeJS.Timeout | undefined;
         let ended = false;
-        const end = (code: number | null, signal: string | null) => {
-            if (ended) return;
-            ended = true;
-            clearTimeout(idleTimer);
-            launched.cleanup();
-            events.exit(code, signal);
-        };
-        proc.on("error", (err) => end(null, err.message));
-        // "close", not "exit": the last lines of output have been read by then.
-        proc.on("close", end);
+        let stoppedBecause: string | null = null;
         const stop = () => {
             proc.kill("SIGKILL");
             // A container outlives its CLI; its cleanup removes it.
             if (!launched.watchMemory) launched.cleanup();
         };
+        const output = new WorkerOutput(events.line, () => {
+            stoppedBecause = "it sent more output than a result can be";
+            stop();
+        });
+        proc.stdout.setEncoding("utf8").on("data", (data: string) => output.push(data));
+        const end = (code: number | null, signal: string | null) => {
+            if (ended) return;
+            ended = true;
+            clearTimeout(idleTimer);
+            output.close();
+            launched.cleanup();
+            events.exit(code, stoppedBecause ?? signal);
+        };
+        proc.on("error", (err) => end(null, err.message));
+        // "close", not "exit": the last lines of output have been read by then.
+        proc.on("close", end);
         return {
             pid: launched.watchMemory ? proc.pid : undefined,
             ready: false,
@@ -81,6 +87,9 @@ class LocalProvider implements SandboxProvider {
             stop,
         };
     }
+
+    /** A worker on this machine ends when it's stopped, and leaves nothing behind. */
+    async forget(): Promise<void> {}
 
     close(): void {}
 }
