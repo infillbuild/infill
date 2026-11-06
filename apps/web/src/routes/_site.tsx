@@ -1,5 +1,5 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
-import { PAGES, SiteLayout } from "@infill/site";
+import { ANALYTICS_SCRIPT, PAGES, SiteLayout } from "@infill/site";
 import siteCss from "@infill/site/styles.css?url";
 import { configQuery } from "@/api/app";
 import { load } from "@/api/load";
@@ -14,6 +14,7 @@ export const Route = createFileRoute("/_site")({
     head: () => ({
         meta: [{ title: PAGES.landing.title }, { name: "description", content: PAGES.landing.description }],
         links: [{ rel: "stylesheet", href: siteCss }],
+        scripts: [ANALYTICS_SCRIPT],
     }),
     component: () => (
         <SiteLayout>

@@ -8,5 +8,5 @@ export const LEGAL = {
     privacyEmail: "privacy@infill.build",
     legalEmail: "legal@infill.build",
     /** Shown on both documents; change it whenever either changes. */
-    updated: "November 4, 2026",
+    updated: "November 5, 2026",
 };
