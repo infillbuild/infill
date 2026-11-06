@@ -29,7 +29,7 @@ function check(label: string, ok: boolean, detail: unknown = ""): void {
 
 const { config } = await import("../src/config.ts");
 const { createApp } = await import("../src/app.ts");
-const { createMcpServer } = await import("../src/mcp.ts");
+const { createMcpServer, recordedResult } = await import("../src/mcp.ts");
 const { events } = await import("../src/events.ts");
 const infill = await createApp({ web: false });
 await infill.app.listen({ port, host: "127.0.0.1" });
@@ -40,7 +40,7 @@ const { app, workspace, auth, localUser } = infill;
 {
     const db = new DatabaseSync(path.join(home, "infill.db"), { readOnly: true });
     const applied = (db.prepare(`SELECT name FROM kysely_migration ORDER BY name`).all() as { name: string }[]).map((r) => r.name);
-    check("a new database gets every migration", applied.join() === "0001_initial,0002_project_printer", applied);
+    check("a new database gets every migration", applied.join() === "0001_initial,0002_project_printer,0003_tool_calls", applied);
     db.close();
 }
 // The local user owns a project too, which no signed-in user may see.
@@ -372,6 +372,50 @@ await bobMcp.close();
 
 const aliceMcp = await mcpAs(aliceUser);
 check("MCP, Alice: list_projects has hers", text(await aliceMcp.callTool({ name: "list_projects", arguments: {} })).includes("Alice bracket"));
+
+// -- the record of tool calls -------------------------------------------------------------
+
+type RecordedCall = { tool: string; project_id: string | null; arguments: string; result: string; outcome: string; duration_ms: number };
+function recordedCalls(userId: string): RecordedCall[] {
+    const db = new DatabaseSync(path.join(home, "infill.db"), { readOnly: true });
+    const rows = db
+        .prepare(`SELECT tool, project_id, arguments, result, outcome, duration_ms FROM tool_calls WHERE user_id = ? ORDER BY id`)
+        .all(userId) as RecordedCall[];
+    db.close();
+    return rows;
+}
+const refused = recordedCalls(bob.id).find((c) => c.tool === "get_project");
+check(
+    "a refused call is recorded for its user, as an error on no project",
+    refused?.outcome === "error" && refused.project_id === null && refused.arguments.includes(project.id) && refused.result.includes("No project"),
+    refused,
+);
+await aliceMcp.callTool({ name: "view", arguments: { project: project.id } });
+const viewed = recordedCalls(alice.id).at(-1);
+check(
+    "a call on a project is recorded with its input, its whole answer and its time",
+    viewed?.tool === "view" && viewed.project_id === project.id && viewed.outcome === "ok" && viewed.result.includes("build123d") && viewed.duration_ms >= 0,
+    viewed,
+);
+const shortLived = await workspace.createProject(aliceUser, "Short-lived");
+await aliceMcp.callTool({ name: "view", arguments: { project: shortLived.id } });
+await workspace.deleteProject(shortLived.id);
+const left = recordedCalls(alice.id);
+check(
+    "a deleted project's calls go with it, and the others stay",
+    !left.some((c) => c.project_id === shortLived.id) && left.some((c) => c.project_id === project.id) && left.some((c) => c.tool === "list_projects"),
+    left.map((c) => c.tool),
+);
+const kept = JSON.parse(
+    recordedResult([
+        { type: "image", data: "x".repeat(1000), mimeType: "image/png" },
+        { type: "text", text: "y".repeat(2 * 1024 * 1024) },
+    ]),
+) as Record<string, unknown>[];
+check(
+    "images are recorded by their size only, and very long text is cut",
+    kept[0]?.base64Chars === 1000 && !("data" in kept[0]) && kept[1]?.truncated === true && String(kept[1]?.text).length === 1024 * 1024,
+);
 
 // -- events and printer changes -------------------------------------------------------------
 

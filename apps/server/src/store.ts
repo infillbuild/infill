@@ -146,7 +146,7 @@ export class Store {
     /** Remove a project and everything that belongs to it, in one transaction. */
     async deleteProject(id: string): Promise<void> {
         await this.db.transaction().execute(async (trx) => {
-            for (const table of ["files", "versions", "meshes", "links", "changes"] as const) {
+            for (const table of ["files", "versions", "meshes", "links", "changes", "tool_calls"] as const) {
                 await trx.deleteFrom(table).where("project_id", "=", id).execute();
             }
             // Agent cursors go with it (they reference the project).
@@ -303,6 +303,34 @@ export class Store {
             entities: JSON.parse(row.entities) as EntityDescriptor[],
             camera: row.camera ? (JSON.parse(row.camera) as CameraSpec) : null,
         };
+    }
+
+    // -- what agents do ----------------------------------------------------------
+
+    /** An MCP tool call, kept with its project (or its user, if it worked on no project). */
+    async addToolCall(call: {
+        userId: string;
+        projectId: string | null;
+        tool: string;
+        args: string;
+        result: string;
+        failed: boolean;
+        durationMs: number;
+    }): Promise<void> {
+        await this.db
+            .insertInto("tool_calls")
+            .values({
+                id: newId(),
+                user_id: call.userId,
+                project_id: call.projectId,
+                at: new Date().toISOString(),
+                tool: call.tool,
+                arguments: call.args,
+                result: call.result,
+                outcome: call.failed ? "error" : "ok",
+                duration_ms: Math.round(call.durationMs),
+            })
+            .execute();
     }
 
     // -- human changes (since_last) ---------------------------------------------

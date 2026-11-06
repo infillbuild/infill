@@ -37,6 +37,18 @@ export interface Database {
     user_settings: { user_id: string; printer: string; material: string };
     /** The last change an agent acting for the user was told about in the project. */
     agent_cursors: { user_id: string; project_id: string; change_id: string };
+    /** Every MCP tool call: what the agent sent and what came back, as JSON. Ids sort by time. No project: it worked on none. */
+    tool_calls: {
+        id: string;
+        user_id: string;
+        project_id: string | null;
+        at: string;
+        tool: string;
+        arguments: string;
+        result: string;
+        outcome: "ok" | "error";
+        duration_ms: number;
+    };
 }
 
 export type Db = Kysely<Database>;
@@ -168,6 +180,26 @@ const migrations: Record<string, Migration> = {
                     .execute();
                 await trx.schema.dropTable("changes").execute();
                 await trx.schema.alterTable("changes_new").renameTo("changes").execute();
+            });
+        },
+    },
+    "0003_tool_calls": {
+        async up(db: Kysely<any>) {
+            await db.transaction().execute(async (trx) => {
+                await trx.schema
+                    .createTable("tool_calls")
+                    .addColumn("id", "text", (c) => c.primaryKey())
+                    .addColumn("user_id", "text", (c) => c.notNull().references("user.id").onDelete("cascade"))
+                    .addColumn("project_id", "text")
+                    .addColumn("at", "text", (c) => c.notNull())
+                    .addColumn("tool", "text", (c) => c.notNull())
+                    .addColumn("arguments", "text", (c) => c.notNull())
+                    .addColumn("result", "text", (c) => c.notNull())
+                    .addColumn("outcome", "text", (c) => c.notNull())
+                    .addColumn("duration_ms", "integer", (c) => c.notNull())
+                    .execute();
+                await trx.schema.createIndex("tool_calls_project").on("tool_calls").column("project_id").execute();
+                await trx.schema.createIndex("tool_calls_user").on("tool_calls").column("user_id").execute();
             });
         },
     },

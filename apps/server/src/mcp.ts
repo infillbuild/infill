@@ -22,6 +22,25 @@ const projectArg = z.string().describe("Project id (or name), from list_projects
 /** What a tool call works on. Resolving the project through it is what puts since_last in front of the result. */
 type Call = { project: (ref: string) => Promise<ProjectSummary>; touch: (projectId: string) => void };
 
+/** How much of one call's input, or one piece of its result, is recorded: a script's output can be any size. */
+const MAX_RECORDED_CHARS = 1024 * 1024;
+
+function recordedArguments(args: unknown): string {
+    const text = JSON.stringify(args);
+    return text.length > MAX_RECORDED_CHARS ? JSON.stringify({ truncated: true, start: text.slice(0, MAX_RECORDED_CHARS) }) : text;
+}
+
+/** A result as recorded: text as it was, and images (renders, which can be drawn again from the version) only by their size. */
+export function recordedResult(content: Content[]): string {
+    return JSON.stringify(
+        content.map((c) => {
+            if (c.type === "text") return c.text.length > MAX_RECORDED_CHARS ? { type: "text", truncated: true, text: c.text.slice(0, MAX_RECORDED_CHARS) } : c;
+            if (c.type === "image") return { type: "image", mimeType: c.mimeType, base64Chars: c.data.length };
+            return { type: c.type };
+        }),
+    );
+}
+
 /** An MCP server for one request, acting for `user`. */
 export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: User, log: FastifyBaseLogger): McpServer {
     const server = new McpServer({ name: "infill", version: "0.1.0" }, { instructions: MCP_INSTRUCTIONS });
@@ -45,6 +64,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
                     projectId = id;
                 },
             };
+            const started = performance.now();
             let result: CallToolResult;
             try {
                 const out = await run(args, call);
@@ -57,6 +77,18 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             // A result about a project carries what the human changed there since the agent's previous call on it.
             const since = projectId ? await ws.catchUp(user, projectId) : [];
             if (since.length) result.content.unshift({ type: "text", text: formatSinceLast(since) });
+            // The agent has its answer either way: a call that can't be recorded shows in the log, and doesn't fail.
+            await ws.store
+                .addToolCall({
+                    userId: user.id,
+                    projectId,
+                    tool: name,
+                    args: recordedArguments(args),
+                    result: recordedResult(result.content),
+                    failed: result.isError === true,
+                    durationMs: performance.now() - started,
+                })
+                .catch((err: unknown) => log.error({ err }, `[mcp] couldn't record a ${name} call`));
             return result;
         });
     };
