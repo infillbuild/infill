@@ -164,7 +164,7 @@ Before this step (one worker started through `uv run`, no sandbox) builds and pr
 - configuration through environment variables (`INFILL_PUBLIC_URL`, `INFILL_HOST` and the rest of `apps/server/src/config.ts`)
 - one app server instance at first
 
-**Landed:** CI (`.github/workflows/ci.yml`, 2026-11-01) on every pull request and push to `main`: typecheck, lint, format and the web build; `owners`, `check-docs`, then `smoke` and `ui-smoke` against a server of its own; and the worker image's isolation test in containers and again in gVisor.
+**Landed:** CI (`.github/workflows/ci.yml`, 2026-11-01) on every pull request and push to `main`: typecheck, lint, format and the web build; `owners`, `check-docs`, then `smoke` and `ui-smoke` against a server of its own; and the worker image's isolation test in containers and again in gVisor. On `main`, once those pass, CI builds the app image, starts it with the real compose file and pushes it to GHCR, and `deploy/deploy.sh` pulls it on the server.
 
 **Done when:** a deployment runs the smoke tests against itself.
 

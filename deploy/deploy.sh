@@ -1,24 +1,20 @@
 #!/usr/bin/env bash
-# Deploys a commit to a server set up as in deploy/README.md: rebuilds the E2B template from it, builds the app image on the
-# server from the commit's files, and restarts. Needs no registry, and no repository access on the server.
-#   deploy/deploy.sh <ssh host> [git ref, default HEAD]
+# Deploys a commit to a server set up as in deploy/README.md: pulls the image CI built from it, builds the E2B template from
+# the files in that image, and restarts. Needs only SSH from here: the E2B key is the server's, and E2B does that build.
+#   deploy/deploy.sh <ssh host> [git ref, default the latest on main]
 set -euo pipefail
 
 host="${1:?usage: deploy/deploy.sh <ssh host> [git ref]}"
-ref="${2:-HEAD}"
+git fetch -q origin main
+ref="${2:-origin/main}"
 version="$(git rev-parse --short=12 "$ref^{commit}")"
+image="ghcr.io/infillbuild/infill:$version"
 
-echo "Building the worker template"
-# From the commit's worker, not this checkout's, and under its own tag, which is the one that version of the app starts
-# (compose.yml): the app and the worker always match, and nothing built elsewhere reaches this server.
-worker="$(mktemp -d)"
-trap 'rm -rf "$worker"' EXIT
-git archive "$ref" worker | tar -x -C "$worker"
-INFILL_WORKER_DIR="$worker/worker" INFILL_E2B_TEMPLATE="infill-worker:$version" npm run --silent sandbox:template
-
-echo "Building infill:$version on $host"
-# At low priority: the other services on the host keep running during the build.
-git archive "$ref" | ssh "$host" "nice -n 10 docker build -q -f deploy/app.Dockerfile -t infill:$version -"
+echo "Pulling $image on $host"
+if ! ssh "$host" "docker image inspect -f . $image > /dev/null 2>&1 || docker pull -q $image > /dev/null"; then
+    echo "Couldn't pull it. Only commits on main get an image, once their checks pass (gh run list --branch main), and the server has to be logged in to ghcr.io (deploy/README.md)." >&2
+    exit 1
+fi
 
 git show "$ref:deploy/compose.yml" | ssh "$host" 'cat > /srv/infill/compose.yml'
 git show "$ref:deploy/backup.sh" | ssh "$host" 'cat > /srv/infill/backup.sh'
@@ -27,10 +23,15 @@ ssh "$host" bash -s -- "$version" << 'REMOTE'
 set -euo pipefail
 version="$1"
 cd /srv/infill
+echo "Building the worker template"
+# From the worker and the recipe in this version's image, under the tag this version starts (compose.yml): the app and the
+# worker always match. This script arrives on stdin, so the container mustn't read it.
+INFILL_VERSION="$version" docker compose run --rm -T infill node_modules/.bin/tsx apps/server/scripts/sandbox-template.ts < /dev/null
 sed -i "s/^INFILL_VERSION=.*/INFILL_VERSION=$version/" .env
 docker compose up -d --wait --remove-orphans
 # The last three versions stay, for rolling back (deploy/README.md).
-docker images infill --format '{{.Tag}}' | tail -n +4 | xargs -r -I{} docker rmi "infill:{}" > /dev/null || true
+repository=ghcr.io/infillbuild/infill
+docker images "$repository" --format '{{.Tag}}' | tail -n +4 | xargs -r -I{} docker rmi "$repository:{}" > /dev/null || true
 docker image prune -f > /dev/null
 echo "Running $version"
 REMOTE
