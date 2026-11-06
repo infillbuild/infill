@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { AppProviders } from "@/components/AppProviders";
 import { ConsentPage } from "@/features/auth/ConsentPage";
 import { appStyles } from "@/lib/app-styles";
 
@@ -6,5 +7,9 @@ import { appStyles } from "@/lib/app-styles";
 export const Route = createFileRoute("/consent")({
     ssr: false,
     head: appStyles,
-    component: ConsentPage,
+    component: () => (
+        <AppProviders>
+            <ConsentPage />
+        </AppProviders>
+    ),
 });

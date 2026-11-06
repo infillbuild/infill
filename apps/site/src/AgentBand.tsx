@@ -5,7 +5,7 @@ import { modelRotation, modelSteps } from "./rotation";
 import { EVERYTHING, NOTHING } from "./scene/constants";
 import type { PrintScene } from "./scene/print-scene";
 import { FigureCaption } from "./components";
-import { useSiteScene } from "./useSiteScene";
+import { setText, useSiteScene } from "./useSiteScene";
 
 type Line =
     | { at: number; kind: "user"; text: string; typeMs: number }
@@ -112,8 +112,8 @@ export function AgentBand() {
         url: SITE_MODELS[OFFSET % SITE_MODELS.length]!.url,
         palette: "dark",
         fill: 0.78,
-        start: (scene, load) => {
-            const models = modelRotation(scene, load, OFFSET);
+        start: (scene, load, startsStill) => {
+            const models = modelRotation(scene, load, OFFSET, startsStill);
             let s = session(models.model, scene);
             let view = body.current ? renderLines(body.current, s.lines) : null;
             let loopStart = 0;
@@ -126,27 +126,33 @@ export function AgentBand() {
                 loopStart = time;
             };
 
-            return (time, reduced) => {
+            return (time, still) => {
                 // A model picked with the buttons starts its session over (once it has loaded).
                 if (pick.current !== null && models.jump(models.index + pick.current, redraw)) {
                     pick.current = null;
                     restart(time);
                 }
-                if (!reduced && time - loopStart >= s.loopMs) {
+                if (!still && time - loopStart >= s.loopMs) {
                     // Next model once this session is over (or this one again, if the next hasn't loaded yet).
                     if (models.next()) restart(time);
                     else loopStart = time;
                 }
-                const t = reduced ? s.loopMs - 1000 : time - loopStart;
+                const t = still ? s.loopMs - 1000 : time - loopStart;
+                let changed = still;
                 s.lines.forEach((line, i) => {
                     const el = view?.els[i];
-                    if (el) el.hidden = t < line.at;
+                    if (el && el.hidden !== t < line.at) {
+                        el.hidden = t < line.at;
+                        changed = true;
+                    }
                     const span = view?.typed[i];
-                    if (line.kind === "user" && span)
-                        span.textContent = line.text.slice(0, Math.round(line.text.length * Math.min(1, Math.max(0, (t - line.at) / line.typeMs))));
+                    if (line.kind === "user" && span) {
+                        const typed = line.text.slice(0, Math.round(line.text.length * Math.min(1, Math.max(0, (t - line.at) / line.typeMs))));
+                        changed = setText(span, typed) || changed;
+                    }
                 });
-                // Keep the newest line in view, like a terminal does.
-                if (body.current) body.current.scrollTop = body.current.scrollHeight;
+                // Keep the newest line in view, like a terminal does (reading its height lays out the page: only after a change).
+                if (changed && body.current) body.current.scrollTop = body.current.scrollHeight;
 
                 // One part at a time: the latest shot's, as a wireframe or printing.
                 const shot = s.shots.findLast((x) => x.at <= t);
@@ -167,9 +173,9 @@ export function AgentBand() {
                         text = k >= 1 ? shot.done : shot.caption;
                     }
                 }
-                scene.setTurn(0.6 + (reduced ? 0 : time / 9000));
+                scene.setTurn(0.6 + (still ? 0 : time / 9000));
                 scene.render();
-                if (caption.current) caption.current.textContent = text;
+                if (caption.current) setText(caption.current, text);
             };
         },
     });
@@ -200,7 +206,7 @@ export function AgentBand() {
                     className="relative block size-full cursor-grab touch-pan-y select-none max-[860px]:aspect-[1/0.8] [&.dragging]:cursor-grabbing"
                     aria-hidden="true"
                 />
-                <FigureCaption>
+                <FigureCaption className="@max-[420px]:flex-col @max-[420px]:items-start @max-[420px]:gap-1.5">
                     <span className="inline-flex items-center gap-2.5">
                         <ModelNav
                             onStep={(delta) => {

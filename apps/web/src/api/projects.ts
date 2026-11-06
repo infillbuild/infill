@@ -1,15 +1,5 @@
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
-import {
-    bambuStudioLink,
-    type BuildReply,
-    type ExportReply,
-    type MeshPayload,
-    type PreviewReply,
-    type ProfileReply,
-    type ProjectDetail,
-    type ProjectListItem,
-    type ProjectSummary,
-} from "@infill/schemas";
+import type { BuildReply, ExportReply, MeshPayload, PreviewReply, ProfileReply, ProjectDetail, ProjectListItem, ProjectSummary } from "@infill/schemas";
 import { apiUrl, request } from "@/api/client";
 import { IS_APPLE } from "@/lib/platform";
 
@@ -116,6 +106,8 @@ export function useOpenInSlicer(id: string) {
     return useMutation({
         mutationFn: async ({ version, plate }: { version?: number; plate?: number }): Promise<ExportReply> => {
             const out = await request<ExportReply>("POST", `/api/projects/${id}/exports`, { format: "3mf", version, plate });
+            // On demand: route loaders use this file, so a static import would put every schema (and zod) on the public site.
+            const { bambuStudioLink } = await import("@infill/schemas");
             window.location.href = bambuStudioLink(out.url, IS_APPLE ? "macos" : "other");
             return out;
         },

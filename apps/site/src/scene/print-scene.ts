@@ -208,6 +208,14 @@ export class PrintScene {
         this.camera.updateProjectionMatrix();
     }
 
+    /**
+     * Compile the shaders ahead of the first frame, which would otherwise wait for them on the main thread (where the
+     * browser compiles in parallel, this doesn't). Every model uses the same ones, so this is needed once.
+     */
+    prepare(): Promise<unknown> {
+        return this.renderer.compileAsync(this.scene, this.camera);
+    }
+
     render(): Frame {
         this.camera.position.copy(this.center).addScaledVector(this.viewDir, this.radius * 3);
         this.camera.lookAt(this.center);
@@ -217,7 +225,10 @@ export class PrintScene {
         // Light from the upper left of the view, so the top reads light and the sides darker.
         const light = new THREE.Vector3(-0.55, 0.75, 0.6).normalize().applyQuaternion(this.camera.quaternion);
         this.shared.uLight.value.copy(light);
-        this.renderShadowMask(light);
+        // No shadow while nothing is printed yet (the wireframes): no mask to draw, and no ground to shade.
+        const printed = this.parts.some((p) => p.group.visible && p.layer.value > p.asset.zMin);
+        if (this.floor) this.floor.visible = printed;
+        if (printed) this.renderShadowMask(light);
         const ratio = this.renderer.getPixelRatio();
         const c = this.center.clone().project(this.camera);
         this.shared.uCenter.value.set(((c.x + 1) / 2) * this.size.x * ratio, ((c.y + 1) / 2) * this.size.y * ratio);
@@ -484,14 +495,17 @@ export class PrintScene {
                     vec4 p = uLightMatrix * vec4(vWorld, 1.0);
                     vec2 uv = p.xy / p.w * 0.5 + 0.5;
                     if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) discard;
+                    // 5 of the 4x4 pattern's 16 dots where the shadow is full (the levels go in sixteenths). Most dots
+                    // stay off even under full shadow, so they're dropped before reading the mask.
+                    float fade = clamp(1.45 - length(gl_FragCoord.xy - uCenter) / uRadius, 0.0, 1.0);
+                    float threshold = bayer4(floor(gl_FragCoord.xy / uPixel));
+                    if (0.33 * fade <= threshold) discard;
                     // A soft edge: the mask averaged over a few texels around the point.
                     float shade = 0.0;
                     for (int i = -2; i <= 2; i++)
                         for (int j = -2; j <= 2; j++) shade += texture2D(uMask, uv + vec2(float(i), float(j)) * uTexel * 1.5).a;
                     shade /= 25.0;
-                    float fade = clamp(1.45 - length(gl_FragCoord.xy - uCenter) / uRadius, 0.0, 1.0);
-                    // 5 of the 4x4 pattern's 16 dots where the shadow is full (the levels go in sixteenths).
-                    if (0.33 * shade * fade <= bayer4(floor(gl_FragCoord.xy / uPixel))) discard;
+                    if (0.33 * shade * fade <= threshold) discard;
                     gl_FragColor = vec4(uInk, 1.0);
                 }
             `,

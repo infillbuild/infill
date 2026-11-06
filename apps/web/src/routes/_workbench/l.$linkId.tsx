@@ -6,12 +6,12 @@ import { ApiError } from "@/api/client";
 import { linkQuery } from "@/api/links";
 import { load } from "@/api/load";
 import { projectQuery } from "@/api/projects";
-import { workbenchSearch } from "@/features/workbench/search";
+import { linkSearch } from "@/features/workbench/search";
 import { Workbench } from "@/features/workbench/Workbench";
 
 /** A link someone copied (/l/<id>): its project and version, with the entities selected, seen from the link's camera. */
 export const Route = createFileRoute("/_workbench/l/$linkId")({
-    validateSearch: workbenchSearch.pick({ tab: true }),
+    validateSearch: linkSearch,
     loader: async ({ context: { queryClient }, params }) => {
         try {
             const link = await load(() => queryClient.query(linkQuery(params.linkId)));

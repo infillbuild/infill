@@ -1,11 +1,12 @@
 import { useRef } from "react";
+import posterUrl from "./assets/hero-poster.webp";
 import { SITE_MODELS, type SiteModel } from "./models";
 import { ModelNav } from "./ModelNav";
 import { modelRotation, modelSteps } from "./rotation";
 import { LAYER_HEIGHT, NOTHING } from "./scene/constants";
 import type { PrintScene } from "./scene/print-scene";
 import { FigureCaption } from "./components";
-import { useSiteScene } from "./useSiteScene";
+import { setText, useSiteScene } from "./useSiteScene";
 
 const STEP_MS = 450;
 const HOLD_MS = 2600;
@@ -32,11 +33,16 @@ function placeCallout(callout: HTMLElement, label: HTMLElement, anchor: { right:
     const at = flip ? anchor.left : anchor.right;
     const lead = Math.max(MIN_LEAD, Math.min(LEAD, flip ? roomLeft : roomRight));
     callout.toggleAttribute("data-flip", flip);
-    callout.style.setProperty("--lead", `${lead}px`);
+    callout.style.setProperty("--lead", String(lead));
     callout.style.transform = `translate(${at.x}px, ${at.y}px)`;
 }
 
-const caption = (model: SiteModel, index: number) => `FIG. 0${index + 1} · ${model.name} · 1 PART · PLA`;
+/** The poster's size in pixels (twice the canvas on a wide screen), and what the caption says about the moment it shows. */
+const POSTER_WIDTH = 1159;
+const POSTER_HEIGHT = 1067;
+const POSTER_READOUT = "LAYER 260 / 473 · 0.2 MM";
+
+const caption = (model: SiteModel, index: number) => `FIG. 0${index + 1} · ${model.name}`;
 
 /** One model's loop: its modeling steps as wireframes, then the print, then a pause on the finished part. */
 function plan(scene: PrintScene) {
@@ -62,24 +68,25 @@ export function HeroPrint() {
         url: SITE_MODELS[0]!.url,
         palette: "light",
         fill: 0.8,
-        start: (scene, load) => {
-            const models = modelRotation(scene, load, 0);
+        poster: true,
+        start: (scene, load, startsStill) => {
+            const models = modelRotation(scene, load, 0, startsStill);
             let p = plan(scene);
             let cycleStart = 0;
 
-            return (t, reduced) => {
+            return (t, still) => {
                 // A model picked with the buttons starts from its first step (once it has loaded).
                 if (pick.current !== null && models.jump(models.index + pick.current, redraw)) {
                     pick.current = null;
                     p = plan(scene);
                     cycleStart = t;
                 }
-                if (!reduced && t - cycleStart >= p.cycleMs) {
+                if (!still && t - cycleStart >= p.cycleMs) {
                     // Next model once this one's loop is over (or this one again, if the next hasn't loaded yet).
                     if (models.next()) p = plan(scene);
                     cycleStart = t;
                 }
-                const cycle = reduced ? p.modelMs + p.rise * 0.55 : t - cycleStart;
+                const cycle = still ? p.modelMs + p.rise * 0.55 : t - cycleStart;
                 const modeling = cycle < p.modelMs;
                 const step = modeling ? Math.min(p.steps.length - 1, Math.floor(cycle / STEP_MS)) : p.steps.length - 1;
                 const k = modeling ? 0 : Math.min(1, (cycle - p.modelMs) / p.rise);
@@ -94,21 +101,24 @@ export function HeroPrint() {
                     p.final,
                     modeling ? (step === p.steps.length - 1 ? p.z0 - 1 : NOTHING) : done ? p.z1 + 1 : p.z0 + layer * LAYER_HEIGHT - LAYER_HEIGHT / 2,
                 );
-                scene.setTurn(reduced ? 0 : 0.28 * Math.sin(t / 5200));
+                scene.setTurn(still ? 0 : 0.28 * Math.sin(t / 5200));
                 const { anchor } = scene.render();
 
-                if (figure.current) figure.current.textContent = caption(models.model, models.index);
+                if (figure.current) setText(figure.current, caption(models.model, models.index));
                 if (readout.current) {
-                    readout.current.textContent = modeling
-                        ? `STEP ${step + 1} / ${p.steps.length} · ${p.steps[step]!.label.toUpperCase()}`
-                        : done
-                          ? `${p.total} / ${p.total} LAYERS · DONE`
-                          : `LAYER ${layer} / ${p.total} · 0.2 MM`;
+                    setText(
+                        readout.current,
+                        modeling
+                            ? `STEP ${step + 1} / ${p.steps.length} · ${p.steps[step]!.label.toUpperCase()}`
+                            : done
+                              ? `${p.total} / ${p.total} LAYERS · DONE`
+                              : `LAYER ${layer} / ${p.total} · 0.2 MM`,
+                    );
                 }
                 if (callout.current && label.current) {
                     callout.current.hidden = !anchor;
                     if (anchor) {
-                        label.current.textContent = `LAYER ${layer} / ${p.total}`;
+                        setText(label.current, `LAYER ${layer} / ${p.total}`);
                         placeCallout(callout.current, label.current, anchor, canvas.current?.clientWidth ?? 0);
                     }
                 }
@@ -121,23 +131,32 @@ export function HeroPrint() {
             <div className="crop-marks aspect-[1/0.92] max-w-full">
                 <canvas
                     ref={canvas}
-                    className="absolute inset-0 block size-full cursor-grab touch-pan-y select-none [&.dragging]:cursor-grabbing"
+                    className="peer absolute inset-0 block size-full cursor-grab touch-pan-y select-none [&.dragging]:cursor-grabbing"
                     aria-label="Small household parts, each modeled step by step as a wireframe, then printed: the printed part dithered, the rest as a wireframe"
                 />
+                {/* The scene as a picture (scripts/hero-poster.mjs), from the first paint until the scene is up: three.js
+                    takes a moment to load, and a machine with no GPU keeps this until someone reaches for the scene. */}
+                <img
+                    src={posterUrl}
+                    alt=""
+                    width={POSTER_WIDTH}
+                    height={POSTER_HEIGHT}
+                    fetchPriority="high"
+                    className="pointer-events-none absolute inset-0 block size-full transition-opacity duration-300 peer-data-ready:opacity-0 motion-reduce:transition-none"
+                />
                 {/* The layer label: a dot on the contour, a leader line, and the label on a backing in the page's color, so it
-                    reads over the print, its shadow or the wireframe. data-flip puts it left of the contour. */}
-                <div
-                    ref={callout}
-                    className="group pointer-events-none absolute top-0 left-0 flex items-center will-change-transform data-flip:-translate-x-full data-flip:flex-row-reverse"
-                    hidden
-                >
-                    <i className="-mt-[3.5px] -ml-[3.5px] size-[7px] rounded-full bg-accent group-data-flip:-mr-[3.5px] group-data-flip:ml-0" />
-                    <span className="relative -translate-y-px pl-[calc(var(--lead,34px)+6px)] font-mono text-[11px] font-medium tracking-[0.06em] whitespace-nowrap text-accent group-data-flip:pr-[calc(var(--lead,34px)+6px)] group-data-flip:pl-0 before:absolute before:top-1/2 before:left-1 before:h-px before:w-[var(--lead,34px)] before:bg-accent before:content-[''] group-data-flip:before:right-1 group-data-flip:before:left-auto">
-                        <b ref={label} className="bg-ground px-1 py-0.5 font-[inherit]" />
+                    reads over the print, its shadow or the wireframe. data-flip puts it left of the contour. All of it hangs
+                    off a zero-size box and moves by transforms only (--lead is the leader's length in px), since it changes
+                    as the model turns: laying anything out for it would count as the page shifting. */}
+                <div ref={callout} className="group pointer-events-none absolute top-0 left-0 will-change-transform" hidden>
+                    <i className="absolute -top-[3.5px] -left-[3.5px] size-[7px] rounded-full bg-accent" />
+                    <i className="absolute top-0 left-0 h-px w-[34px] origin-left [translate:4px_0] [scale:calc(var(--lead,34)/34)_1] bg-accent group-data-flip:[translate:-4px_0] group-data-flip:[scale:calc(var(--lead,34)/-34)_1]" />
+                    <span className="absolute top-0 left-0 [translate:calc(var(--lead,34)*1px+6px)_-50%] font-mono text-[11px] font-medium tracking-[0.06em] whitespace-nowrap text-accent group-data-flip:[translate:calc(-100%-var(--lead,34)*1px-6px)_-50%]">
+                        <b ref={label} className="block bg-ground px-1 py-0.5 font-[inherit]" />
                     </span>
                 </div>
             </div>
-            <FigureCaption>
+            <FigureCaption className="@max-[540px]:flex-col @max-[540px]:items-start @max-[540px]:gap-1.5">
                 <span className="inline-flex items-center gap-2.5">
                     <ModelNav
                         onStep={(delta) => {
@@ -145,9 +164,13 @@ export function HeroPrint() {
                             redraw();
                         }}
                     />
-                    <span ref={figure}>{caption(SITE_MODELS[0]!, 0)}</span>
+                    <span>
+                        <span ref={figure}>{caption(SITE_MODELS[0]!, 0)}</span>
+                        {/* What every model has in common: the part phones have no room for. */}
+                        <span className="@max-[360px]:hidden"> · 1 PART · PLA</span>
+                    </span>
                 </span>
-                <span ref={readout}>STEP 1 · BASE</span>
+                <span ref={readout}>{POSTER_READOUT}</span>
             </FigureCaption>
         </figure>
     );
