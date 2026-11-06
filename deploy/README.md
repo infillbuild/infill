@@ -45,7 +45,13 @@ The host runs a reverse proxy in Docker on an external network called `proxy` (C
 
     The app has to get one client address: Better Auth ignores a chain of them, and then rate limits every visitor as one.
 
-3. Back up the database every night, with a systemd service and timer running `/srv/infill/backup.sh`.
+3. Let Docker pull the app image, which is private. Make a [classic token](https://github.com/settings/tokens/new?scopes=read:packages&description=infill-server) with only `read:packages`, and log in with it on the server:
+
+    ```bash
+    docker login ghcr.io -u <GitHub user>
+    ```
+
+4. Back up the database every night, with a systemd service and timer running `/srv/infill/backup.sh`.
 
 The server fetches its own keys through its public URL to check MCP access tokens, so the container has to be able to reach it.
 
@@ -73,15 +79,25 @@ curl -s https://your.umami/script.js | openssl dgst -sha384 -binary | openssl ba
 
 ## Deploy
 
-From a checkout with `E2B_API_KEY` in `.env`:
+CI builds an image from each commit on `main` once its checks pass. To deploy the latest commit:
 
 ```bash
 deploy/deploy.sh <ssh host>
 ```
 
+Add a git ref after the host for another commit. The script stops if that commit has no image yet.
+
+### When Actions can't build
+
+Build the image on the server, which slows whatever else runs there, and then deploy that commit as usual:
+
+```bash
+git archive <git ref> | ssh <ssh host> docker build -f deploy/app.Dockerfile -t ghcr.io/infillbuild/infill:$(git rev-parse --short=12 <git ref>) -
+```
+
 ## Roll back
 
-The last three versions stay on the server, each with its own worker template. Set `INFILL_VERSION` in `/srv/infill/.env` to the one you want, and run `docker compose up -d` in `/srv/infill`.
+Set `INFILL_VERSION` in `/srv/infill/.env` to any version that was deployed before, which still has its worker template, and run `docker compose up -d` in `/srv/infill`. The last three versions stay on the server, and older ones download again.
 
 ## Restore a backup
 

@@ -140,3 +140,40 @@ jobs:
               env:
                   INFILL_WORKER_RUNTIME: runsc
               run: npm run isolation -- --sandbox docker
+
+    # The image deploy/deploy.sh pulls, tagged with its commit: a commit on main has one only if everything above passed.
+    image:
+        name: App image
+        needs: [checks, server, sandbox]
+        if: github.event_name == 'push'
+        runs-on: ubuntu-24.04
+        permissions:
+            contents: read
+            packages: write
+        env:
+            IMAGE: ghcr.io/infillbuild/infill
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - name: Log in to the registry
+              env:
+                  TOKEN: ${{ secrets.GITHUB_TOKEN }}
+              run: echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+            # Reuses the previous image's Chromium layer, so servers don't download it again, until a new week refreshes it.
+            - name: Build
+              run: |
+                  docker build -f deploy/app.Dockerfile \
+                      --cache-from "$IMAGE:main" \
+                      --build-arg BUILDKIT_INLINE_CACHE=1 \
+                      --build-arg "APT_REFRESH=$(date +%G-%V)" \
+                      --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+                      -t "$IMAGE:${GITHUB_SHA::12}" -t "$IMAGE:main" .
+            # With the real compose file and its limits, so an image that can't start never reaches a server.
+            - name: Start it as a server would
+              working-directory: deploy
+              run: |
+                  export INFILL_VERSION="${GITHUB_SHA::12}"
+                  docker network create proxy
+                  touch .env
+                  docker compose up -d --wait || { docker compose logs; exit 1; }
+            - name: Push
+              run: docker push --all-tags "$IMAGE"
