@@ -48,6 +48,22 @@ function available(): SandboxMode[] {
     return out;
 }
 
+/**
+ * Removes the sandboxes of servers on this machine, and says how many are still there. Only ones marked localhost, so
+ * however this script is set up, it can't touch a deployed server's.
+ */
+async function removeLocalSandboxes(): Promise<number> {
+    const { Sandbox } = await import("e2b");
+    const listed = async () => {
+        const list = Sandbox.list({ query: { state: ["running", "paused"], metadata: { app: "infill", server: "localhost" } } });
+        const rows = [];
+        while (list.hasNext) rows.push(...(await list.nextItems()));
+        return rows;
+    };
+    for (const s of await listed()) await Sandbox.kill(s.sandboxId);
+    return (await listed()).length;
+}
+
 /** A model whose model() first runs `body` (indented by the caller's four spaces). */
 const model = (body: string) =>
     `from build123d import *\nimport infill\n\n\ndef model():\n${body
@@ -237,6 +253,11 @@ while True:
     }
     results.set(mode, { start, build: median(builds), preview: median(previews) });
     pool.stop();
+    if (mode === "e2b") {
+        // stop() only starts each kill, and this script exits right after: what hasn't reached E2B stays there, paused.
+        const left = await removeLocalSandboxes();
+        check("no sandboxes are left behind", left === 0, `${left} left`);
+    }
 }
 
 console.log("\nsandbox   first build (start included)   build (worker)   preview (round trip)");
