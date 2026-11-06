@@ -30,7 +30,9 @@ The host runs a reverse proxy in Docker on an external network called `proxy` (C
     ```
     your.domain {
         import common
-        reverse_proxy infill:7777
+        reverse_proxy infill:7777 {
+            header_up X-Forwarded-For {client_ip}
+        }
     }
 
     www.your.domain {
@@ -38,9 +40,17 @@ The host runs a reverse proxy in Docker on an external network called `proxy` (C
     }
     ```
 
+    The app has to get one client address: Better Auth ignores a chain of them, and then rate limits every visitor as one.
+
 3. Back up the database every night, with a systemd service and timer running `/srv/infill/backup.sh`.
 
 The server fetches its own keys through its public URL to check MCP access tokens, so the container has to be able to reach it.
+
+## Behind Cloudflare
+
+- Set the SSL/TLS mode to Full (strict). Flexible loops, since the proxy redirects HTTP to HTTPS.
+- List Cloudflare's ranges in Caddy's `trusted_proxies`, with `client_ip_headers CF-Connecting-IP X-Forwarded-For`, so `{client_ip}` is the visitor.
+- Add `INFILL_BUILD_TIMEOUT_MS=90000` to `.env`. Cloudflare gives up on a response after 100 s with its own error page, so a build should time out first.
 
 ## Deploy
 
