@@ -19,7 +19,7 @@ export const serverRoutes: FastifyPluginAsyncZod = async (app) => {
             mcpUrl: `${config.publicUrl}/mcp`,
             site: config.site,
             analytics: config.analytics,
-            signIn: { required: config.signIn, providers: signInProviders },
+            signIn: { required: config.signIn, email: config.emailSignIn, providers: signInProviders },
         }),
     );
 };

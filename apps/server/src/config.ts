@@ -107,6 +107,8 @@ export const config = {
     maxSandboxes: numberSetting("INFILL_MAX_SANDBOXES", 16),
     /** Sign-in required (INFILL_SIGN_IN=1): the browser API needs a session. Off, every request is the built-in local user. */
     signIn: setting("INFILL_SIGN_IN") === "1",
+    /** Email and password, sign-up included; INFILL_EMAIL_SIGN_IN=0 leaves only the OAuth apps. Needs no outside service, so it's on unless turned off. */
+    emailSignIn: setting("INFILL_EMAIL_SIGN_IN") !== "0",
     /** The public site at / (INFILL_SITE=1), for the hosted app. Off, / opens the projects. */
     site: setting("INFILL_SITE") === "1",
     /** Umami on the public site, only where it's set up: any other copy of Infill loads nothing from anyone's analytics. */

@@ -26,8 +26,8 @@ export function Privacy() {
             <h2>What we collect</h2>
             <h3>Your account</h3>
             <p>
-                Your name, email address and password, which we store only as a secure hash. If you sign in with GitHub or Google, we receive your name and
-                email address from them, and we don't get your password for those services.
+                You sign in with Google. We receive your name and email address from them, and we don't get your Google password. Infill has no passwords of its
+                own.
             </p>
             <h3>Your projects</h3>
             <p>
@@ -88,7 +88,7 @@ export function Privacy() {
                 <li>E2B, whose isolated sandboxes run your model code and hold your model files, to build and export your projects.</li>
                 <li>Cloudflare, which sits in front of infill.build and passes along everything sent to and from it, to deliver and protect the service.</li>
                 <li>Companies that help us train or run AI models, only to do that work for us and not for their own purposes.</li>
-                <li>GitHub or Google, if you choose to sign in with them.</li>
+                <li>Google, when you sign in with it.</li>
                 <li>The coding agent you connect, which reads and changes your projects because you asked it to.</li>
                 <li>Anyone you give an export link to. Export links contain a random token, need no sign-in, and stop working after 24 hours.</li>
                 <li>Authorities, when the law requires it, and a buyer or successor if Infill or its operator is ever sold or reorganized.</li>
@@ -120,8 +120,8 @@ export function Privacy() {
 
             <h2>Security</h2>
             <p>
-                We protect your data with encryption in transit, hashed passwords and limited access. No service is perfectly secure; if something goes wrong
-                that affects your data, we'll tell you.
+                We protect your data with encryption in transit and limited access. No service is perfectly secure; if something goes wrong that affects your
+                data, we'll tell you.
             </p>
 
             <h2>Changes</h2>
