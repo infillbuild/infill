@@ -1,7 +1,7 @@
-import deskOrganizer from "./assets/models/desk-organizer.bin?url";
-import headphoneHook from "./assets/models/headphone-hook.bin?url";
-import phoneStand from "./assets/models/phone-stand.bin?url";
-import planter from "./assets/models/planter.bin?url";
+import deskOrganizer from "./assets/models/desk-organizer.bin.gz?url";
+import headphoneHook from "./assets/models/headphone-hook.bin.gz?url";
+import phoneStand from "./assets/models/phone-stand.bin.gz?url";
+import planter from "./assets/models/planter.bin.gz?url";
 
 /**
  * The models the site's scenes take turns showing, built by scripts/site_models.py into assets/models (one file each).

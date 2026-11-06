@@ -1,18 +1,20 @@
 """The models in the public site's 3D scenes, and how they're packed for it.
 
 Four small parts (a phone stand, a faceted planter, a desk organizer and an under-desk headphone hook), each packed into
-src/assets/models/<name>.bin as the finished model ("final:<label>") and the part after each of its modeling steps
+src/assets/models/<name>.bin.gz as the finished model ("final:<label>") and the part after each of its modeling steps
 before the last ("step:<label>"). The hero draws the steps as wireframes before printing the model; the terminal band
 builds the first steps, then adds the rest when asked (src/models.ts says where the first version ends).
 
     worker/.venv/bin/python apps/site/scripts/site_models.py
 
-Layout of the .bin (read by src/scene/mesh-asset.ts): u32 header length, the header (JSON, padded to
+The files are gzipped here, not by the server: Cloudflare doesn't compress this kind of file, so the browser unpacks them
+itself. Layout of the .bin inside (read by src/scene/mesh-asset.ts): u32 header length, the header (JSON, padded to
 4 bytes), then int16 positions (xyz, 0.01 mm), uint16 triangle indices (relative to each part's first vertex) and
 int16 edge segment endpoints (xyz, 0.01 mm). Every face has its own vertices, so normals stay sharp between faces.
 Each part's flat faces come first; "curvedFrom" is its first triangle on a curved face (where silhouettes can be).
 """
 
+import gzip
 import json
 import math
 import struct
@@ -289,7 +291,7 @@ if __name__ == "__main__":
         # The finished model, labeled with its last modeling step ("final:<label>"), then the part after each step
         # before it ("step:<label>").
         parts = [(f"final:{steps[-1][0]}", steps[-1][1])] + [(f"step:{label}", part) for label, part in steps[:-1]]
-        data = pack(parts, tolerance)
-        (OUT / f"{name}.bin").write_bytes(data)
+        data = gzip.compress(pack(parts, tolerance), 9, mtime=0)
+        (OUT / f"{name}.bin.gz").write_bytes(data)
         size = steps[-1][1].bounding_box().size
-        print(f"{name}.bin: {len(data)} bytes, {size.X:.0f} x {size.Y:.0f} x {size.Z:.0f} mm, steps: {[label for label, _ in steps]}")
+        print(f"{name}.bin.gz: {len(data)} bytes, {size.X:.0f} x {size.Y:.0f} x {size.Z:.0f} mm, steps: {[label for label, _ in steps]}")
