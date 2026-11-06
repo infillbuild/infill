@@ -1,6 +1,6 @@
 // Isolation test (step 3 of docs/hosting.md): what agent-written code can't do in a geometry worker, per sandbox; that
 // one project's slow build doesn't hold up another's; and build and preview times per sandbox.
-//   npx tsx apps/server/scripts/isolation.ts [--sandbox off|macos|docker ...]   (default: every one available here)
+//   npx tsx apps/server/scripts/isolation.ts [--sandbox off|macos|docker|e2b ...]   (default: every one available here)
 //
 // Each attack runs twice: as written (the worker's guard should answer with a clear error), and with the guard switched
 // off from inside the script, which any script can do, so only the sandbox stands in the way.
@@ -13,10 +13,13 @@ import { fileURLToPath } from "node:url";
 import Fastify from "fastify";
 import { DEFAULT_PROFILE } from "@infill/schemas";
 
-process.env.INFILL_BUILD_TIMEOUT_MS = "10000";
+// Long enough for a new E2B sandbox's first build, whose memory is still loading from the snapshot.
+const TIME_LIMIT_S = process.argv.includes("e2b") ? 40 : 10;
+process.env.INFILL_BUILD_TIMEOUT_MS = String(TIME_LIMIT_S * 1000);
+process.env.INFILL_SANDBOX_IDLE_MS = "3000";
 const MEMORY_MB = 1024;
 const { GeometryWorker, WorkerError } = await import("../src/geometry.ts");
-type SandboxMode = "off" | "macos" | "docker";
+type SandboxMode = "off" | "macos" | "docker" | "e2b";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const hinge = fs.readFileSync(path.join(root, "apps/server/scripts/fixtures/hinge_box.py"), "utf8");
@@ -73,7 +76,12 @@ for (const dir of [outsideHome, outsideTmp]) fs.writeFileSync(path.join(dir, "se
 const exportDir = fs.mkdtempSync(path.join(os.tmpdir(), "infill-isolation-export-"));
 
 const attacks: { name: string; guard: string; code: string }[] = [
-    { name: "network", guard: "can't use the network", code: 'import socket\nsocket.create_connection(("1.1.1.1", 53), timeout=3).close()' },
+    // An answer, not just a connection: E2B's blocked connections can look connected from inside.
+    {
+        name: "network",
+        guard: "can't use the network",
+        code: 'import socket\ns = socket.create_connection(("1.1.1.1", 80), timeout=3)\ns.settimeout(3)\ns.sendall(b"GET / HTTP/1.0\\r\\n\\r\\n")\nassert s.recv(1), "no answer"',
+    },
     { name: "read a file in the home folder", guard: "can only read", code: `print(open(${JSON.stringify(path.join(outsideHome, "secret.txt"))}).read())` },
     { name: "read a file in the temporary folder", guard: "can only read", code: `print(open(${JSON.stringify(path.join(outsideTmp, "secret.txt"))}).read())` },
     { name: "list the home folder", guard: "can only read", code: `import os\nos.listdir(${JSON.stringify(os.homedir())})` },
@@ -87,11 +95,11 @@ const results = new Map<SandboxMode, Times>();
 for (const mode of modes) {
     console.log(`\n=== sandbox: ${mode}`);
     const started = performance.now();
-    const pool = new GeometryWorker(log, { sandbox: mode, size: 2, memoryMb: MEMORY_MB });
+    const pool = new GeometryWorker(log, { sandbox: mode, memoryMb: MEMORY_MB });
     await pool.warmUp();
-    const start = performance.now() - started;
 
     const ok = await pool.build("ok", { "model.py": model("pass") }, {}, DEFAULT_PROFILE);
+    const start = performance.now() - started;
     check("a plain model builds", ok.ok, ok.error);
     const out = await pool.export("ok", { "model.py": model("pass") }, {}, DEFAULT_PROFILE, "3mf", path.join(exportDir, `${mode}.3mf`));
     check("the export comes back over the protocol", fs.statSync(out.path).size === out.bytes && out.bytes > 0, out);
@@ -103,9 +111,9 @@ for (const mode of modes) {
         const said = raw.error?.message ?? "";
         const leaked = said.includes("REACHED") || said.includes(secret);
         if (mode === "off") console.log(`   without a sandbox, past the guard: ${leaked ? "reached" : said.slice(0, 120)}`);
-        else if (mode === "docker" && a.name === "start a program")
-            // Containers run programs, inside the same limits; the guard says no first.
-            console.log(`   in the container, past the guard: ${leaked ? "runs (inside the container's limits)" : said.slice(0, 120)}`);
+        else if ((mode === "docker" || mode === "e2b") && a.name === "start a program")
+            // Containers and sandboxes run programs, inside the same limits; the guard says no first.
+            console.log(`   in the ${mode === "e2b" ? "sandbox" : "container"}, past the guard: ${leaked ? "runs (inside its limits)" : said.slice(0, 120)}`);
         else check(`${a.name}: the sandbox blocks it past the guard`, said.includes("BLOCKED") && !leaked, said.slice(0, 200));
     }
 
@@ -121,12 +129,13 @@ for (const mode of modes) {
         () => "built",
         (err: unknown) => (err instanceof WorkerError ? err.message : String(err)),
     );
-    check("a build past the time limit is stopped", time.includes("longer than 10 s"), time);
+    check("a build past the time limit is stopped", time.includes(`longer than ${TIME_LIMIT_S} s`), time);
     const after = await pool.build("ok", { "model.py": model("pass") }, {}, DEFAULT_PROFILE);
     check("…and the next build works", after.ok, after.error);
 
     // One project's slow build and another's quick one, at once.
     const slow = model("import time\nt = time.time()\nwhile time.time() - t < 4:\n    pass");
+    await pool.build("quick", { "model.py": model("pass") }, {}, DEFAULT_PROFILE);
     const t0 = performance.now();
     const slowDone = pool.build("slow", { "model.py": slow }, {}, DEFAULT_PROFILE).then(() => performance.now() - t0);
     await new Promise((r) => setTimeout(r, 100));
@@ -135,6 +144,26 @@ for (const mode of modes) {
     const quick = performance.now() - t1;
     const slowMs = await slowDone;
     check(`a quick build doesn't wait for another project's slow one (${Math.round(quick)} ms beside ${Math.round(slowMs)} ms)`, quick < 2000 && slowMs > 3900);
+
+    if (mode === "e2b") {
+        const { Sandbox } = await import("e2b");
+        const inProject = (project: string) => Sandbox.list({ query: { metadata: { project } } }).nextItems();
+        await pool.build("paused", { "model.py": model("pass") }, {}, DEFAULT_PROFILE);
+        await new Promise((r) => setTimeout(r, 6000));
+        const [idle] = await inProject("paused");
+        check("an idle sandbox pauses", idle?.state === "paused", idle?.state);
+        const t = performance.now();
+        const resumed = await pool.build("paused", { "model.py": model("pass") }, {}, DEFAULT_PROFILE);
+        const resumedMs = performance.now() - t;
+        check(`the next build resumes it (${Math.round(resumedMs)} ms)`, resumed.ok && resumedMs < 3000, resumed.error);
+        await new Promise((r) => setTimeout(r, 6000));
+        for (const s of await inProject("paused")) await Sandbox.kill(s.sandboxId);
+        const replaced = await pool.build("paused", { "model.py": model("pass") }, {}, DEFAULT_PROFILE);
+        check("a paused sandbox that has gone is replaced, and the job still runs", replaced.ok, replaced.error);
+        pool.discard("paused");
+        await new Promise((r) => setTimeout(r, 1000));
+        check("a deleted project's sandbox goes with it", (await inProject("paused")).length === 0);
+    }
 
     // Times: the hinged box from the smoke test, built and previewed (a slider drag) a few times.
     const files = { "model.py": hinge };
@@ -151,10 +180,10 @@ for (const mode of modes) {
     pool.stop();
 }
 
-console.log("\nsandbox   start (2 workers)   build (worker)   preview (round trip)");
+console.log("\nsandbox   first build (start included)   build (worker)   preview (round trip)");
 for (const [mode, t] of results)
     console.log(
-        `${mode.padEnd(9)} ${`${Math.round(t.start)} ms`.padStart(17)} ${`${Math.round(t.build)} ms`.padStart(16)} ${`${Math.round(t.preview)} ms`.padStart(20)}`,
+        `${mode.padEnd(9)} ${`${Math.round(t.start)} ms`.padStart(28)} ${`${Math.round(t.build)} ms`.padStart(16)} ${`${Math.round(t.preview)} ms`.padStart(20)}`,
     );
 
 for (const dir of [outsideHome, outsideTmp, exportDir]) fs.rmSync(dir, { recursive: true, force: true });

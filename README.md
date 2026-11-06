@@ -124,6 +124,7 @@ npm run ui-smoke     # drives the web app in headless Chrome (pass the server UR
 npm run check-docs   # runs every code example in the docs tool through the worker
 npm run isolation    # checks the worker sandboxes (network, files, programs, memory, time) and times them
 npm run worker:image # builds the worker's container image, for INFILL_SANDBOX=docker (needs Docker)
+npm run sandbox:template # builds the E2B template, for INFILL_SANDBOX=e2b (needs E2B_API_KEY)
 ```
 
 The server takes its settings from environment variables. `npm run dev` and `npm start` also read a `.env` file at the repository root (gitignored; copy `.env.example`), so OAuth secrets needn't be typed into commands. Variables set in the shell win over the file, an empty value (`KEY=`) counts as unset, and the dev server restarts when the file changes. Tests and scripts don't read it.
@@ -141,12 +142,14 @@ The server takes its settings from environment variables. `npm run dev` and `npm
 | `INFILL_HOME`                        | `~/Library/Application Support/Infill`                  | Data folder (database, exports)                                                                      |
 | `INFILL_BAMBU_PROFILES`              | installed Bambu Studio's (the worker image has its own) | `BBL` system profiles folder the 3MF export takes its presets from                                   |
 | `INFILL_BUILD_TIMEOUT_MS`            | `120000`                                                | Build timeout before the worker is restarted                                                         |
-| `INFILL_WORKERS`                     | `2`                                                     | Geometry workers that build at once                                                                  |
-| `INFILL_SANDBOX`                     | `macos` on a Mac, else `off`                            | How workers are sandboxed: `macos`, `docker` or `off`                                                |
+| `INFILL_SANDBOX`                     | `macos` on a Mac, else `off`                            | Where workers run: `macos`, `docker`, `off` or `e2b`. A public URL refuses `off`                     |
 | `INFILL_WORKER_MEMORY_MB`            | `2048`                                                  | Memory a worker may use before its job is stopped                                                    |
 | `INFILL_WORKER_IMAGE`                | `infill-worker:dev`                                     | Container image for `INFILL_SANDBOX=docker`                                                          |
 | `INFILL_WORKER_CPUS`                 | `1`                                                     | CPUs per worker container                                                                            |
 | `INFILL_WORKER_RUNTIME`              | Docker's default                                        | Container runtime, e.g. `runsc` for gVisor                                                           |
+| `E2B_API_KEY`                        | unset                                                   | For `INFILL_SANDBOX=e2b`                                                                             |
+| `INFILL_E2B_TEMPLATE`                | `infill-worker`                                         | The template sandboxes start from (`npm run sandbox:template`)                                       |
+| `INFILL_SANDBOX_IDLE_MS`             | `30000`                                                 | How long an E2B sandbox stays on after its last job before it pauses                                 |
 | `INFILL_CHROME`                      | installed Google Chrome                                 | Chrome/Chromium binary for agent renders                                                             |
 | `INFILL_DEBUG_WORKER`                | unset                                                   | Print worker stderr                                                                                  |
 | `INFILL_WEB_DIST`                    | `apps/web/dist`                                         | Built web app to serve (e.g. a test build next to a running server)                                  |

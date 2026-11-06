@@ -1,7 +1,5 @@
-import { execFile, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { execFile } from "node:child_process";
 import fs from "node:fs";
-import readline from "node:readline";
 import type { FastifyBaseLogger } from "fastify";
 import { z } from "zod";
 import {
@@ -15,7 +13,8 @@ import {
     type WorkerBuildResult,
 } from "@infill/schemas";
 import { config } from "./config.ts";
-import { launch, type Launch, type SandboxMode } from "./sandbox.ts";
+import { WorkerLost, type SandboxProvider, type WorkerHandle } from "./provider.ts";
+import { createProvider, type SandboxMode } from "./sandbox.ts";
 
 /** A rewritten param() default: the new file text, and the literal before and after as written in the code. */
 export type ParamEdit = { path: string; content: string; old: unknown; new: unknown; oldText: string; newText: string; line: number };
@@ -42,37 +41,36 @@ export class WorkerError extends Error {
     }
 }
 
-export type PoolOptions = {
-    /** Workers that run at once, each one job at a time. */
-    size: number;
+export type WorkerOptions = {
     sandbox: SandboxMode;
     memoryMb: number;
 };
 
 /**
- * The Python geometry workers. Agent-written code only ever runs in there: this process sends files in and gets
- * results out. A pool, so one project's slow build doesn't hold up another's; each project goes back to the worker that
- * last ran it while that one is free, because a worker keeps its last build for the export, query or describe after it.
+ * The Python geometry workers, one per project. Agent-written code only ever runs in there: this process sends files in
+ * and gets results out. A worker can hold on to whatever a script left in it, so it only ever serves one project: no
+ * other project, and so no other user, sees it. It keeps its last build for the export, query or describe after it.
  */
 export class GeometryWorker {
-    private readonly options: PoolOptions;
-    private readonly workers: WorkerProcess[];
+    private readonly options: WorkerOptions;
+    private readonly provider: SandboxProvider;
+    private readonly workers = new Map<string, WorkerProcess>();
 
     constructor(
         private readonly log: FastifyBaseLogger,
-        options: Partial<PoolOptions> = {},
+        options: Partial<WorkerOptions> = {},
     ) {
-        this.options = { size: config.workers, sandbox: config.sandbox, memoryMb: config.workerMemoryMb, ...options };
-        this.workers = Array.from({ length: Math.max(1, this.options.size) }, (_, i) => new WorkerProcess(i + 1, this.options, log));
+        this.options = { sandbox: config.sandbox, memoryMb: config.workerMemoryMb, ...options };
+        this.provider = createProvider(this.options.sandbox, this.options.memoryMb);
     }
 
     get description(): string {
-        return `${this.workers.length} worker${this.workers.length === 1 ? "" : "s"}, sandbox ${this.options.sandbox}`;
+        return this.provider.description;
     }
 
-    /** Start every worker, so the first builds don't pay for interpreter + OCCT startup. */
-    async warmUp(): Promise<void> {
-        await Promise.all(this.workers.map((w) => w.start()));
+    /** Checks workers can start, so a problem shows when the server starts and not in someone's first build. */
+    warmUp(): Promise<void> {
+        return this.provider.prepare();
     }
 
     /** Preview builds (slider drags) skip the slower printability checks. key: the project, for routing. */
@@ -147,59 +145,52 @@ export class GeometryWorker {
     }
 
     stop(): void {
-        for (const w of this.workers) w.stop();
+        for (const w of this.workers.values()) w.stop();
+        this.workers.clear();
+        this.provider.close();
+    }
+
+    /** The project is gone: so is its worker, and whatever its scripts left there. */
+    discard(key: string): void {
+        this.workers.get(key)?.stop();
+        this.workers.delete(key);
     }
 
     private run(key: string, method: string, params: unknown, timeoutMs: number): Promise<unknown> {
-        return this.pick(key).run(key, method, params, timeoutMs);
-    }
-
-    /** The free worker that last ran this project, else any free one, else the busy one with the shortest queue. */
-    private pick(key: string): WorkerProcess {
-        const warm = this.workers.find((w) => w.key === key);
-        if (warm?.idle) return warm;
-        const idle = this.workers.find((w) => w.idle && w.key === null) ?? this.workers.find((w) => w.idle);
-        if (idle) return idle;
-        return warm ?? this.workers.reduce((a, b) => (b.queued < a.queued ? b : a));
+        let worker = this.workers.get(key);
+        if (!worker) {
+            worker = new WorkerProcess(key, this.provider, this.options, this.log);
+            this.workers.set(key, worker);
+        }
+        return worker.run(method, params, timeoutMs);
     }
 }
 
-/** One worker process, in its sandbox. It runs one job at a time; the rest wait in its queue. */
+/** One project's worker. It runs one job at a time; the rest wait in its queue. */
 class WorkerProcess {
-    /** The project it last ran a job for. */
-    key: string | null = null;
-    queued = 0;
     private queue: Promise<unknown> = Promise.resolve();
-    private proc: ChildProcessWithoutNullStreams | null = null;
-    private launched: Launch | null = null;
+    private handle: WorkerHandle | null = null;
     private ready: Promise<void> | null = null;
     private pending = new Map<number, Pending>();
     private nextId = 1;
     private stderrTail: string[] = [];
     /** Why this side stopped the worker (its memory), for the jobs that fail with it. */
     private stopReason: string | null = null;
+    /** Ending this worker on purpose to give its job to a new one: the job isn't over. */
+    private replacing = false;
 
     constructor(
-        private readonly index: number,
-        private readonly options: PoolOptions,
+        private readonly project: string,
+        private readonly provider: SandboxProvider,
+        private readonly options: WorkerOptions,
         private readonly log: FastifyBaseLogger,
     ) {}
 
-    get idle(): boolean {
-        return this.queued === 0;
-    }
-
-    start(): Promise<void> {
-        return this.ensure();
-    }
-
-    run(key: string, method: string, params: unknown, timeoutMs: number): Promise<unknown> {
-        this.key = key;
-        this.queued++;
+    run(method: string, params: unknown, timeoutMs: number): Promise<unknown> {
         const job = () => this.call(method, params, timeoutMs);
         const result = this.queue.then(job, job);
         this.queue = result.catch(() => undefined);
-        return result.finally(() => this.queued--);
+        return result;
     }
 
     stop(): void {
@@ -208,33 +199,56 @@ class WorkerProcess {
 
     private async call(method: string, params: unknown, timeoutMs: number): Promise<unknown> {
         await this.ensure();
-        const proc = this.proc!;
+        let handle = this.handle!;
         const id = this.nextId++;
-        const watch = this.launched?.watchMemory && proc.pid ? setInterval(() => this.checkMemory(proc, id), 250) : undefined;
+        const line = JSON.stringify({ id, method, params }) + "\n";
+        const result = new Promise((resolve, reject) => {
+            const timer = setTimeout(() => {
+                this.pending.delete(id);
+                reject(
+                    new WorkerError(
+                        `The build took longer than ${Math.round(timeoutMs / 1000)} s and was stopped. Simplify the model or check for very slow operations.`,
+                    ),
+                );
+                this.kill();
+            }, timeoutMs);
+            this.pending.set(id, { resolve, reject, timer });
+        });
+        // It can fail while the line is still on its way; that's handled below, where it's awaited.
+        result.catch(() => undefined);
+        const watch = handle.pid ? setInterval(() => this.checkMemory(handle, handle.pid!, id), 250) : undefined;
         try {
-            return await new Promise((resolve, reject) => {
-                const timer = setTimeout(() => {
-                    this.pending.delete(id);
-                    reject(
-                        new WorkerError(
-                            `The build took longer than ${Math.round(timeoutMs / 1000)} s and was stopped. Simplify the model or check for very slow operations.`,
-                        ),
-                    );
-                    this.kill();
-                }, timeoutMs);
-                this.pending.set(id, { resolve, reject, timer });
-                proc.stdin.write(JSON.stringify({ id, method, params }) + "\n");
-            });
+            try {
+                await handle.send(line);
+            } catch (err) {
+                // Gone before it got the job (say a hosted sandbox that couldn't keep its memory): nothing ran, so a new
+                // worker can have it.
+                if (!(err instanceof WorkerLost)) throw err;
+                this.log.info(`[worker ${this.project}] ${err.message}`);
+                this.replace(handle);
+                await this.ensure();
+                handle = this.handle!;
+                await handle.send(line);
+            }
+            return await result;
+        } catch (err) {
+            const p = this.pending.get(id);
+            if (p) {
+                this.pending.delete(id);
+                clearTimeout(p.timer);
+            }
+            throw err instanceof WorkerError ? err : new WorkerError(`Could not reach the geometry worker: ${errorText(err)}`);
         } finally {
             clearInterval(watch);
+            if (this.handle === handle) handle.idle();
         }
     }
 
     /** Stops the worker when it holds more memory than allowed while job `id` runs (a container enforces its own limit). */
-    private checkMemory(proc: ChildProcessWithoutNullStreams, id: number): void {
-        execFile("ps", ["-o", "rss=", "-p", String(proc.pid)], (err, stdout) => {
+    private checkMemory(handle: WorkerHandle, pid: number, id: number): void {
+        execFile("ps", ["-o", "rss=", "-p", String(pid)], (err, stdout) => {
             // The answer can come after the job: then it's no longer this job's memory.
-            if (err || proc !== this.proc || !this.pending.has(id)) return;
+            if (err || handle !== this.handle || !this.pending.has(id)) return;
             const mb = Number(stdout.trim()) / 1024;
             if (mb <= this.options.memoryMb) return;
             this.stopReason = this.memoryMessage();
@@ -248,77 +262,58 @@ class WorkerProcess {
 
     private ensure(): Promise<void> {
         if (this.ready) return this.ready;
-        const ready = (async () => {
-            const name = `infill-worker-${this.index}-${randomBytes(3).toString("hex")}`;
-            const launched = await launch(this.options.sandbox, name, this.options.memoryMb);
-            this.launched = launched;
-            await new Promise<void>((resolve, reject) => {
-                const proc = spawn(launched.command, launched.args, { cwd: config.workerDir, env: launched.env, stdio: ["pipe", "pipe", "pipe"] });
-                this.proc = proc;
-                let started = false;
-
-                readline.createInterface({ input: proc.stdout }).on("line", (line) => {
-                    let msg: { id: number | null; event?: string; result?: unknown; error?: { message: string; model?: unknown }; peak_mb?: number };
-                    try {
-                        msg = JSON.parse(line);
-                    } catch {
-                        this.log.warn(`[worker ${this.index}] non-protocol output: ${line}`);
-                        return;
-                    }
-                    if (msg.event === "ready") {
-                        started = true;
-                        this.log.debug(`[worker ${this.index}] ready`);
-                        resolve();
-                        return;
-                    }
-                    if (msg.id == null) return;
-                    const p = this.pending.get(msg.id);
-                    if (!p) return;
-                    this.pending.delete(msg.id);
-                    clearTimeout(p.timer);
-                    // Over the limit between two checks: the job fails all the same, and the worker, still holding
-                    // that memory, restarts before the next one.
-                    if ((msg.peak_mb ?? 0) > this.options.memoryMb) {
-                        p.reject(new WorkerError(this.memoryMessage()));
-                        this.kill();
-                    } else if (msg.error) p.reject(new WorkerError(msg.error.message, msg.error.model ?? msg.error));
-                    else p.resolve(msg.result);
-                });
-
-                readline.createInterface({ input: proc.stderr }).on("line", (line) => {
-                    this.stderrTail.push(line);
-                    if (this.stderrTail.length > 50) this.stderrTail.shift();
-                    // Startup output shows; later output only with INFILL_DEBUG_WORKER.
-                    if (config.debugWorker || !started) this.log.info(`[worker ${this.index}] ${line}`);
-                });
-
-                proc.on("error", (err) => {
-                    this.ready = null;
-                    reject(new WorkerError(`Could not start the geometry worker (${launched.command}): ${err.message}`));
-                });
-
-                proc.on("exit", (code, signal) => {
-                    const tail = this.stderrTail.slice(-10).join("\n");
-                    // A container stopped for its memory limit exits with 137 (SIGKILL inside it).
-                    const reason = this.stopReason ?? (code === 137 && !launched.watchMemory ? this.memoryMessage() : null);
-                    this.stopReason = null;
-                    if (!started) reject(new WorkerError(`Geometry worker exited during startup (code ${code}).\n${tail}`));
-                    for (const [, p] of this.pending) {
-                        clearTimeout(p.timer);
-                        p.reject(
-                            new WorkerError(reason ?? `Geometry worker stopped unexpectedly (${signal ?? code}). It restarts on the next request.\n${tail}`),
-                        );
-                    }
-                    this.pending.clear();
-                    launched.cleanup();
-                    if (this.proc === proc) {
-                        this.proc = null;
-                        this.ready = null;
-                        this.key = null;
-                    }
-                });
-            });
-        })();
+        const ready = new Promise<void>((resolve, reject) => {
+            let started = false;
+            let handle: WorkerHandle | null = null;
+            const begin = () => {
+                started = true;
+                resolve();
+            };
+            this.provider
+                .start(this.project, {
+                    line: (line) => this.onLine(line, begin),
+                    stderr: (line) => {
+                        this.stderrTail.push(line);
+                        if (this.stderrTail.length > 50) this.stderrTail.shift();
+                        // Startup output shows; later output only with INFILL_DEBUG_WORKER.
+                        if (config.debugWorker || !started) this.log.info(`[worker ${this.project}] ${line}`);
+                    },
+                    exit: (code, signal) => {
+                        if (this.handle === handle) {
+                            this.handle = null;
+                            this.ready = null;
+                        }
+                        if (!started)
+                            reject(
+                                new WorkerError(
+                                    `Geometry worker exited during startup (${signal ?? `code ${code}`}).\n${this.stderrTail.slice(-10).join("\n")}`,
+                                ),
+                            );
+                        if (this.replacing) return;
+                        const tail = this.stderrTail.slice(-10).join("\n");
+                        // A container stopped for its memory limit exits with 137 (SIGKILL inside it).
+                        const reason = this.stopReason ?? (code === 137 && !handle?.pid ? this.memoryMessage() : null);
+                        this.stopReason = null;
+                        for (const [, p] of this.pending) {
+                            clearTimeout(p.timer);
+                            p.reject(
+                                new WorkerError(
+                                    reason ?? `Geometry worker stopped unexpectedly (${signal ?? code}). It restarts on the next request.\n${tail}`,
+                                ),
+                            );
+                        }
+                        this.pending.clear();
+                    },
+                })
+                .then(
+                    (started_) => {
+                        handle = started_;
+                        this.handle = started_;
+                        if (started_.ready) begin();
+                    },
+                    (err: unknown) => reject(new WorkerError(`Could not start the geometry worker: ${errorText(err)}`)),
+                );
+        });
         this.ready = ready;
         ready.catch(() => {
             if (this.ready === ready) this.ready = null;
@@ -326,13 +321,52 @@ class WorkerProcess {
         return ready;
     }
 
-    private kill(): void {
-        const proc = this.proc;
-        this.proc = null;
-        this.ready = null;
-        this.key = null;
-        proc?.kill("SIGKILL");
-        // A container outlives its CLI; its cleanup removes it.
-        if (proc && this.launched && !this.launched.watchMemory) this.launched.cleanup();
+    private onLine(line: string, begin: () => void): void {
+        let msg: { id: number | null; event?: string; result?: unknown; error?: { message: string; model?: unknown }; peak_mb?: number };
+        try {
+            msg = JSON.parse(line);
+        } catch {
+            this.log.warn(`[worker ${this.project}] non-protocol output: ${line.slice(0, 200)}`);
+            return;
+        }
+        if (msg.event === "ready") {
+            this.log.debug(`[worker ${this.project}] ready`);
+            begin();
+            return;
+        }
+        if (msg.id == null) return;
+        const p = this.pending.get(msg.id);
+        if (!p) return;
+        this.pending.delete(msg.id);
+        clearTimeout(p.timer);
+        // Over the limit between two checks: the job fails all the same, and the worker, still holding
+        // that memory, restarts before the next one.
+        if ((msg.peak_mb ?? 0) > this.options.memoryMb) {
+            p.reject(new WorkerError(this.memoryMessage()));
+            this.kill();
+        } else if (msg.error) p.reject(new WorkerError(msg.error.message, msg.error.model ?? msg.error));
+        else p.resolve(msg.result);
     }
+
+    /** Ends a worker that is already lost, with the job waiting for its result still waiting. */
+    private replace(handle: WorkerHandle): void {
+        if (this.handle === handle) {
+            this.handle = null;
+            this.ready = null;
+        }
+        this.replacing = true;
+        handle.stop();
+        this.replacing = false;
+    }
+
+    private kill(): void {
+        const handle = this.handle;
+        this.handle = null;
+        this.ready = null;
+        handle?.stop();
+    }
+}
+
+function errorText(err: unknown): string {
+    return err instanceof Error ? err.message : String(err);
 }

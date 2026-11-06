@@ -34,10 +34,11 @@ function defaultDataDir(appName: string): string {
     return path.join(setting("XDG_DATA_HOME") ?? path.join(os.homedir(), ".local", "share"), appName.toLowerCase());
 }
 
-/** How geometry workers start (sandbox.ts): macOS's sandbox where there is one, else directly; docker for hosting. */
-function sandboxMode(): "off" | "macos" | "docker" {
+/** How geometry workers start (sandbox.ts): macOS's sandbox where there is one, else directly; e2b for hosting. */
+function sandboxMode(): "off" | "macos" | "docker" | "e2b" {
     const mode = setting("INFILL_SANDBOX") ?? (process.platform === "darwin" && fs.existsSync("/usr/bin/sandbox-exec") ? "macos" : "off");
-    if (mode !== "off" && mode !== "macos" && mode !== "docker") throw new Error(`INFILL_SANDBOX must be off, macos or docker, not "${mode}"`);
+    if (mode !== "off" && mode !== "macos" && mode !== "docker" && mode !== "e2b")
+        throw new Error(`INFILL_SANDBOX must be off, macos, docker or e2b, not "${mode}"`);
     return mode;
 }
 
@@ -61,6 +62,8 @@ export const config = {
     port,
     host,
     publicUrl,
+    /** Reached from elsewhere than this machine, so whoever signs up runs code here (sandbox.ts refuses an unisolated sandbox). */
+    hosted: !LOOPBACK_HOSTS.includes(publicHost),
     /** Host names a request's Host header may carry: the public URL's, this machine's (the agent renderer), and INFILL_ALLOWED_HOSTS. */
     allowedHosts: new Set([publicHost, ...LOOPBACK_HOSTS, ...extraHosts]),
     /** The origin a request's Origin may name besides its own Host's (for a proxy that passes another Host). */
@@ -84,14 +87,16 @@ export const config = {
     /** Optional Chrome/Chromium binary for agent renders (default: installed Google Chrome). */
     chromePath: setting("INFILL_CHROME") ?? null,
     buildTimeoutMs: numberSetting("INFILL_BUILD_TIMEOUT_MS", 120_000),
-    /** Geometry workers: how many run at once (one job each), how they are sandboxed, and each one's memory limit. */
-    workers: numberSetting("INFILL_WORKERS", 2),
+    /** Geometry workers, one per project: how they are sandboxed, and each one's memory limit. */
     sandbox: sandboxMode(),
     workerMemoryMb: numberSetting("INFILL_WORKER_MEMORY_MB", 2048),
     /** With INFILL_SANDBOX=docker: the worker image, CPUs per container and the container runtime (runsc for gVisor). */
     workerImage: setting("INFILL_WORKER_IMAGE") ?? "infill-worker:dev",
     workerCpus: numberSetting("INFILL_WORKER_CPUS", 1),
     workerRuntime: setting("INFILL_WORKER_RUNTIME") ?? null,
+    /** With INFILL_SANDBOX=e2b: the template (npm run sandbox:template), and how long a sandbox stays on after its last job. */
+    e2bTemplate: setting("INFILL_E2B_TEMPLATE") ?? "infill-worker",
+    sandboxIdleMs: numberSetting("INFILL_SANDBOX_IDLE_MS", 30_000),
     /** Sign-in required (INFILL_SIGN_IN=1): the browser API needs a session. Off, every request is the built-in local user. */
     signIn: setting("INFILL_SIGN_IN") === "1",
     /** The public site at / (INFILL_SITE=1), for the hosted app. Off, / opens the projects. */

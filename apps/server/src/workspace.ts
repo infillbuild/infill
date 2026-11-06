@@ -177,6 +177,7 @@ export class Workspace {
             const to = await this.audience(projectId);
             await this.store.deleteProject(projectId);
             this.exports.removeProject(projectId);
+            this.geometry.discard(projectId);
             for (const key of [...this.undo.keys()]) if (key.startsWith(`${projectId}:`)) this.undo.delete(key);
             events.emit({ type: "project.deleted", projectId }, to);
             events.emit({ type: "projects.changed" }, to);
