@@ -1,6 +1,9 @@
-// Draws the hero's poster (src/assets/hero-poster.webp) from the real scene: the frame reduced motion shows, on the page's
-// own background, at twice its size on a wide screen. Run it again when the first model or the scene's look changes, against
-// a server showing the site, and put the size and caption it prints into HeroPrint.tsx. Needs Chrome and cwebp.
+// Draws the hero's posters (src/assets/hero-poster*.webp) from the real scene: the frame reduced motion shows, on the page's
+// own background, at twice its size on a wide screen and on a phone. Rendered rather than resized, because shrinking the
+// dither blurs its dots to grey, and near-lossless because the dots stay crisp and the background stays exact (a shifted
+// background would show as a box around the picture) while lines' soft edges compress far better. Run it again when the
+// first model or the scene's look changes, against a server showing the site, and put the sizes and caption it prints into
+// HeroPrint.tsx. Needs Chrome and cwebp.
 //   INFILL_SITE=1 npm start
 //   node apps/site/scripts/hero-poster.mjs [http://localhost:7777]
 import { execFileSync } from "node:child_process";
@@ -11,22 +14,31 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 
 const base = process.argv[2] ?? "http://localhost:7777";
-const out = path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/assets/hero-poster.webp");
-const png = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "hero-poster-")), "poster.png");
+const assets = path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/assets");
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hero-poster-"));
+const SCALE = 2;
+const POSTERS = [
+    { file: "hero-poster.webp", viewport: { width: 1350, height: 940 } },
+    { file: "hero-poster-phone.webp", viewport: { width: 430, height: 932 } },
+];
 
 const browser = await chromium.launch({ channel: "chrome", headless: true });
-const page = await browser.newPage({ viewport: { width: 1350, height: 940 }, deviceScaleFactor: 2, reducedMotion: "reduce" });
-await page.goto(base);
-const canvas = page.locator("figure canvas").first();
-await page.waitForFunction(() => document.querySelector("figure canvas")?.dataset.ready === "true");
-// The scene alone: no crop marks, no layer label, and not the old poster. A frame for the scene to settle.
-await page.addStyleTag({ content: ".crop-marks::before, .crop-marks::after { display: none } .crop-marks > div, .crop-marks > img { visibility: hidden }" });
-await page.waitForTimeout(500);
-await canvas.screenshot({ path: png });
-const box = await canvas.boundingBox();
-const readout = await page.locator("figure").first().locator("figcaption > div > span").last().textContent();
-await browser.close();
+for (const { file, viewport } of POSTERS) {
+    const page = await browser.newPage({ viewport, deviceScaleFactor: SCALE, reducedMotion: "reduce" });
+    await page.goto(base);
+    const canvas = page.locator("figure canvas").first();
+    await page.waitForFunction(() => document.querySelector("figure canvas")?.dataset.ready === "true");
+    // The scene alone: no crop marks, no layer label, and not the old poster. A frame for the scene to settle.
+    await page.addStyleTag({ content: ".crop-marks::before, .crop-marks::after { display: none } .crop-marks > :not(canvas) { visibility: hidden }" });
+    await page.waitForTimeout(500);
+    const png = path.join(tmp, `${file}.png`);
+    await canvas.screenshot({ path: png });
+    const readout = await page.locator("figure").first().locator("figcaption > div > span").last().textContent();
+    await page.close();
 
-execFileSync("cwebp", ["-quiet", "-lossless", "-z", "9", png, "-o", out]);
-console.log(`${out}: ${fs.statSync(out).size} bytes`);
-console.log(`POSTER_WIDTH = ${Math.round(box.width * 2)}, POSTER_HEIGHT = ${Math.round(box.height * 2)}, POSTER_READOUT = "${readout}"`);
+    const out = path.join(assets, file);
+    execFileSync("cwebp", ["-quiet", "-z", "9", "-near_lossless", "10", png, "-o", out]);
+    const header = fs.readFileSync(png);
+    console.log(`${file}: ${fs.statSync(out).size} bytes, ${header.readUInt32BE(16)} x ${header.readUInt32BE(20)}, caption "${readout}"`);
+}
+await browser.close();

@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import phonePosterUrl from "./assets/hero-poster-phone.webp";
 import posterUrl from "./assets/hero-poster.webp";
 import { SITE_MODELS, type SiteModel } from "./models";
 import { ModelNav } from "./ModelNav";
@@ -37,9 +38,14 @@ function placeCallout(callout: HTMLElement, label: HTMLElement, anchor: { right:
     callout.style.transform = `translate(${at.x}px, ${at.y}px)`;
 }
 
-/** The poster's size in pixels (twice the canvas on a wide screen), and what the caption says about the moment it shows. */
-const POSTER_WIDTH = 1159;
-const POSTER_HEIGHT = 1067;
+/**
+ * The posters' sizes in pixels (twice the canvas, on a wide screen and on a phone), and what the caption says about the
+ * moment they show. Phones get theirs by screen width, not srcset widths: at 3x, a browser choosing by pixels would take
+ * the big one, and the dither doesn't need the extra pixels.
+ */
+const POSTER = { width: 1160, height: 1068 };
+const PHONE_POSTER = { width: 724, height: 668 };
+const PHONE_POSTER_MEDIA = "(max-width: 480px)";
 const POSTER_READOUT = "LAYER 260 / 473 · 0.2 MM";
 
 const caption = (model: SiteModel, index: number) => `FIG. 0${index + 1} · ${model.name}`;
@@ -136,14 +142,10 @@ export function HeroPrint() {
                 />
                 {/* The scene as a picture (scripts/hero-poster.mjs), from the first paint until the scene is up: three.js
                     takes a moment to load, and a machine with no GPU keeps this until someone reaches for the scene. */}
-                <img
-                    src={posterUrl}
-                    alt=""
-                    width={POSTER_WIDTH}
-                    height={POSTER_HEIGHT}
-                    fetchPriority="high"
-                    className="pointer-events-none absolute inset-0 block size-full transition-opacity duration-300 peer-data-ready:opacity-0 motion-reduce:transition-none"
-                />
+                <picture className="pointer-events-none absolute inset-0 block size-full transition-opacity duration-300 peer-data-ready:opacity-0 motion-reduce:transition-none">
+                    <source media={PHONE_POSTER_MEDIA} srcSet={phonePosterUrl} {...PHONE_POSTER} />
+                    <img src={posterUrl} alt="" {...POSTER} fetchPriority="high" className="block size-full" />
+                </picture>
                 {/* The layer label: a dot on the contour, a leader line, and the label on a backing in the page's color, so it
                     reads over the print, its shadow or the wireframe. data-flip puts it left of the contour. All of it hangs
                     off a zero-size box and moves by transforms only (--lead is the leader's length in px), since it changes
