@@ -36,9 +36,9 @@ export function Privacy() {
             </p>
             <h3>What your agent does</h3>
             <p>
-                When you connect a coding agent, it signs in as you, and we keep a record of the tools it calls on each project and what they did, so it can
-                catch up on what changed and you can see what it did. We don't see your conversation with your agent, only the calls it makes to Infill. We also
-                store the sign-in tokens your agent uses.
+                When you connect a coding agent, it signs in as you, and we keep a record of every tool it calls: what it sent, what came back apart from
+                images, whether it worked and how long it took. We don't see your conversation with your agent, only the calls it makes to Infill. We also store
+                the sign-in tokens your agent uses.
             </p>
             <h3>Technical data</h3>
             <p>
