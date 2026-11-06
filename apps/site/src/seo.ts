@@ -7,24 +7,26 @@ export const SITE_URL = "https://infill.build";
 export const PAGES = {
     landing: {
         path: "/",
-        title: "Design your own 3D prints, no CAD skills needed | Infill",
-        shareTitle: "Design your own 3D prints, no CAD skills needed",
+        title: "Design Your Own 3D Prints, No CAD Skills Needed | Infill",
+        shareTitle: "Design Your Own 3D Prints, No CAD Skills Needed",
         imageAlt: "If you can describe it, you can print it. A phone stand part way through printing, with the Infill logo.",
         description: "Describe what you want to make, and your agent designs it as real CAD, checks that it prints and fits, and sends it to your slicer.",
     },
     privacy: {
         path: "/privacy",
-        title: "Privacy policy · Infill",
-        shareTitle: "Privacy policy",
-        imageAlt: "Privacy policy, with the Infill logo.",
-        description: "What Infill collects when you use infill.build, why, and what you can do about it.",
+        title: "Privacy Policy | Infill",
+        shareTitle: "Privacy Policy",
+        imageAlt: "Privacy Policy, with the Infill logo.",
+        description:
+            "What data Infill collects, from your account to your projects and agent activity, how it's used, who it's shared with, and how to delete it.",
     },
     terms: {
         path: "/terms",
-        title: "Terms of service · Infill",
-        shareTitle: "Terms of service",
-        imageAlt: "Terms of service, with the Infill logo.",
-        description: "The terms for using Infill at infill.build.",
+        title: "Terms of Service | Infill",
+        shareTitle: "Terms of Service",
+        imageAlt: "Terms of Service, with the Infill logo.",
+        description:
+            "The agreement for using Infill: who owns your designs, how they can be used, what you can't make, and what the print checks don't guarantee.",
     },
 };
 
@@ -142,6 +144,6 @@ Infill is a hosted CAD workbench for 3D printing at ${SITE_URL}. You connect an 
 ## Pages
 
 - [Home](${SITE_URL}/): what Infill is and how it works
-- [Privacy policy](${SITE_URL}/privacy)
-- [Terms of service](${SITE_URL}/terms)
+- [Privacy Policy](${SITE_URL}/privacy)
+- [Terms of Service](${SITE_URL}/terms)
 `;
