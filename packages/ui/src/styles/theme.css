@@ -1,0 +1,87 @@
+/* Infill's design system for Tailwind, shared by the website and the app: the brand values (tokens.css, generated from
+   ../tokens.ts), Geist and Geist Mono, shadcn's color names as utilities, the dark variant and the square node.
+   Import it right after "tailwindcss", and add an @source for the components you use (they live in ../components). */
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+@import "./tokens.css";
+
+/* Stand-ins with Geist's widths and vertical metrics, for the moment before it loads, so the swap doesn't rewrap the text
+   and move the page. Arial (or its metric twin on Linux) on most systems, Roboto on Android. */
+@font-face {
+    font-family: "Geist Fallback";
+    src: local("Arial"), local("Liberation Sans"), local("Helvetica Neue");
+    size-adjust: 104.76%;
+    ascent-override: 95.94%;
+    descent-override: 28.16%;
+    line-gap-override: 0%;
+}
+@font-face {
+    font-family: "Geist Fallback Android";
+    src: local("Roboto");
+    size-adjust: 104.99%;
+    ascent-override: 95.73%;
+    descent-override: 28.1%;
+    line-gap-override: 0%;
+}
+
+/* Dark below an element with the class: the app's whole page in dark mode, or one band of the website. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+    --color-background: var(--background);
+    --color-foreground: var(--foreground);
+    --color-card: var(--card);
+    --color-card-foreground: var(--card-foreground);
+    --color-popover: var(--popover);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-accent: var(--accent);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-muted: var(--muted);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-border: var(--border);
+    --color-input: var(--input);
+    --color-ring: var(--ring);
+    --color-primary: var(--primary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-secondary: var(--secondary);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-destructive: var(--destructive);
+    --color-brand: var(--brand);
+    --color-brand-text: var(--brand-text);
+    --color-node: var(--node);
+    --color-term: var(--term);
+    --color-term-ink: var(--term-ink);
+    --color-term-rule: var(--term-rule);
+    --color-success: var(--success);
+    --color-warning: var(--warning);
+    --radius-sm: calc(var(--radius) - 4px);
+    --radius-md: calc(var(--radius) - 2px);
+    --radius-lg: var(--radius);
+    --radius-xl: var(--radius);
+    --radius-2xl: calc(var(--radius) * 1.8);
+    --radius-3xl: calc(var(--radius) * 2.2);
+    --radius-4xl: calc(var(--radius) * 2.6);
+    --font-sans: var(--typeface-sans);
+    --font-mono: var(--typeface-mono);
+}
+
+/* A square node at a cell's top left corner, where its rules cross. */
+@utility cell-node {
+    position: relative;
+    &::before {
+        content: "";
+        position: absolute;
+        z-index: 1;
+        top: -4px;
+        left: -4px;
+        width: 7px;
+        height: 7px;
+        background: var(--node);
+    }
+}
+
+@layer base {
+    * {
+        border-color: var(--border);
+    }
+}

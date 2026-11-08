@@ -55,7 +55,7 @@
             }
         },
         {
-            "files": ["apps/web/src/components/ui/**"],
+            "files": ["packages/ui/src/components/**"],
             "rules": {
                 "react/only-export-components": "off"
             }

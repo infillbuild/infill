@@ -4,5 +4,6 @@ worker/uv.lock
 skills-lock.json
 .agents/skills/
 apps/web/src/routeTree.gen.ts
+packages/ui/src/styles/tokens.css
 **/dist/
 **/.venv/

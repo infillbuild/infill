@@ -1,52 +1,18 @@
-/* The public site's styles: Tailwind with a theme of its own, separate from the app's (apps/web/src/index.css). It only
-   scans this package, so none of the app's classes end up here and the two never affect each other. */
+/* The public site's styles: Tailwind with Infill's shared theme (packages/ui: brand values, Geist, the color names the
+   app uses too) and a few values of its own. It only scans this package and the shared components it uses, so none of
+   the app's classes end up here. */
 @import "tailwindcss" source(none);
-@import "@fontsource-variable/geist";
-@import "@fontsource-variable/geist-mono";
+@import "@infill/ui/theme.css";
 
 @source "./";
-
-/* Stand-ins with Geist's widths and vertical metrics, for the moment before it loads, so the swap doesn't rewrap the text
-   and move the page. Arial (or its metric twin on Linux) on most systems, Roboto on Android. */
-@font-face {
-    font-family: "Geist Fallback";
-    src: local("Arial"), local("Liberation Sans"), local("Helvetica Neue");
-    size-adjust: 104.76%;
-    ascent-override: 95.94%;
-    descent-override: 28.16%;
-    line-gap-override: 0%;
-}
-@font-face {
-    font-family: "Geist Fallback Android";
-    src: local("Roboto");
-    size-adjust: 104.99%;
-    ascent-override: 95.73%;
-    descent-override: 28.1%;
-    line-gap-override: 0%;
-}
+/* The shared components the site uses, and nothing else of the package. */
+@source "../../../packages/ui/src/components/button.tsx";
 
 /* A drawing sheet: cool grey ground, hairline rules with square nodes where they cross, ink, one blue. Light only, with
-   one dark band (the agent's terminal). */
+   one dark band (the agent's terminal), which takes the shared dark values through the `dark` class. */
 @theme {
-    --color-ground: #eef0f2;
-    --color-cell: #f6f7f8;
-    --color-rule: #cdd2d8;
-    --color-node: #9aa2ad;
-    --color-ink: #15181c;
-    --color-ink-hover: #2a2f36;
-    --color-muted: #5b636e;
-    --color-accent: oklch(0.62 0.17 258);
-    --color-dark: #111418;
-    --color-dark-rule: #2a3038;
-    --color-dark-ink: #e6e9ec;
-    --color-dark-muted: #8a929c;
-    --color-dark-accent: oklch(0.68 0.15 258);
-    --color-term: #0b0d10;
     --color-term-dot: #3a414a;
     --color-term-path: #5c646e;
-
-    --font-sans: "Geist Variable", "Geist Fallback", "Geist Fallback Android", "Helvetica Neue", Arial, sans-serif;
-    --font-mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
 
     --container-sheet: 1200px;
     /* A section's inner side padding, also used to let the wordmark run edge to edge. */
@@ -71,7 +37,7 @@
     }
     a:focus-visible,
     button:focus-visible {
-        outline: 2px solid var(--color-accent);
+        outline: 2px solid var(--brand);
         outline-offset: 3px;
     }
 }
@@ -83,7 +49,7 @@
     -webkit-background-clip: text;
     box-decoration-break: clone;
     -webkit-box-decoration-break: clone;
-    background-image: repeating-linear-gradient(to bottom, var(--color-accent) 0 0.04em, transparent 0.04em 0.075em);
+    background-image: repeating-linear-gradient(to bottom, var(--brand) 0 0.04em, transparent 0.04em 0.075em);
 }
 
 /* Square nodes where a section's top rule meets the sheet's rails. */
@@ -96,7 +62,7 @@
         top: -4px;
         width: 7px;
         height: 7px;
-        background: var(--color-node);
+        background: var(--node);
     }
     &::before {
         left: -4px;
@@ -116,27 +82,13 @@
         bottom: -4px;
         width: 7px;
         height: 7px;
-        background: var(--color-node);
+        background: var(--node);
     }
     &::before {
         left: -4px;
     }
     &::after {
         right: -4px;
-    }
-}
-
-/* A node at a grid cell's top left corner. */
-@utility cell-node {
-    position: relative;
-    &::before {
-        content: "";
-        position: absolute;
-        top: -4px;
-        left: -4px;
-        width: 7px;
-        height: 7px;
-        background: var(--color-node);
     }
 }
 
@@ -149,7 +101,7 @@
         position: absolute;
         width: 14px;
         height: 14px;
-        border: 0 solid var(--color-ink);
+        border: 0 solid var(--foreground);
         pointer-events: none;
     }
     &::before {
@@ -173,20 +125,20 @@
     max-width: 68ch;
     font-size: 16px;
     line-height: 1.65;
-    color: var(--color-muted);
+    color: var(--muted-foreground);
     & h2 {
         margin-top: 22px;
         font-size: 21px;
         line-height: 1.25;
         font-weight: 700;
-        color: var(--color-ink);
+        color: var(--foreground);
     }
     & h3 {
         margin-top: 6px;
-        font: 500 11px/1.4 var(--font-mono);
+        font: 500 11px/1.4 var(--typeface-mono);
         letter-spacing: 0.08em;
         text-transform: uppercase;
-        color: var(--color-ink);
+        color: var(--foreground);
     }
     & ul {
         display: grid;
@@ -203,10 +155,10 @@
         top: calc(0.825em - 2.5px);
         width: 5px;
         height: 5px;
-        background: var(--color-node);
+        background: var(--node);
     }
     & a {
-        color: var(--color-ink);
+        color: var(--foreground);
         text-decoration: underline;
         text-underline-offset: 3px;
     }

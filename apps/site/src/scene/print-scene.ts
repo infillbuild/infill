@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import * as tokens from "@infill/ui/tokens";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
@@ -16,8 +17,8 @@ import { contourAt, creasesOf, type MeshAsset, type PartAsset } from "./mesh-ass
 // as seen from the light into a small mask (its own render layer), and the ground dithers where that mask covers it.
 
 export type Palette = { ink: string; hidden: string; accent: string };
-export const LIGHT: Palette = { ink: "#15181c", hidden: "#9aa2ad", accent: "#3d84ea" };
-export const DARK: Palette = { ink: "#e6e9ec", hidden: "#4a525c", accent: "#5a98f3" };
+export const LIGHT: Palette = { ink: tokens.light.foreground, hidden: tokens.light.node, accent: tokens.hex(tokens.light.brand) };
+export const DARK: Palette = { ink: tokens.dark.foreground, hidden: tokens.dark.node, accent: tokens.hex(tokens.dark.brand) };
 
 export type Frame = {
     /**

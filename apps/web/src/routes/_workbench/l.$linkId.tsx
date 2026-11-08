@@ -1,7 +1,7 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { Placeholder } from "@/components/Placeholder";
-import { Button } from "@/components/ui/button";
+import { Button } from "@infill/ui/components/button";
 import { ApiError } from "@/api/client";
 import { linkQuery } from "@/api/links";
 import { load } from "@/api/load";

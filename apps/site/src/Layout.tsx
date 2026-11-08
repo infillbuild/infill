@@ -12,25 +12,31 @@ export const APP_URL = "/projects";
 /** Every page of the site: the sticky header, the drawing sheet with the page in it, and the footer. */
 export function SiteLayout({ children }: { children: ReactNode }) {
     return (
-        <div className="min-h-full bg-ground font-sans text-base leading-[1.6] text-ink antialiased">
-            <Frame as="header" className="sticky top-[env(safe-area-inset-top,0px)] z-10 border-b border-rule bg-ground">
+        <div className="min-h-full bg-background font-sans text-base leading-[1.6] text-foreground antialiased">
+            <Frame as="header" className="sticky top-[env(safe-area-inset-top,0px)] z-10 border-b border-border bg-background">
                 <Sheet className="rail-nodes-bottom flex items-center justify-between gap-4 px-gutter py-3.5">
-                    <a href="/" className="inline-flex items-center gap-2 text-ink no-underline" aria-label="Infill">
+                    <a href="/" className="inline-flex items-center gap-2 text-foreground no-underline" aria-label="Infill">
                         <img src={logo} alt="" className="size-[22px]" />
                         <svg viewBox={LETTERS_VIEWBOX} aria-hidden="true" className="block h-[17px] w-auto fill-current">
                             <path d={LETTERS} />
                         </svg>
                     </a>
                     <nav className="flex items-center gap-1" aria-label="Site">
-                        <ButtonLink variant="nav" size="sm" href={REPO_URL} external className="gap-[7px]" aria-label="Infill on GitHub (opens in a new tab)">
+                        <ButtonLink
+                            variant="ghost"
+                            href={REPO_URL}
+                            external
+                            className="gap-[7px] text-muted-foreground max-[560px]:px-2"
+                            aria-label="Infill on GitHub (opens in a new tab)"
+                        >
                             <GitHubIcon />
                             {/* The mark alone on phones, so the header stays on one line. */}
                             <span className="max-[560px]:hidden">GitHub</span>
                         </ButtonLink>
-                        <ButtonLink variant="nav" size="sm" href={APP_URL}>
+                        <ButtonLink variant="ghost" href={APP_URL} className="text-muted-foreground max-[560px]:px-2">
                             Sign in
                         </ButtonLink>
-                        <ButtonLink size="sm" href={APP_URL} className="ml-2">
+                        <ButtonLink href={APP_URL} className="ml-2">
                             Start making
                         </ButtonLink>
                     </nav>
@@ -40,7 +46,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
                 <Sheet>{children}</Sheet>
             </Frame>
             <Frame as="footer">
-                <Sheet className="flex flex-wrap justify-between gap-3 border-t border-rule px-gutter py-[22px] text-[13px] text-muted">
+                <Sheet className="flex flex-wrap justify-between gap-3 border-t border-border px-gutter py-[22px] text-[13px] text-muted-foreground">
                     <span>© Infill</span>
                     <nav className="flex flex-wrap gap-x-5 gap-y-1.5" aria-label="Legal">
                         <TextLink href="/privacy">Privacy</TextLink>

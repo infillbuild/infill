@@ -4,7 +4,7 @@ import { ISO_CORNERS, isoDirection, type ViewName } from "@infill/scene";
 import { Maximize } from "lucide-react";
 import { FloatingBar } from "@/components/floating-bar";
 import { WithTooltip } from "@/components/WithTooltip";
-import { Button } from "@/components/ui/button";
+import { Button } from "@infill/ui/components/button";
 
 // The axis colors of the agent's renders (packages/scene/src/render.ts). Clicking an end puts the camera on that side.
 const AXES = [

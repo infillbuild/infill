@@ -1,4 +1,4 @@
-import { cva, type VariantProps } from "class-variance-authority";
+import { Button } from "@infill/ui/components/button";
 import type { ComponentProps } from "react";
 import { cn } from "./cn";
 
@@ -9,34 +9,18 @@ export function Anchor({ external, ...props }: ComponentProps<"a"> & { external?
 
 /** A quiet link in running text around the sheet (the footer): muted, ink on hover. */
 export function TextLink({ className, ...props }: ComponentProps<typeof Anchor>) {
-    return <Anchor className={cn("no-underline hover:text-ink", className)} {...props} />;
+    return <Anchor className={cn("no-underline hover:text-foreground", className)} {...props} />;
 }
 
-const buttonVariants = cva(
-    // A row, so an icon next to the label sits on the text's center line. Square, like the rest of the sheet.
-    "group/button inline-flex items-center justify-center gap-2 border font-sans font-medium whitespace-nowrap no-underline [&_svg]:shrink-0",
-    {
-        variants: {
-            variant: {
-                /** Solid ink: the call to action. */
-                solid: "border-ink bg-ink text-ground hover:bg-ink-hover",
-                /** Outlined, with no fill until hover. */
-                ghost: "border-ink bg-transparent text-ink hover:bg-cell",
-                /** A header link: no border, a fill only on hover. */
-                nav: "border-transparent text-muted hover:bg-ink/7 hover:text-ink",
-            },
-            // The line height comes after the font size: tailwind-merge takes a font size to reset it.
-            size: {
-                md: "px-5 py-[13px] text-[15px] leading-none",
-                sm: "px-3.5 py-[9px] text-sm leading-none",
-            },
-        },
-        compoundVariants: [{ variant: "nav", size: "sm", className: "px-3 max-[560px]:px-2" }],
-        defaultVariants: { variant: "solid", size: "md" },
-    },
-);
-
-/** A link that looks like a button. Every button on the site goes somewhere, so they are all links. */
-export function ButtonLink({ variant, size, className, ...props }: ComponentProps<typeof Anchor> & VariantProps<typeof buttonVariants>) {
-    return <Anchor className={cn(buttonVariants({ variant, size }), className)} {...props} />;
+/**
+ * A link that looks like a button: the Button shared with the app (packages/ui), drawing an <a>. Every button on the site
+ * goes somewhere. It points, like everything you can click on the site; the app's buttons keep the arrow.
+ */
+export function ButtonLink({
+    href,
+    external,
+    className,
+    ...props
+}: Omit<ComponentProps<typeof Button>, "render" | "nativeButton" | "className"> & { href: string; external?: boolean; className?: string }) {
+    return <Button nativeButton={false} render={<Anchor href={href} external={external} />} className={cn("cursor-pointer", className)} {...props} />;
 }

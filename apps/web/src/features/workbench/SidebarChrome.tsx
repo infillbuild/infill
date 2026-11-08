@@ -8,7 +8,7 @@ import { AlertTriangle, ArrowLeft, Check, ChevronDown, Download, ExternalLink, L
 import { toast } from "sonner";
 import { projectListQuery, useRenameProject } from "@/api/projects";
 import { WithTooltip } from "@/components/WithTooltip";
-import { Button } from "@/components/ui/button";
+import { Button } from "@infill/ui/components/button";
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -17,8 +17,8 @@ import {
     DropdownMenuLabel,
     DropdownMenuSeparator,
     DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Spinner } from "@/components/ui/spinner";
+} from "@infill/ui/components/dropdown-menu";
+import { Spinner } from "@infill/ui/components/spinner";
 import { DeleteProjectDialog } from "@/features/projects/DeleteProjectDialog";
 
 /** The top of the left panel: the way back and the project. As tall as the bar atop the right panel, so the two line up. */

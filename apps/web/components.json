@@ -5,15 +5,15 @@
     "tsx": true,
     "tailwind": {
         "config": "",
-        "css": "src/index.css",
+        "css": "../../packages/ui/src/styles/theme.css",
         "baseColor": "mist",
         "cssVariables": true,
         "prefix": ""
     },
     "aliases": {
         "components": "@/components",
-        "utils": "@/lib/utils",
-        "ui": "@/components/ui",
+        "utils": "@infill/ui/lib/utils",
+        "ui": "@infill/ui/components",
         "lib": "@/lib",
         "hooks": "@/lib/hooks"
     },

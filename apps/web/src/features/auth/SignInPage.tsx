@@ -5,10 +5,10 @@ import type { SignInProvider } from "@infill/schemas";
 import { configQuery } from "@/api/app";
 import { oauthClient, oauthQuery, signIn, signInWith, signUp } from "@/api/auth";
 import { errorMessage } from "@/api/client";
-import { Button } from "@/components/ui/button";
-import { Field, FieldError, FieldGroup, FieldLabel, FieldSeparator } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
-import { Spinner } from "@/components/ui/spinner";
+import { Button } from "@infill/ui/components/button";
+import { Field, FieldError, FieldGroup, FieldLabel, FieldSeparator } from "@infill/ui/components/field";
+import { Input } from "@infill/ui/components/input";
+import { Spinner } from "@infill/ui/components/spinner";
 import { AuthCard, clientLabel } from "@/features/auth/AuthCard";
 
 const PROVIDERS: Record<SignInProvider, string> = { github: "GitHub", google: "Google" };

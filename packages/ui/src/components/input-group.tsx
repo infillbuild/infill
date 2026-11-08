@@ -2,11 +2,11 @@
 
 import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
-import { cn } from "@/lib/utils";
+import { cn } from "@infill/ui/lib/utils";
 
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import { Button } from "@infill/ui/components/button";
+import { Input } from "@infill/ui/components/input";
+import { Textarea } from "@infill/ui/components/textarea";
 
 // Infill: `size="sm"` is the panel density (28 px tall, 12 px text) next to the 36 px form default.
 function InputGroup({ className, size = "default", ...props }: React.ComponentProps<"div"> & { size?: "default" | "sm" }) {

@@ -1,5 +1,5 @@
 import { Slider as SliderPrimitive } from "@base-ui/react/slider";
-import { cn } from "@/lib/utils";
+import { cn } from "@infill/ui/lib/utils";
 
 function Slider({ className, defaultValue, value, min = 0, max = 100, "aria-label": ariaLabel, ...props }: SliderPrimitive.Root.Props) {
     // Infill: a single number is one thumb (upstream treats it as a range), and the label goes on the thumbs, where Base UI wants it.

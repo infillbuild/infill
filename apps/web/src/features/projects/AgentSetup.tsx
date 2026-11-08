@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Bot, Check, Copy } from "lucide-react";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@infill/ui/components/empty";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@infill/ui/components/input-group";
 import { cn } from "@/lib/utils";
 
 const commandFor = (mcpUrl: string) => `claude mcp add --transport http infill ${mcpUrl}`;

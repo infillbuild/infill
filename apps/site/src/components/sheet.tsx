@@ -11,5 +11,5 @@ export function Frame({ as: Tag = "div", className, ...props }: ComponentProps<"
 
 /** The drawing sheet: a centered column between two hairline rails. */
 export function Sheet({ className, ...props }: ComponentProps<"div">) {
-    return <div className={cn("mx-auto max-w-sheet border-x border-rule", className)} {...props} />;
+    return <div className={cn("mx-auto max-w-sheet border-x border-border", className)} {...props} />;
 }

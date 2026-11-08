@@ -151,10 +151,10 @@ export function HeroPrint() {
                     off a zero-size box and moves by transforms only (--lead is the leader's length in px), since it changes
                     as the model turns: laying anything out for it would count as the page shifting. */}
                 <div ref={callout} className="group pointer-events-none absolute top-0 left-0 will-change-transform" hidden>
-                    <i className="absolute -top-[3.5px] -left-[3.5px] size-[7px] rounded-full bg-accent" />
-                    <i className="absolute top-0 left-0 h-px w-[34px] origin-left [translate:4px_0] [scale:calc(var(--lead,34)/34)_1] bg-accent group-data-flip:[translate:-4px_0] group-data-flip:[scale:calc(var(--lead,34)/-34)_1]" />
-                    <span className="absolute top-0 left-0 [translate:calc(var(--lead,34)*1px+6px)_-50%] font-mono text-[11px] font-medium tracking-[0.06em] whitespace-nowrap text-accent group-data-flip:[translate:calc(-100%-var(--lead,34)*1px-6px)_-50%]">
-                        <b ref={label} className="block bg-ground px-1 py-0.5 font-[inherit]" />
+                    <i className="absolute -top-[3.5px] -left-[3.5px] size-[7px] rounded-full bg-brand" />
+                    <i className="absolute top-0 left-0 h-px w-[34px] origin-left [translate:4px_0] [scale:calc(var(--lead,34)/34)_1] bg-brand group-data-flip:[translate:-4px_0] group-data-flip:[scale:calc(var(--lead,34)/-34)_1]" />
+                    <span className="absolute top-0 left-0 [translate:calc(var(--lead,34)*1px+6px)_-50%] font-mono text-[11px] font-medium tracking-[0.06em] whitespace-nowrap text-brand group-data-flip:[translate:calc(-100%-var(--lead,34)*1px-6px)_-50%]">
+                        <b ref={label} className="block bg-background px-1 py-0.5 font-[inherit]" />
                     </span>
                 </div>
             </div>

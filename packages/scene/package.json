@@ -8,6 +8,7 @@
         ".": "./src/index.ts"
     },
     "dependencies": {
+        "@infill/ui": "*",
         "three": "^0.186.1"
     }
 }
