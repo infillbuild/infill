@@ -1,10 +1,10 @@
-# Hosting Infill: Status and Path
+# Hosting Infill
 
 Companion to [architecture.md](architecture.md) (§7 compares local and hosted) and [concept-brief.md](concept-brief.md).
 
-Infill is headed to be a hosted, multi-user app: accounts first, then sharing and a community of models whose public pages are rendered on the server so search engines index them. Today it runs on localhost; since step 1, every project has an owner and sign-in can be required. Local mode stays: it is the hosted server running for one user, the same code with a single built-in user.
+Infill is a hosted, multi-user app at [infill.build](https://infill.build): accounts, projects that only their owner sees, agents that sign in over OAuth, and model code in a sandbox per project. Sharing and a community of models whose public pages are rendered on the server come next. A server on your own machine is the same code, which can run for one built-in user without sign-in.
 
-This document says where the code stands (assessed 2026-10-25, updated as steps land) and the five steps to get there, in order.
+This document says where the code stands, the five steps that took it from a local app to infill.build (planned 2026-10-25, recorded as they landed), and what's left.
 
 ## 1. Where the code stands
 
@@ -20,7 +20,7 @@ This document says where the code stands (assessed 2026-10-25, updated as steps 
 
 ### Not ready
 
-- **Storage.** File snapshots and meshes are JSON in the database, which is one SQLite file: a deployment needs a disk that outlives the server and continuous backups. Exports are files in the data folder (`exports/<project>/<token>/`), served by the app server; object storage with signed URLs can take them over.
+- **Storage.** File snapshots and meshes are JSON in the database, which is one SQLite file on a volume that outlives deployments, copied every night (`deploy/backup.sh`, 14 days kept), so the newest copy can be up to a day old. Exports are files in the data folder (`exports/<project>/<token>/`), served by the app server; object storage with signed URLs can take them over.
 - **One server process.** Per-project build locks and undo stacks are in-memory maps in `Workspace`, events go through an in-process bus, and the worker caches the last build. The MCP endpoint keeps no session, but the server as a whole does, so only one instance can run. That is enough for a first launch.
 - **Agent renders.** Headless Chrome through `playwright-core`. Hosted containers have no GPU; neither does CI, where Google Chrome renders the smoke test's images in software, complete (they are kept as an artifact of each run).
 - **Agent renders in production.** Chromium runs in the app's container, next to the database, one render at a time. A shared render service of its own (no secrets, no network, a mesh in and a PNG out) is the next step.
@@ -61,7 +61,7 @@ The order puts the changes that touch the most code first, while they are still 
 
 **Done when:** meshes and exports are behind the blob interface, and the schema and queries are portable (the rules in architecture.md, under Store).
 
-### Step 3: Isolate the worker (prototype done 2026-11-01)
+### Step 3: Isolate the worker (done 2026-11-06)
 
 **Why early:** every build and `query` runs code an agent wrote. How it is isolated decides the hosting provider and the cost of a build, and it is the part most likely to surprise.
 
@@ -102,7 +102,7 @@ Before this step (one worker started through `uv run`, no sandbox) builds and pr
 
 **The options for hosting:**
 
-- **Containers on the app's host** (the `docker` launcher, Docker's default seccomp profile): what the prototype runs. Cheap and fast, the same image everywhere, but every worker shares the host kernel, so a kernel bug is an escape.
+- **Containers on the app's host** (the `docker` launcher, Docker's default seccomp profile). Cheap and fast, the same image everywhere, but every worker shares the host kernel, so a kernel bug is an escape.
 - **Containers with gVisor** (`runsc` as the container runtime, or `runsc do` without Docker): a kernel in user space between the worker and the host, the same image and launcher (`INFILL_WORKER_RUNTIME=runsc`). Syscall- and I/O-heavy work gets slower; our workers mostly compute. Measured in CI on a Linux host (above): about a fifth slower than plain containers. It needs a Linux host where gVisor can be installed, or a platform that runs on it.
 - **Firecracker microVMs:** a kernel per worker, the strongest isolation of the three; a VM boots in a fraction of a second, but each worker then pays Python and OCCT's start (about 1.5 s here) and its own memory, so they have to stay warm per active user. Needs KVM (bare metal or nested virtualization) or a platform built on it.
 - **A hosted sandbox service:** someone else runs the VMs, billed per second, but every call crosses the network, and a preview's mesh is a few hundred KB to MBs, which a slider drag (about 170 ms now) would feel.
@@ -124,7 +124,7 @@ Before this step (one worker started through `uv run`, no sandbox) builds and pr
 
 **Left:**
 
-- in production the app server starts workers through the host's container runtime (the Docker socket, or a pod API), not a local Docker CLI; that is part of step 5
+- the `docker` fallback starts workers through a local Docker CLI; in production it would need the host's container runtime (the Docker socket, or a pod API)
 - outside containers the memory watch polls, so a very fast allocation can go past the limit (by up to what it allocates in 250 ms) before it is stopped; the job still fails. Containers enforce theirs exactly
 - warm workers per active user (today: per server), when there are enough users that two workers aren't enough
 
@@ -136,11 +136,6 @@ Before this step (one worker started through `uv run`, no sandbox) builds and pr
 - **Export links** (`exports.ts`): every export is a file in `exports/<project>/<token>/`, with a link (`/api/exports/<project>/<token>/<name>`) that needs no session, since Bambu Studio and agents fetch it, and expires after a day. The `export` tool returns it; `POST /api/projects/:id/exports` makes one for the browser. Deleting a project removes its exports.
 - **Slicer handoff,** one way everywhere (since 2026-11-01; before, a server on the user's Mac opened the app itself with `open -a`, a second path): the browser opens Bambu Studio's link to an export (`bambustudioopen://<url>` on macOS, `bambustudio://open?file=<url>` on Windows and Linux; the forms are from Bambu Studio's source), and `open_in_slicer` gives the agent those links for the user. Bambu Studio downloads the file and asks whether to trust a site that isn't MakerWorld.
 - **Presets with the server:** the worker image carries Bambu Studio's system presets from a pinned release (v02.08.02.61, from its repository at build time), so a hosted 3MF export is a Bambu Studio project.
-
-**Left:**
-
-- sign-in for people: the methods (social or magic link rather than passwords; email and password sign-up is open while sign-in is required, for now), real sign-in and consent pages, and the guard in the `_workbench` layout. The API and WebSocket already check the session (step 1).
-- remote MCP with OAuth, so Claude Code connects as the user: the setup from the sign-in test (§4) with real sign-in and consent pages, and a choice about whether to keep answering 2025-era clients
 
 **Landed (sign-in, 2026-11-01):**
 
@@ -155,9 +150,11 @@ Before this step (one worker started through `uv run`, no sandbox) builds and pr
 - sign-up is open to anyone who can reach the server; invitations or an allow-list before a public launch
 - the server fetches its own JWKS through the public URL to check access tokens (cached for a while); a deployment has to be able to reach itself there
 
-**Done when:** you can sign in at a non-localhost URL, connect Claude Code over OAuth, and export or open a plate in the slicer from another machine. Everything is in place; it gets tried for real with the staging deployment (step 5).
+**Done when:** you can sign in at a non-localhost URL, connect Claude Code over OAuth, and export or open a plate in the slicer from another machine. Sign-in and MCP over OAuth work on infill.build.
 
 ### Step 5: Deploy
+
+infill.build runs on one VPS: the app container behind Caddy and Cloudflare, workers in E2B ([deploy/](../deploy/README.md)).
 
 - one container image: Node and Chromium with software rendering ([deploy/](../deploy/README.md))
 - SQLite on a disk that outlives deployments, with continuous backups (Litestream to object storage, or scheduled `VACUUM INTO` copies); object storage for meshes and exports; the worker sandboxes from step 3
@@ -166,9 +163,11 @@ Before this step (one worker started through `uv run`, no sandbox) builds and pr
 
 **Landed:** CI (`.github/workflows/ci.yml`, 2026-11-01) on every pull request and push to `main`: typecheck, lint, format and the web build; `owners`, `check-docs`, then `smoke` and `ui-smoke` against a server of its own; and the worker image's isolation test in containers and again in gVisor. On `main`, once those pass, CI builds the app image, starts it with the real compose file and pushes it to GHCR, and `deploy/deploy.sh` pulls it on the server.
 
+**Landed (production, 2026-11):** infill.build serves from that image, with the data on a Docker volume, a consistent copy of the database every night (`VACUUM INTO`, checked, kept 14 days), Google sign-in only, and the E2B template built from the same commit. `deploy/README.md` has setup, deploys, rollbacks and restores.
+
 **Done when:** a deployment runs the smoke tests against itself.
 
-## 3. After the five steps
+## 3. What's left
 
 - **Public model pages:** the community, server-rendered on the same origin, beside the client-only workbench.
 - **Sharing and remixing,** the built-in agent and cost controls (see the concept brief).
