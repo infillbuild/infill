@@ -113,7 +113,7 @@ function PrinterPicker({ variant, title, current, parts, save, confirmLabel, des
                     <Printer className="size-3.5 text-muted-foreground" /> {title}
                 </div>
             )}
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2">
                 {summary}
                 <Button variant="outline" size="sm" onClick={start}>
                     Change
