@@ -12,11 +12,15 @@ export function TextLink({ className, ...props }: ComponentProps<typeof Anchor>)
     return <Anchor className={cn("no-underline hover:text-foreground", className)} {...props} />;
 }
 
-/** A link that looks like a button: the Button shared with the app (packages/ui), drawing an <a>. Every button on the site goes somewhere. */
+/**
+ * A link that looks like a button: the Button shared with the app (packages/ui), drawing an <a>. Every button on the site
+ * goes somewhere. It points, like everything you can click on the site; the app's buttons keep the arrow.
+ */
 export function ButtonLink({
     href,
     external,
+    className,
     ...props
-}: Omit<ComponentProps<typeof Button>, "render" | "nativeButton"> & { href: string; external?: boolean }) {
-    return <Button nativeButton={false} render={<Anchor href={href} external={external} />} {...props} />;
+}: Omit<ComponentProps<typeof Button>, "render" | "nativeButton" | "className"> & { href: string; external?: boolean; className?: string }) {
+    return <Button nativeButton={false} render={<Anchor href={href} external={external} />} className={cn("cursor-pointer", className)} {...props} />;
 }
