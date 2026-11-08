@@ -13,31 +13,31 @@ export type Vec3 = [number, number, number];
 export const PART_PALETTE = ["#4C8BF5", "#F59E0B", "#10B981", "#EF4444", "#8B5CF6", "#EC4899"];
 
 /**
- * Neutrals of the plate, grid, edges and guides: the web app's color tokens (shadcn's "mist" greys, apps/web/src/index.css)
+ * Neutrals of the plate, grid, edges and guides: the web app's color tokens (the website's greys, apps/web/src/index.css)
  * at the lightness each one needs. three.js can't read CSS variables, and the agent's renders use the same colors.
  */
 const THEMES = {
     light: {
-        plate: "#e7ebec",
-        gridMinor: "#d6dcde",
-        gridMajor: "#c0c9cb",
-        plateEdge: "#b4bec1",
-        edges: "#0c1618",
+        plate: "#e6e9ec",
+        gridMinor: "#d7dbe0",
+        gridMajor: "#c3c9d0",
+        plateEdge: "#9aa2ad",
+        edges: "#15181c",
         edgeOpacity: 0.7,
         shadow: 0.16,
-        cap: "#768488",
-        guide: "#a5afb2",
+        cap: "#767e89",
+        guide: "#767e89",
     },
     dark: {
-        plate: "#1a2022",
-        gridMinor: "#283235",
-        gridMajor: "#374245",
-        plateEdge: "#445154",
-        edges: "#030708",
+        plate: "#191d22",
+        gridMinor: "#252a31",
+        gridMajor: "#343a42",
+        plateEdge: "#4a525c",
+        edges: "#050608",
         edgeOpacity: 0.8,
         shadow: 0.35,
-        cap: "#546367",
-        guide: "#536266",
+        cap: "#545c66",
+        guide: "#8a929c",
     },
 } as const;
 
@@ -1014,7 +1014,7 @@ function infiniteGrid(minor: string, major: string, center: THREE.Vector2, fade:
 function guideLabel(text: string, at: THREE.Vector3, theme: Theme): THREE.Sprite | null {
     if (typeof document === "undefined") return null;
     const scale = 2;
-    const font = `400 ${11 * scale}px ui-sans-serif, -apple-system, system-ui, sans-serif`;
+    const font = `400 ${11 * scale}px "Geist Mono Variable", ui-monospace, Menlo, monospace`;
     const canvas = document.createElement("canvas");
     const ctx = canvas.getContext("2d")!;
     ctx.font = font;

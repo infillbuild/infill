@@ -32,15 +32,12 @@ export function AgentSetup({ mcpUrl }: { mcpUrl: string }) {
 /** The same setup step as one row above the projects, for adding the agent to another client. */
 export function AgentSetupCard({ mcpUrl }: { mcpUrl: string }) {
     return (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border bg-brand/5 px-4 py-3 dark:bg-brand/10">
-            <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand/12 text-brand">
-                <Bot className="size-4" />
-            </div>
+        <div className="cell-node flex flex-wrap items-center gap-x-4 gap-y-2 border bg-card px-4 py-3">
             <div className="min-w-0 flex-1 basis-64">
-                <p className="text-sm font-medium">Your agent builds parts here</p>
+                <p className="text-sm font-semibold tracking-[-0.01em]">Your agent builds parts here</p>
                 <p className="text-xs text-muted-foreground">Projects it creates over MCP appear in this list. Add Infill to another client with:</p>
             </div>
-            <CopyCommand command={commandFor(mcpUrl)} className="max-w-md flex-1 basis-80" />
+            <CopyCommand command={commandFor(mcpUrl)} className="max-w-lg flex-1 basis-80" />
         </div>
     );
 }
@@ -48,11 +45,12 @@ export function AgentSetupCard({ mcpUrl }: { mcpUrl: string }) {
 function CopyCommand({ command, className }: { command: string; className?: string }) {
     const [copied, setCopied] = useState(false);
     return (
-        <InputGroup className={cn("bg-card", className)}>
-            <InputGroupInput readOnly value={command} aria-label="Command to add Infill to Claude Code" className="font-mono text-xs" />
+        <InputGroup className={cn("border-term-rule bg-term dark:bg-term", className)}>
+            <InputGroupInput readOnly value={command} aria-label="Command to add Infill to Claude Code" className="font-mono text-xs text-term-ink" />
             <InputGroupAddon align="inline-end">
                 <InputGroupButton
-                    variant="outline"
+                    variant="ghost"
+                    className="text-term-ink hover:bg-white/10 hover:text-term-ink dark:hover:bg-white/10"
                     onClick={() => {
                         void navigator.clipboard.writeText(command);
                         setCopied(true);

@@ -21,9 +21,9 @@ export function AuthCard({
                     <img src="/logo.svg" alt="" className="size-6" />
                     <span className="text-base font-semibold tracking-tight">Infill</span>
                 </div>
-                <Card>
+                <Card className="cell-node overflow-visible ring-border">
                     <CardHeader>
-                        <CardTitle className="text-lg">{title}</CardTitle>
+                        <CardTitle className="text-[19px] tracking-[-0.015em]">{title}</CardTitle>
                         {description && <CardDescription>{description}</CardDescription>}
                     </CardHeader>
                     <CardContent>{children}</CardContent>

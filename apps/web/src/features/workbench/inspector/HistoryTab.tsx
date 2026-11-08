@@ -112,16 +112,16 @@ function VersionList({
                         >
                             <span
                                 className={cn(
-                                    "mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full ring-2 ring-card",
-                                    v.author === "agent" ? "bg-brand/15 text-brand" : "bg-muted-foreground/15 text-muted-foreground",
+                                    "mt-0.5 flex size-5 shrink-0 items-center justify-center",
+                                    v.author === "agent" ? "bg-brand/15 text-brand-text" : "bg-muted-foreground/15 text-muted-foreground",
                                 )}
                             >
                                 {v.author === "agent" ? <Bot className="size-3" aria-label="Agent" /> : <User className="size-3" aria-label="You" />}
                             </span>
                             <span className="min-w-0 flex-1">
                                 <span className="line-clamp-2 text-xs leading-snug">{v.summary}</span>
-                                <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                                    <span className="font-mono">v{v.seq}</span>
+                                <span className="mt-0.5 flex items-center gap-1.5 font-mono text-[11px] font-medium text-muted-foreground">
+                                    <span>v{v.seq}</span>
                                     <span aria-hidden>·</span>
                                     <span>{relativeTime(v.createdAt, now)}</span>
                                     {v.seq === latest && (

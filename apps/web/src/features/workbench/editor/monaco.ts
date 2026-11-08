@@ -12,13 +12,13 @@ monaco.editor.defineTheme("infill-light", {
     base: "vs",
     inherit: true,
     rules: [],
-    colors: { "editor.background": "#ffffff", "editorLineNumber.foreground": "#9ca8ab", "editor.lineHighlightBackground": "#f1f3f3" },
+    colors: { "editor.background": "#f6f7f8", "editorLineNumber.foreground": "#9aa2ad", "editor.lineHighlightBackground": "#eef0f2" },
 });
 monaco.editor.defineTheme("infill-dark", {
     base: "vs-dark",
     inherit: true,
     rules: [],
-    colors: { "editor.background": "#161b1d", "editorLineNumber.foreground": "#67787c", "editor.lineHighlightBackground": "#22292b" },
+    colors: { "editor.background": "#15191e", "editorLineNumber.foreground": "#5c646e", "editor.lineHighlightBackground": "#20252b" },
 });
 
 export { monaco };

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { LatestBuild, ProjectListItem } from "@infill/schemas";
-import { Bot, Check, Clock, LayoutGrid, List, MoreHorizontal, Search, Trash2, User } from "lucide-react";
+import { Bot, Clock, LayoutGrid, List, MoreHorizontal, Search, Trash2, User } from "lucide-react";
 import { configQuery } from "@/api/app";
 import { projectListQuery } from "@/api/projects";
 import { Badge } from "@/components/ui/badge";
@@ -68,8 +68,8 @@ export function ProjectsPage() {
             <main className="min-w-0 flex-1 overflow-y-auto">
                 <div className="mx-auto flex max-w-6xl flex-col gap-6 px-8 py-8">
                     <header className="flex flex-wrap items-center gap-3">
-                        <h1 className="text-xl font-semibold tracking-tight">Recents</h1>
-                        <span className="text-sm text-muted-foreground tabular-nums">{all.length}</span>
+                        <h1 className="text-2xl font-bold tracking-[-0.02em]">Recents</h1>
+                        <span className="font-mono text-xs font-medium text-muted-foreground tabular-nums">{all.length}</span>
                         {all.length > 0 && (
                             <div className="ml-auto flex items-center gap-2">
                                 <Select value={sort} onValueChange={(v) => setSort(v as Sort)} items={SORTS}>
@@ -103,9 +103,7 @@ export function ProjectsPage() {
                             <AgentSetupCard mcpUrl={config.mcpUrl} />
                             {projects.length === 0 && <p className="text-sm text-muted-foreground">No project matches “{query}”.</p>}
                             <ul
-                                className={cn(
-                                    view === "grid" ? "grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-x-5 gap-y-6" : "divide-y rounded-xl border",
-                                )}
+                                className={cn(view === "grid" ? "grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] pt-px pl-px" : "divide-y border bg-card")}
                             >
                                 {projects.map((p) => (
                                     <ProjectItem key={p.id} project={p} view={view} now={now} onDelete={() => setPendingDelete(p)} />
@@ -126,12 +124,12 @@ function ProjectItem({ project, view, now, onDelete }: { project: ProjectListIte
     const thumb = useThumbnail(project.id, project.latestVersion, theme);
     const latest = project.latest;
     const image = (
-        <div className={cn("overflow-hidden border bg-viewport", view === "grid" ? "aspect-4/3 rounded-xl" : "h-12 w-16 shrink-0 rounded-md")}>
+        <div className={cn("overflow-hidden bg-viewport", view === "grid" ? "aspect-4/3 border-b" : "h-12 w-16 shrink-0 border")}>
             {thumb && <img src={thumb} alt="" className="size-full object-contain" />}
         </div>
     );
     const meta = (
-        <p className="flex items-center gap-1 text-xs text-muted-foreground">
+        <p className="flex items-center gap-1 font-mono text-xs font-medium text-muted-foreground">
             {latest && (latest.author === "agent" ? <Bot className="size-3" aria-label="Agent" /> : <User className="size-3" aria-label="You" />)}
             <span className="tabular-nums">{latest ? `v${latest.seq}` : "No build yet"}</span>
             <span aria-hidden>·</span>
@@ -157,7 +155,7 @@ function ProjectItem({ project, view, now, onDelete }: { project: ProjectListIte
                 <Link to="/p/$projectId" params={{ projectId: project.id }} className="flex min-w-0 flex-1 items-center gap-3 outline-none">
                     {image}
                     <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium">{project.name}</p>
+                        <p className="truncate text-sm font-semibold tracking-[-0.01em]">{project.name}</p>
                         {meta}
                     </div>
                     {latest && <StatusBadge latest={latest} />}
@@ -167,22 +165,22 @@ function ProjectItem({ project, view, now, onDelete }: { project: ProjectListIte
         );
     }
     return (
-        <li className="group relative flex flex-col gap-2.5">
+        <li className="group cell-node -mt-px -ml-px flex flex-col border bg-card transition-colors hover:bg-background">
             <Link
                 to="/p/$projectId"
                 params={{ projectId: project.id }}
-                className="flex flex-col gap-2.5 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring [&>div:first-child]:transition-colors hover:[&>div:first-child]:border-foreground/20"
+                className="flex flex-col outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
             >
                 {image}
-                <div className="flex items-start gap-2 px-0.5 pr-7">
-                    <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium">{project.name}</p>
+                <div className="flex flex-col gap-2 p-3 pr-10">
+                    <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold tracking-[-0.01em]">{project.name}</p>
                         {meta}
                     </div>
                     {latest && <StatusBadge latest={latest} />}
                 </div>
             </Link>
-            <div className="absolute right-0 bottom-3">{menu}</div>
+            <div className="absolute right-2 bottom-3">{menu}</div>
         </li>
     );
 }
@@ -191,9 +189,5 @@ function StatusBadge({ latest }: { latest: LatestBuild }) {
     if (latest.problems) return <Badge variant="danger">{latest.problems === 1 ? "1 problem" : `${latest.problems} problems`}</Badge>;
     if (latest.supports) return <Badge variant="warning">Supports</Badge>;
     if (latest.warnings) return <Badge variant="warning">{latest.warnings === 1 ? "1 warning" : `${latest.warnings} warnings`}</Badge>;
-    return (
-        <Badge variant="success">
-            <Check /> Ready
-        </Badge>
-    );
+    return <Badge variant="success">Ready</Badge>;
 }

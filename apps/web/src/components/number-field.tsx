@@ -54,7 +54,7 @@ export function NumberField({
         <InputGroup
             size="sm"
             data-disabled={disabled || undefined}
-            className={cn("bg-background dark:bg-input/30", readOnly && "bg-muted/50 dark:bg-muted/40", className)}
+            className={cn("bg-background font-mono font-medium dark:bg-input/30", readOnly && "bg-muted/50 dark:bg-muted/40", className)}
         >
             {prefix && (
                 <InputGroupAddon

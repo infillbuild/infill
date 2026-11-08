@@ -70,7 +70,7 @@ export function CodeEditor({
             automaticLayout: true,
             fontSize: 12,
             lineHeight: 19,
-            fontFamily: 'ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace',
+            fontFamily: '"Geist Mono Variable", ui-monospace, "SF Mono", Menlo, monospace',
             minimap: { enabled: false },
             scrollBeyondLastLine: false,
             tabSize: 4,

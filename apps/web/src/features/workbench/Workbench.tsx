@@ -205,7 +205,7 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
         <div className="flex h-full flex-col">
             <div className="flex min-h-0 flex-1">
                 {/* Hidden, not unmounted: the code editor keeps unsaved edits. */}
-                <Panel side="left" className={panelsHidden ? "hidden" : codeOpen ? "w-[min(560px,42vw)]" : "w-[248px]"}>
+                <Panel side="left" className={panelsHidden ? "hidden" : codeOpen ? "w-[min(560px,42vw)]" : "w-[272px]"}>
                     <ProjectHeader project={project} />
                     {codeMounted && (
                         <div className={codeOpen ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
@@ -292,7 +292,7 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
                             )}
                             {preview && (
                                 <WithTooltip label={preview.error ? preview.error.split(":")[0] : "Not saved until you release"} side="bottom">
-                                    <FloatingBar className="h-9.5 gap-1.5 px-3 text-xs">
+                                    <FloatingBar className="h-9.5 gap-1.5 px-3 font-mono text-xs font-medium">
                                         {preview.busy ? (
                                             <Spinner className="size-3.5 text-brand" />
                                         ) : (

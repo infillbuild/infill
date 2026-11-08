@@ -94,7 +94,7 @@ function PartSection({
     return (
         <>
             <div className="flex items-start gap-2 px-3 pt-3 pb-2.5">
-                <span className="mt-1 size-3 shrink-0 rounded-full ring-1 ring-black/10 ring-inset" style={{ background: partColor }} />
+                <span className="mt-1 size-3 shrink-0 ring-1 ring-black/10 ring-inset" style={{ background: partColor }} />
                 <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold">{part.name}</p>
                     <p className="text-xs text-muted-foreground">
@@ -141,7 +141,7 @@ function PartSection({
                 <PanelRow label="Facing the plate">{facing}</PanelRow>
                 <PanelRow label="Supports">{part.supports === "needed" ? "Needed" : part.supports === "optional" ? "Optional" : "None"}</PanelRow>
                 {part.overhangArea != null && (
-                    <div className="flex min-h-7 items-center justify-between gap-3 text-xs">
+                    <div className="flex min-h-7 items-center justify-between gap-3 font-mono text-xs font-medium">
                         <span className="text-muted-foreground">Overhang</span>
                         <span className="flex items-center gap-2">
                             <span className={cn("tabular-nums", part.overhangArea > 0 && "text-warning")}>{Math.round(part.overhangArea)} mm²</span>
@@ -193,42 +193,48 @@ function PrintCheck({ version }: { version: VersionSummary }) {
     const clean = version.problems.length === 0 && version.warnings.length === 0;
     return (
         <PanelSection title="Print check" count={version.problems.length + version.warnings.length || undefined}>
-            <ul className="space-y-1.5 text-xs">
+            <ul className="grid justify-items-start gap-1.5 font-mono text-xs font-medium">
                 {version.problems.map((p) => (
                     <CheckLine key={p} icon={<CircleX className="text-destructive" />}>
                         {p}
                     </CheckLine>
                 ))}
-                {tooBig.length === 0 && <CheckLine icon={<Check className="text-success" />}>Fits the printer</CheckLine>}
-                {supports.length === 0 && <CheckLine icon={<Check className="text-success" />}>No supports needed</CheckLine>}
+                {tooBig.length === 0 && <CheckLine passed>Fits the printer</CheckLine>}
+                {supports.length === 0 && <CheckLine passed>No supports needed</CheckLine>}
                 {version.warnings.map((w) => (
                     <CheckLine key={w} icon={<AlertTriangle className="text-warning" />} long>
                         {w}
                     </CheckLine>
                 ))}
-                {clean && <CheckLine icon={<Check className="text-success" />}>No warnings</CheckLine>}
+                {clean && <CheckLine passed>No warnings</CheckLine>}
             </ul>
         </PanelSection>
     );
 }
 
 /** One finding. Long ones (the checks' warnings name every face) show three lines until clicked. */
-function CheckLine({ icon, long = false, children }: { icon: React.ReactNode; long?: boolean; children: React.ReactNode }) {
+function CheckLine({ icon, passed = false, long = false, children }: { icon?: React.ReactNode; passed?: boolean; long?: boolean; children: React.ReactNode }) {
     const [open, setOpen] = useState(false);
     return (
-        <li className="flex gap-2 leading-snug [&>svg]:mt-px [&>svg]:size-3.5 [&>svg]:shrink-0">
+        <li
+            className={cn(
+                "flex max-w-full gap-[7px] border border-input bg-background px-[9px] py-[5px] leading-snug [&>svg]:mt-px [&>svg]:size-3.5 [&>svg]:shrink-0",
+                // A short pass reads like a label on a drawing; a finding is a sentence to read, so it's in the text face.
+                passed ? "items-center text-brand-text before:size-1.5 before:shrink-0 before:bg-brand before:content-['']" : "font-sans font-normal",
+            )}
+        >
             {icon}
             {long ? (
                 <button
                     type="button"
                     aria-expanded={open}
                     onClick={() => setOpen(!open)}
-                    className={cn("min-w-0 cursor-default text-left text-foreground/85", !open && "line-clamp-3")}
+                    className={cn("min-w-0 cursor-default text-left", !open && "line-clamp-3")}
                 >
                     {children}
                 </button>
             ) : (
-                <span className="min-w-0 text-foreground/85">{children}</span>
+                <span className="min-w-0">{children}</span>
             )}
         </li>
     );
