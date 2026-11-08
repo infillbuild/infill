@@ -24,7 +24,6 @@ export function SiteLayout({ children }: { children: ReactNode }) {
                     <nav className="flex items-center gap-1" aria-label="Site">
                         <ButtonLink
                             variant="ghost"
-                            size="sm"
                             href={REPO_URL}
                             external
                             className="gap-[7px] text-muted-foreground max-[560px]:px-2"
@@ -34,10 +33,10 @@ export function SiteLayout({ children }: { children: ReactNode }) {
                             {/* The mark alone on phones, so the header stays on one line. */}
                             <span className="max-[560px]:hidden">GitHub</span>
                         </ButtonLink>
-                        <ButtonLink variant="ghost" size="sm" href={APP_URL} className="text-muted-foreground max-[560px]:px-2">
+                        <ButtonLink variant="ghost" href={APP_URL} className="text-muted-foreground max-[560px]:px-2">
                             Sign in
                         </ButtonLink>
-                        <ButtonLink size="sm" href={APP_URL} className="ml-2">
+                        <ButtonLink href={APP_URL} className="ml-2">
                             Start making
                         </ButtonLink>
                     </nav>
