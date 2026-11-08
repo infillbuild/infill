@@ -22,7 +22,7 @@ export function AccountMenu() {
                 className="flex h-9 w-full items-center gap-2 rounded-md px-1.5 text-left text-sm hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 aria-label="Account"
             >
-                <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-medium text-primary-foreground">
+                <span className="flex size-6 shrink-0 items-center justify-center bg-primary text-xs font-medium text-primary-foreground">
                     {(name || email).charAt(0).toUpperCase()}
                 </span>
                 <span className="min-w-0 truncate">{name || email}</span>

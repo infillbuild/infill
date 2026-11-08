@@ -1,5 +1,5 @@
 import type { VersionSummary } from "@infill/schemas";
-import { AlertTriangle, Check, LayoutGrid } from "lucide-react";
+import { AlertTriangle, LayoutGrid } from "lucide-react";
 import { PanelSection } from "@/components/panel";
 import { WithTooltip } from "@/components/WithTooltip";
 import { cn } from "@/lib/utils";
@@ -109,18 +109,18 @@ export function ModelTree({
                                     key={`${j.a}:${j.b}:${j.kind}:${i}`}
                                     title={j.state}
                                     className={cn(
-                                        "flex h-7 items-center gap-2 rounded-md px-2 text-xs",
+                                        "flex min-h-7 items-start gap-2 px-2 py-1.5 font-mono text-xs leading-snug font-medium",
                                         selectedPart !== null && !involved && "opacity-45",
                                         involved && "bg-muted",
                                     )}
                                 >
                                     {j.ok ? (
-                                        <Check className="size-3.5 shrink-0 text-success" aria-label="OK" />
+                                        <span className="mx-1 mt-[5px] size-1.5 shrink-0 bg-brand" role="img" aria-label="OK" />
                                     ) : (
                                         <AlertTriangle className="size-3.5 shrink-0 text-warning" aria-label="Check this joint" />
                                     )}
-                                    <span className="min-w-0 flex-1 truncate">
-                                        {j.a} <span className="text-muted-foreground">↔</span> {j.b}
+                                    <span className="min-w-0 flex-1">
+                                        {j.a} <span className="text-muted-foreground">·</span> {j.b}
                                     </span>
                                     <span className="shrink-0 text-muted-foreground">{j.kind}</span>
                                 </li>
@@ -155,12 +155,14 @@ function TreeRow({
                 onClick={onClick}
                 aria-pressed={selected}
                 className={cn(
-                    "flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-xs outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
-                    selected && "bg-brand/10 font-medium hover:bg-brand/15",
+                    "flex h-7 w-full items-center gap-2 px-2 text-left font-mono text-xs font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
+                    selected && "bg-brand/10 hover:bg-brand/15",
                 )}
             >
-                <span className="size-2.5 shrink-0 rounded-full ring-1 ring-black/10 ring-inset" style={{ background: color }} />
-                <span className="min-w-0 flex-1 truncate">{name}</span>
+                <span className="size-2.5 shrink-0 ring-1 ring-black/10 ring-inset" style={{ background: color }} />
+                <span className="min-w-0 flex-1 truncate" title={name}>
+                    {name}
+                </span>
                 {warning && (
                     <WithTooltip label={warning}>
                         <AlertTriangle className="size-3.5 shrink-0 text-warning" aria-label={warning} />

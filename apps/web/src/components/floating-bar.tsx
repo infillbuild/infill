@@ -8,16 +8,7 @@ import { cn } from "@/lib/utils";
  * A bar that floats over the viewport: the tool bar and the camera controls. The only things in the editor with a shadow.
  */
 export function FloatingBar({ className, ...props }: ComponentProps<"div">) {
-    return (
-        <div
-            data-slot="floating-bar"
-            className={cn(
-                "pointer-events-auto flex items-center gap-0.5 rounded-xl border bg-card/95 p-1 shadow-lg shadow-black/5 backdrop-blur dark:shadow-black/40",
-                className,
-            )}
-            {...props}
-        />
-    );
+    return <div data-slot="floating-bar" className={cn("pointer-events-auto flex items-center gap-0.5 border bg-card p-1", className)} {...props} />;
 }
 
 export function FloatingBarSeparator() {

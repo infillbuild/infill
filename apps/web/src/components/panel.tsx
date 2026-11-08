@@ -51,12 +51,12 @@ export function PanelSection({
                         type="button"
                         onClick={() => setOpen(!open)}
                         aria-expanded={open}
-                        className="-ml-1 flex min-w-0 items-center gap-1.5 rounded-sm px-1 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="-ml-1 flex min-w-0 items-center gap-1.5 rounded-sm px-1 text-[13px] font-semibold tracking-[-0.01em] outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                         {heading}
                     </button>
                 ) : (
-                    <h3 className="flex min-w-0 items-center gap-1.5 text-xs font-medium">{heading}</h3>
+                    <h3 className="flex min-w-0 items-center gap-1.5 text-[13px] font-semibold tracking-[-0.01em]">{heading}</h3>
                 )}
                 {actions && <div className="ml-auto flex items-center gap-0.5">{actions}</div>}
             </div>
@@ -68,7 +68,7 @@ export function PanelSection({
 /** A label and a value on one line, for read-only facts in a panel. */
 export function PanelRow({ label, children, className }: { label: ReactNode; children: ReactNode; className?: string }) {
     return (
-        <div className={cn("flex min-h-7 items-center justify-between gap-3 text-xs", className)}>
+        <div className={cn("flex min-h-7 items-center justify-between gap-3 font-mono text-xs font-medium", className)}>
             <span className="shrink-0 text-muted-foreground">{label}</span>
             <span className="min-w-0 truncate text-right tabular-nums">{children}</span>
         </div>

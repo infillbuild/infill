@@ -83,11 +83,14 @@ function ParamRow({ param, disabled, onPreview, onCommit }: { param: Param; disa
     const label = (
         <span className="flex min-w-0 items-center gap-1.5">
             <WithTooltip label={param.doc ? <span className="font-mono">{param.name}</span> : undefined} side="left">
-                <Label htmlFor={`param-${param.name}`} className="truncate text-xs font-normal">
-                    {param.doc ?? <span className="font-mono">{param.name}</span>}
+                <Label
+                    htmlFor={`param-${param.name}`}
+                    className={cn("font-mono text-xs font-medium text-muted-foreground", slider ? "leading-snug" : "truncate")}
+                >
+                    {param.doc ?? param.name}
                 </Label>
             </WithTooltip>
-            {value !== param.default && <span className="size-1.5 shrink-0 rounded-full bg-brand" title={`Changed from ${String(param.default)}`} />}
+            {value !== param.default && <span className="size-1.5 shrink-0 bg-brand" title={`Changed from ${String(param.default)}`} />}
         </span>
     );
     const status = busy && <Spinner className="size-3 shrink-0 text-muted-foreground" />;
@@ -118,7 +121,7 @@ function ParamRow({ param, disabled, onPreview, onCommit }: { param: Param; disa
                             if (choice !== undefined) void commit(choice);
                         }}
                     >
-                        <SelectTrigger id={`param-${param.name}`} size="xs" className="min-w-24">
+                        <SelectTrigger id={`param-${param.name}`} size="xs" className="min-w-24 font-mono font-medium">
                             <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -134,13 +137,69 @@ function ParamRow({ param, disabled, onPreview, onCommit }: { param: Param; disa
         );
     }
 
+    if (slider) {
+        const shown = text ?? formatNumber(value as number, step);
+        return (
+            <div className="font-mono text-xs font-medium text-muted-foreground">
+                <div className="flex items-baseline justify-between gap-3">
+                    {label}
+                    <span className="flex shrink-0 items-baseline gap-1 self-start text-brand-text tabular-nums">
+                        {status}
+                        {/* Still a field: the value reads as text until hovered or focused. */}
+                        <input
+                            id={`param-${param.name}`}
+                            aria-label={`${param.name} value`}
+                            disabled={disabled}
+                            inputMode="decimal"
+                            value={shown}
+                            style={{ width: `${shown.length + 1}ch` }}
+                            onChange={(e) => setText(e.target.value)}
+                            onFocus={(e) => e.target.select()}
+                            onBlur={commitText}
+                            onKeyDown={(e) => {
+                                if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                                if (e.key === "Escape") setText(null);
+                            }}
+                            className="h-[18px] bg-transparent text-right text-brand-text tabular-nums outline-none hover:bg-muted focus:bg-background focus:outline-1 focus:outline-brand disabled:opacity-50"
+                        />
+                        {param.unit && <span>{param.unit}</span>}
+                    </span>
+                </div>
+                <Slider
+                    aria-label={param.name}
+                    disabled={disabled}
+                    min={param.min!}
+                    max={param.max!}
+                    step={step}
+                    value={value as number}
+                    onValueChange={(v) => {
+                        const r = roundTo(single(v), step);
+                        setDraft(r);
+                        onPreview(param.name, r);
+                    }}
+                    onValueCommitted={(v, { reason }) => {
+                        const r = roundTo(single(v), step);
+                        clearTimeout(keyTimer.current);
+                        // Arrow keys: commit once the user pauses, not on every press. Drags and clicks commit right away.
+                        if (reason === "keyboard") keyTimer.current = setTimeout(() => void commit(r), 600);
+                        else void commit(r);
+                    }}
+                />
+                <div className="flex items-center justify-between tabular-nums">
+                    <span>{formatNumber(param.min!, step)}</span>
+                    <span>{formatNumber(param.max!, step)}</span>
+                </div>
+            </div>
+        );
+    }
+
     return (
         <div>
             <div className="flex items-center justify-between gap-3">
                 {label}
                 <span className="flex items-center gap-1">
                     {status}
-                    <InputGroup size="sm" className={cn("bg-background", numeric ? "w-[84px]" : "w-32")} data-disabled={disabled || undefined}>
+                    <InputGroup size="sm" className={cn("bg-background font-mono", numeric ? "w-[84px]" : "w-32")} data-disabled={disabled || undefined}>
                         <InputGroupInput
                             id={`param-${param.name}`}
                             aria-label={`${param.name} value`}
@@ -164,29 +223,6 @@ function ParamRow({ param, disabled, onPreview, onCommit }: { param: Param; disa
                     </InputGroup>
                 </span>
             </div>
-            {slider && (
-                <Slider
-                    aria-label={param.name}
-                    disabled={disabled}
-                    min={param.min!}
-                    max={param.max!}
-                    step={step}
-                    value={value as number}
-                    onValueChange={(v) => {
-                        const r = roundTo(single(v), step);
-                        setDraft(r);
-                        onPreview(param.name, r);
-                    }}
-                    onValueCommitted={(v, { reason }) => {
-                        const r = roundTo(single(v), step);
-                        clearTimeout(keyTimer.current);
-                        // Arrow keys: commit once the user pauses, not on every press. Drags and clicks commit right away.
-                        if (reason === "keyboard") keyTimer.current = setTimeout(() => void commit(r), 600);
-                        else void commit(r);
-                    }}
-                    className="mt-2 mb-0.5"
-                />
-            )}
         </div>
     );
 }

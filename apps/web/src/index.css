@@ -2,69 +2,80 @@
 @import "tw-animate-css";
 /* shadcn's state variants (data-open, data-active, data-horizontal, …) that the Base UI components use. */
 @import "shadcn/tailwind.css";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.148 0.004 228.8);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.148 0.004 228.8);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.148 0.004 228.8);
-    --muted: oklch(0.963 0.002 197.1);
-    --muted-foreground: oklch(0.56 0.021 213.5);
-    --border: oklch(0.925 0.005 214.3);
-    --input: oklch(0.925 0.005 214.3);
-    --ring: oklch(0.723 0.014 214.4);
-    --primary: oklch(0.218 0.008 223.9);
-    --primary-foreground: oklch(0.987 0.002 197.1);
-    --secondary: oklch(0.963 0.002 197.1);
-    --secondary-foreground: oklch(0.218 0.008 223.9);
+    --background: #eef0f2;
+    --foreground: #15181c;
+    --card: #f6f7f8;
+    --card-foreground: #15181c;
+    --popover: #f6f7f8;
+    --popover-foreground: #15181c;
+    --muted: #e3e6e9;
+    --muted-foreground: #5b636e;
+    --border: #cdd2d8;
+    --input: #cdd2d8;
+    --ring: oklch(0.62 0.17 258);
+    --primary: #15181c;
+    --primary-foreground: #f6f7f8;
+    --secondary: #e3e6e9;
+    --secondary-foreground: #15181c;
     /* shadcn's accent: the subtle background of hovered and highlighted items. Our blue is --brand. */
-    --accent: oklch(0.963 0.002 197.1);
-    --accent-foreground: oklch(0.218 0.008 223.9);
+    --accent: #e3e6e9;
+    --accent-foreground: #15181c;
     --destructive: oklch(0.577 0.245 27.325);
-    /* Infill's own tokens on top of shadcn's (vega, mist): the brand blue, status colors and the 3D viewport's backdrop. */
+    /* Infill's own tokens on top of shadcn's: the brand blue, status colors and the 3D viewport's backdrop. */
     --brand: oklch(0.62 0.17 258);
+    /* The blue for small text: --brand is only 3.4:1 on the panels, this one is 4.8:1. */
+    --brand-text: oklch(0.54 0.17 258);
+    --node: #9aa2ad;
+    /* The agent's terminal: dark in both themes, like the site's band. */
+    --term: #0b0d10;
+    --term-ink: #e6e9ec;
+    --term-rule: #2a3038;
     --success: oklch(0.6 0.13 158);
     --warning: oklch(0.68 0.15 70);
-    --viewport: oklch(0.965 0.003 214);
-    --radius: 0.625rem;
+    --viewport: #eef0f2;
+    --radius: 0px;
     --chart-1: oklch(0.872 0.007 219.6);
     --chart-2: oklch(0.56 0.021 213.5);
     --chart-3: oklch(0.45 0.017 213.2);
     --chart-4: oklch(0.378 0.015 216);
     --chart-5: oklch(0.275 0.011 216.9);
-    --sidebar: oklch(0.987 0.002 197.1);
-    --sidebar-foreground: oklch(0.148 0.004 228.8);
-    --sidebar-primary: oklch(0.218 0.008 223.9);
-    --sidebar-primary-foreground: oklch(0.987 0.002 197.1);
-    --sidebar-accent: oklch(0.963 0.002 197.1);
-    --sidebar-accent-foreground: oklch(0.218 0.008 223.9);
-    --sidebar-border: oklch(0.925 0.005 214.3);
-    --sidebar-ring: oklch(0.723 0.014 214.4);
+    --sidebar: #f6f7f8;
+    --sidebar-foreground: #15181c;
+    --sidebar-primary: #15181c;
+    --sidebar-primary-foreground: #f6f7f8;
+    --sidebar-accent: #e3e6e9;
+    --sidebar-accent-foreground: #15181c;
+    --sidebar-border: #cdd2d8;
+    --sidebar-ring: oklch(0.62 0.17 258);
 }
 
 .dark {
-    --background: oklch(0.148 0.004 228.8);
-    --foreground: oklch(0.987 0.002 197.1);
-    --card: oklch(0.218 0.008 223.9);
-    --card-foreground: oklch(0.987 0.002 197.1);
-    --popover: oklch(0.218 0.008 223.9);
-    --popover-foreground: oklch(0.987 0.002 197.1);
-    --muted: oklch(0.275 0.011 216.9);
-    --muted-foreground: oklch(0.723 0.014 214.4);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.56 0.021 213.5);
-    --primary: oklch(0.925 0.005 214.3);
-    --primary-foreground: oklch(0.218 0.008 223.9);
-    --secondary: oklch(0.275 0.011 216.9);
-    --secondary-foreground: oklch(0.987 0.002 197.1);
-    --accent: oklch(0.275 0.011 216.9);
-    --accent-foreground: oklch(0.987 0.002 197.1);
+    --background: #111418;
+    --foreground: #e6e9ec;
+    --card: #15191e;
+    --card-foreground: #e6e9ec;
+    --popover: #15191e;
+    --popover-foreground: #e6e9ec;
+    --muted: #20252b;
+    --muted-foreground: #8a929c;
+    --border: #2a3038;
+    --input: #2a3038;
+    --ring: oklch(0.68 0.15 258);
+    --primary: #e6e9ec;
+    --primary-foreground: #111418;
+    --secondary: #20252b;
+    --secondary-foreground: #e6e9ec;
+    --accent: #20252b;
+    --accent-foreground: #e6e9ec;
     --brand: oklch(0.68 0.15 258);
+    --brand-text: oklch(0.68 0.15 258);
+    --node: #4a525c;
     --success: oklch(0.7 0.13 158);
     --warning: oklch(0.78 0.14 75);
     --destructive: oklch(0.704 0.191 22.216);
@@ -74,14 +85,14 @@
     --chart-3: oklch(0.45 0.017 213.2);
     --chart-4: oklch(0.378 0.015 216);
     --chart-5: oklch(0.275 0.011 216.9);
-    --sidebar: oklch(0.218 0.008 223.9);
-    --sidebar-foreground: oklch(0.987 0.002 197.1);
-    --sidebar-primary: oklch(0.488 0.243 264.376);
-    --sidebar-primary-foreground: oklch(0.987 0.002 197.1);
-    --sidebar-accent: oklch(0.275 0.011 216.9);
-    --sidebar-accent-foreground: oklch(0.987 0.002 197.1);
-    --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.56 0.021 213.5);
+    --sidebar: #15191e;
+    --sidebar-foreground: #e6e9ec;
+    --sidebar-primary: #e6e9ec;
+    --sidebar-primary-foreground: #111418;
+    --sidebar-accent: #20252b;
+    --sidebar-accent-foreground: #e6e9ec;
+    --sidebar-border: #2a3038;
+    --sidebar-ring: oklch(0.68 0.15 258);
 }
 
 @theme inline {
@@ -103,6 +114,11 @@
     --color-secondary: var(--secondary);
     --color-secondary-foreground: var(--secondary-foreground);
     --color-brand: var(--brand);
+    --color-brand-text: var(--brand-text);
+    --color-node: var(--node);
+    --color-term: var(--term);
+    --color-term-ink: var(--term-ink);
+    --color-term-rule: var(--term-rule);
     --color-success: var(--success);
     --color-warning: var(--warning);
     --color-destructive: var(--destructive);
@@ -123,12 +139,27 @@
     --radius-sm: calc(var(--radius) - 4px);
     --radius-md: calc(var(--radius) - 2px);
     --radius-lg: var(--radius);
-    --radius-xl: calc(var(--radius) + 4px);
+    --radius-xl: var(--radius);
     --radius-2xl: calc(var(--radius) * 1.8);
     --radius-3xl: calc(var(--radius) * 2.2);
     --radius-4xl: calc(var(--radius) * 2.6);
-    --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif;
-    --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+    --font-sans: "Geist Variable", "Helvetica Neue", Arial, sans-serif;
+    --font-mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+/* A square node at a cell's top left corner, where its rules cross. On the sign-in screens and the projects page; the workbench has none. */
+@utility cell-node {
+    position: relative;
+    &::before {
+        content: "";
+        position: absolute;
+        z-index: 1;
+        top: -4px;
+        left: -4px;
+        width: 7px;
+        height: 7px;
+        background: var(--node);
+    }
 }
 
 @layer base {
@@ -146,6 +177,5 @@
     }
     body {
         @apply bg-background text-foreground antialiased;
-        font-feature-settings: "cv11", "ss01";
     }
 }

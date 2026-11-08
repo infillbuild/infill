@@ -198,13 +198,13 @@ export function ExportFooter({
                     </span>
                 </p>
             )}
-            <Button className="w-full" size="sm" onClick={onOpenInSlicer} disabled={opening}>
+            <Button className="w-full" onClick={onOpenInSlicer} disabled={opening}>
                 {opening ? <Spinner /> : <ExternalLink />}
                 Open in Bambu Studio
             </Button>
             <div className="mt-1.5 grid grid-cols-3 gap-1.5">
                 {downloads.map((d) => (
-                    <Button key={d.label} variant="outline" size="xs" nativeButton={false} render={<a href={d.href} />}>
+                    <Button key={d.label} variant="outline" size="sm" nativeButton={false} render={<a href={d.href} />}>
                         <Download /> {d.label}
                     </Button>
                 ))}

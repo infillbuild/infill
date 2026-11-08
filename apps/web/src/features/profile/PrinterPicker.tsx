@@ -98,10 +98,10 @@ function PrinterPicker({ variant, title, current, parts, save, confirmLabel, des
 
     const summary = (
         <div className="min-w-0 flex-1 text-xs">
-            <p className="truncate">
+            <p className="truncate font-medium">
                 {current.printer.name} · {current.material.name}
             </p>
-            <p className="text-muted-foreground">
+            <p className="font-mono text-[11px] font-medium text-muted-foreground">
                 {current.nozzle} mm nozzle · {current.layerHeight} mm layers
             </p>
         </div>
@@ -115,7 +115,7 @@ function PrinterPicker({ variant, title, current, parts, save, confirmLabel, des
             )}
             <div className="flex items-center gap-2">
                 {summary}
-                <Button variant="outline" size="xs" onClick={start}>
+                <Button variant="outline" size="sm" onClick={start}>
                     Change
                 </Button>
             </div>
