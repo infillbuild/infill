@@ -7,7 +7,9 @@ import { Wordmark } from "./Wordmark";
 
 const MCP_URL = "https://infill.build/mcp";
 
-export function Landing() {
+/** The landing page. `signedIn`, as for the header: its calls to action open the app instead of offering to start. */
+export function Landing({ signedIn = false }: { signedIn?: boolean }) {
+    const cta = signedIn ? "Open Infill" : "Start making";
     return (
         <>
             <Section
@@ -23,7 +25,7 @@ export function Landing() {
                     </p>
                     <div className="flex flex-wrap gap-2.5">
                         <ButtonLink size="xl" href={APP_URL}>
-                            Start making
+                            {cta}
                         </ButtonLink>
                         {/* Outlined in ink, not the hairline grey: the second call to action, next to the first. */}
                         <ButtonLink variant="outline" size="xl" href="#agent" className="border-foreground">
@@ -124,7 +126,7 @@ export function Landing() {
                         What will you <span className="layers">make</span>?
                     </h2>
                     <ButtonLink size="xl" href={APP_URL}>
-                        Start making
+                        {cta}
                     </ButtonLink>
                 </div>
                 <Wordmark />
