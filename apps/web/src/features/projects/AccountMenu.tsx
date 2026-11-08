@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { LogOut } from "lucide-react";
 import { sessionQuery, signOut } from "@/api/auth";
+import { Avatar, AvatarFallback, AvatarImage } from "@infill/ui/components/avatar";
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -15,16 +16,18 @@ import {
 export function AccountMenu() {
     const { data: session } = useQuery(sessionQuery);
     if (!session) return null;
-    const { name, email } = session.user;
+    const { name, email, image } = session.user;
     return (
         <DropdownMenu>
             <DropdownMenuTrigger
                 className="flex h-9 w-full items-center gap-2 rounded-md px-1.5 text-left text-sm hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 aria-label="Account"
             >
-                <span className="flex size-6 shrink-0 items-center justify-center bg-primary text-xs font-medium text-primary-foreground">
-                    {(name || email).charAt(0).toUpperCase()}
-                </span>
+                <Avatar size="sm">
+                    {/* The picture from Google or GitHub. Google's refuse requests that name the page they're on. */}
+                    {image && <AvatarImage src={image} alt="" referrerPolicy="no-referrer" />}
+                    <AvatarFallback className="bg-primary font-medium text-primary-foreground">{(name || email).charAt(0).toUpperCase()}</AvatarFallback>
+                </Avatar>
                 <span className="min-w-0 truncate">{name || email}</span>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-56">
