@@ -1,6 +1,6 @@
 import type { ComponentProps } from "react";
-import { Spinner } from "@/components/ui/spinner";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Spinner } from "@infill/ui/components/spinner";
+import { Tabs, TabsList, TabsTrigger } from "@infill/ui/components/tabs";
 import { HistoryTab } from "@/features/workbench/inspector/HistoryTab";
 import { InspectTab } from "@/features/workbench/inspector/InspectTab";
 import { cn } from "@/lib/utils";

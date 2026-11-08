@@ -1,7 +1,7 @@
 import type { ComponentProps, ReactNode } from "react";
 import { WithTooltip } from "@/components/WithTooltip";
-import { Separator } from "@/components/ui/separator";
-import { Toggle } from "@/components/ui/toggle";
+import { Separator } from "@infill/ui/components/separator";
+import { Toggle } from "@infill/ui/components/toggle";
 import { cn } from "@/lib/utils";
 
 /**

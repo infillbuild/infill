@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@infill/ui/components/card";
 
 /** The frame of the sign-in and consent pages: the logo, a title, and the form under it. */
 export function AuthCard({

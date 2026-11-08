@@ -66,10 +66,10 @@ function session(model: SiteModel, scene: PrintScene) {
 
 /** How each kind of terminal line looks: your prompts and the last line bright, Infill's tool calls muted with the tool in bold. */
 const LINE_CLASS: Record<Line["kind"], string> = {
-    user: "mt-2.5 text-dark-ink first:mt-0",
-    call: "text-dark-muted [&_b]:font-medium [&_b]:text-dark-ink",
-    ok: "pl-[2ch] text-dark-accent",
-    done: "mt-2.5 text-dark-ink",
+    user: "mt-2.5 text-foreground first:mt-0",
+    call: "text-muted-foreground [&_b]:font-medium [&_b]:text-foreground",
+    ok: "pl-[2ch] text-brand",
+    done: "mt-2.5 text-foreground",
 };
 
 /** The terminal's lines for a session, all hidden; `typed` gets the span each user line types into. */
@@ -184,11 +184,11 @@ export function AgentBand() {
         <div className="grid grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] items-stretch gap-[clamp(20px,3vw,40px)] max-[860px]:grid-cols-1">
             {/* A fixed height: older lines scroll away at the top, so the page doesn't move as the session plays. */}
             <div
-                className="flex h-[440px] min-w-0 flex-col border border-dark-rule bg-term font-mono text-[13px] leading-[1.8] max-[860px]:h-[360px]"
+                className="flex h-[440px] min-w-0 flex-col border border-border bg-term font-mono text-[13px] leading-[1.8] max-[860px]:h-[360px]"
                 role="img"
                 aria-label="A terminal session in which an agent uses Infill's tools to write a model feature by feature, build it, add the features you ask for, and send it to the slicer"
             >
-                <div className="flex items-center gap-1.5 border-b border-dark-rule px-3 py-[9px]" aria-hidden="true">
+                <div className="flex items-center gap-1.5 border-b border-border px-3 py-[9px]" aria-hidden="true">
                     <i className="size-2 bg-term-dot" />
                     <i className="size-2 bg-term-dot" />
                     <i className="size-2 bg-term-dot" />

@@ -1,7 +1,7 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import { AppProviders } from "@/components/AppProviders";
 import { ConnectionNotice } from "@/components/ConnectionNotice";
-import { Spinner } from "@/components/ui/spinner";
+import { Spinner } from "@infill/ui/components/spinner";
 import { configQuery } from "@/api/app";
 import { ApiError } from "@/api/client";
 import { useServerEvents } from "@/api/events";

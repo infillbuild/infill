@@ -1,9 +1,9 @@
 import type { VersionSummary } from "@infill/schemas";
 import { Bot, RotateCcw, User } from "lucide-react";
 import { Placeholder } from "@/components/Placeholder";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
+import { Badge } from "@infill/ui/components/badge";
+import { Button } from "@infill/ui/components/button";
+import { Spinner } from "@infill/ui/components/spinner";
 import { cn, relativeTime } from "@/lib/utils";
 import type { ActivityItem, BuildState } from "@/stores/live";
 

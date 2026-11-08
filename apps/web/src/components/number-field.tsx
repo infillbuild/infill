@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
+import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@infill/ui/components/input-group";
 import { cn } from "@/lib/utils";
 
 /**

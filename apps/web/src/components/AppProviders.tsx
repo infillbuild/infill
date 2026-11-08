@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { Toaster } from "@/components/ui/sonner";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { Toaster } from "@infill/ui/components/sonner";
+import { TooltipProvider } from "@infill/ui/components/tooltip";
 
 /** What the app's pages share: tooltips and toasts. Each app route brings it, so the public website doesn't load any of it. */
 export function AppProviders({ children }: { children: ReactNode }) {

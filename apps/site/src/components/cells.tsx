@@ -8,7 +8,7 @@ import { cn } from "./cn";
 export function CellGrid({ as: Tag = "div", min, className, style, ...props }: HTMLAttributes<HTMLElement> & { as?: "div" | "ul" | "ol"; min: number }) {
     return (
         <Tag
-            className={cn("grid grid-cols-[repeat(auto-fit,minmax(min(100%,var(--cell-min)),1fr))] border-t border-l border-rule", className)}
+            className={cn("grid grid-cols-[repeat(auto-fit,minmax(min(100%,var(--cell-min)),1fr))] border-t border-l border-border", className)}
             style={{ "--cell-min": `${min}px`, ...style } as CSSProperties}
             {...props}
         />
@@ -17,7 +17,7 @@ export function CellGrid({ as: Tag = "div", min, className, style, ...props }: H
 
 /** One cell, with a node at its top left corner. `filled` for the lighter ground. */
 export function Cell({ as: Tag = "div", filled, className, ...props }: HTMLAttributes<HTMLElement> & { as?: "div" | "li"; filled?: boolean }) {
-    return <Tag className={cn("cell-node grid min-w-0 content-start gap-3 border-r border-b border-rule p-6", filled && "bg-cell", className)} {...props} />;
+    return <Tag className={cn("cell-node grid min-w-0 content-start gap-3 border-r border-b border-border p-6", filled && "bg-card", className)} {...props} />;
 }
 
 export function CellTitle({ className, ...props }: ComponentProps<"h3">) {

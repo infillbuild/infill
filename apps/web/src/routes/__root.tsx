@@ -3,8 +3,9 @@ import type { QueryClient } from "@tanstack/react-query";
 import { ClientOnly, createRootRouteWithContext, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
 import { readFlag } from "@/lib/storage";
 
-// Set the theme class before the first paint, so dark mode never flashes light.
-const THEME_SCRIPT = `document.documentElement.classList.toggle("dark", matchMedia("(prefers-color-scheme: dark)").matches)`;
+// Set the theme class before the first paint, so dark mode never flashes light. A page that declares itself light only
+// (the website, with <meta name="color-scheme" content="light">) stays light: the shared theme's dark values follow the class.
+const THEME_SCRIPT = `document.documentElement.classList.toggle("dark", !document.querySelector('meta[name="color-scheme"][content="light"]') && matchMedia("(prefers-color-scheme: dark)").matches)`;
 
 // Router and query devtools in development, opt-in (their toggles sit over the inspector): localStorage["infill.devtools"] = "1".
 const Devtools = import.meta.env.DEV ? lazy(() => import("@/components/Devtools")) : () => null;
@@ -24,8 +25,8 @@ function RootDocument({ children }: { children: ReactNode }) {
     return (
         <html lang="en" suppressHydrationWarning>
             <head>
-                <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
                 <HeadContent />
+                <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
             </head>
             <body>
                 <div id="root">{children}</div>

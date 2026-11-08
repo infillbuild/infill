@@ -9,7 +9,7 @@ import {
     DropdownMenuLabel,
     DropdownMenuSeparator,
     DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+} from "@infill/ui/components/dropdown-menu";
 
 /** Who is signed in, and signing out. Only shown with sign-in required (locally nobody signs in). */
 export function AccountMenu() {

@@ -2,16 +2,17 @@
 // components without rendering them in React, so there are no hooks, and "use no memo" keeps the React Compiler from adding
 // some. Styles are inline, and an element with more than one child has to say display: flex.
 import type { CSSProperties, ReactNode } from "react";
+import { hex, light } from "@infill/ui/tokens";
 import { LETTERS, LETTERS_VIEWBOX } from "../logotype";
 import { OG_HEIGHT, OG_WIDTH, PAGES, type PageKey } from "../seo";
 import scene from "./scene.png?inline";
 
-const INK = "#15181c";
-const MUTED = "#5b636e";
-const GROUND = "#eef0f2";
-const RULE = "#cdd2d8";
-const NODE = "#9aa2ad";
-const ACCENT = "#3d84ea";
+const INK = light.foreground;
+const MUTED = light.mutedForeground;
+const GROUND = light.background;
+const RULE = light.border;
+const NODE = light.node;
+const ACCENT = hex(light.brand);
 
 /** The sheet's rails and the rule under the header, and where the header sits. */
 const RAIL = 48;

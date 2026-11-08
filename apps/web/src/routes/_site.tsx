@@ -13,6 +13,8 @@ export const Route = createFileRoute("/_site")({
         return { analytics: config.analytics };
     },
     head: ({ match: { context } }) => ({
+        // Light only: the browser draws its own controls light, and the root route leaves dark mode off.
+        meta: [{ name: "color-scheme", content: "light" }],
         links: [
             { rel: "preload", as: "font", type: "font/woff2", href: SITE_FONT, crossOrigin: "anonymous" },
             { rel: "stylesheet", href: siteCss },

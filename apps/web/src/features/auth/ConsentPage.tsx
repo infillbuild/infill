@@ -4,9 +4,9 @@ import { useQuery } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { consent, oauthClient, sessionQuery } from "@/api/auth";
 import { errorMessage } from "@/api/client";
-import { Button } from "@/components/ui/button";
-import { FieldError } from "@/components/ui/field";
-import { Spinner } from "@/components/ui/spinner";
+import { Button } from "@infill/ui/components/button";
+import { FieldError } from "@infill/ui/components/field";
+import { Spinner } from "@infill/ui/components/spinner";
 import { AuthCard, clientLabel } from "@/features/auth/AuthCard";
 
 /** The scopes an MCP client asks for, in words. */

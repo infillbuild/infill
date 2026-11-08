@@ -6,10 +6,10 @@ import type { Axis, Section, Vec3 } from "@infill/scene";
 import { ArrowLeftRight, Check, Copy, Link2, Ruler, X } from "lucide-react";
 import { describeQuery } from "@/api/links";
 import { WithTooltip } from "@/components/WithTooltip";
-import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
-import { Kbd } from "@/components/ui/kbd";
+import { Button } from "@infill/ui/components/button";
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@infill/ui/components/card";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@infill/ui/components/input-group";
+import { Kbd } from "@infill/ui/components/kbd";
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -17,11 +17,11 @@ import {
     DropdownMenuSeparator,
     DropdownMenuShortcut,
     DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Slider } from "@/components/ui/slider";
-import { Toggle } from "@/components/ui/toggle";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { Spinner } from "@/components/ui/spinner";
+} from "@infill/ui/components/dropdown-menu";
+import { Slider } from "@infill/ui/components/slider";
+import { Toggle } from "@infill/ui/components/toggle";
+import { ToggleGroup, ToggleGroupItem } from "@infill/ui/components/toggle-group";
+import { Spinner } from "@infill/ui/components/spinner";
 import { MOD_KEY } from "@/lib/platform";
 import { cn, mm } from "@/lib/utils";
 

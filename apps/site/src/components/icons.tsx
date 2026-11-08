@@ -3,7 +3,7 @@ import { cn } from "./cn";
 
 type IconProps = ComponentProps<"svg">;
 
-/** A down arrow, drawn in the button's line weight. Inside a `ButtonLink`, it nudges down when the button is hovered. */
+/** A down arrow, drawn in the button's line weight. Inside a button, it nudges down when the button is hovered. */
 export function ArrowDownIcon({ className, ...props }: IconProps) {
     return (
         <svg

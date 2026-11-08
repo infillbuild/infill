@@ -1,6 +1,7 @@
 // Shared three.js scene for Infill: used by the browser viewport and the headless agent renderer.
 // Plain three.js, built-in materials only, no React. The caller owns the renderer and the render loop.
 import * as THREE from "three";
+import * as tokens from "@infill/ui/tokens";
 import { decodeFloat32, decodeUint32, type CameraSpec, type EntityRef, type Layout, type Matrix4, type MeshPayload, type PartMesh } from "@infill/schemas";
 
 export type Theme = "light" | "dark";
@@ -13,16 +14,17 @@ export type Vec3 = [number, number, number];
 export const PART_PALETTE = ["#4C8BF5", "#F59E0B", "#10B981", "#EF4444", "#8B5CF6", "#EC4899"];
 
 /**
- * Neutrals of the plate, grid, edges and guides: the web app's color tokens (the website's greys, apps/web/src/index.css)
- * at the lightness each one needs. three.js can't read CSS variables, and the agent's renders use the same colors.
+ * Neutrals of the plate, grid, edges and guides: Infill's greys (packages/ui) at the lightness each one needs, a step
+ * apart from the panels so the plate reads as a surface. three.js can't read CSS variables, and the agent's renders use
+ * the same colors.
  */
 const THEMES = {
     light: {
         plate: "#e6e9ec",
         gridMinor: "#d7dbe0",
         gridMajor: "#c3c9d0",
-        plateEdge: "#9aa2ad",
-        edges: "#15181c",
+        plateEdge: tokens.light.node,
+        edges: tokens.light.foreground,
         edgeOpacity: 0.7,
         shadow: 0.16,
         cap: "#767e89",
@@ -32,12 +34,12 @@ const THEMES = {
         plate: "#191d22",
         gridMinor: "#252a31",
         gridMajor: "#343a42",
-        plateEdge: "#4a525c",
+        plateEdge: tokens.dark.node,
         edges: "#050608",
         edgeOpacity: 0.8,
         shadow: 0.35,
         cap: "#545c66",
-        guide: "#8a929c",
+        guide: tokens.dark.mutedForeground,
     },
 } as const;
 
@@ -1014,7 +1016,7 @@ function infiniteGrid(minor: string, major: string, center: THREE.Vector2, fade:
 function guideLabel(text: string, at: THREE.Vector3, theme: Theme): THREE.Sprite | null {
     if (typeof document === "undefined") return null;
     const scale = 2;
-    const font = `400 ${11 * scale}px "Geist Mono Variable", ui-monospace, Menlo, monospace`;
+    const font = `400 ${11 * scale}px ${tokens.fonts.mono}`;
     const canvas = document.createElement("canvas");
     const ctx = canvas.getContext("2d")!;
     ctx.font = font;

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Spinner } from "@/components/ui/spinner";
+import { Spinner } from "@infill/ui/components/spinner";
 import { useLive } from "@/stores/live";
 
 /** How long the live connection may be down before saying so. A server restart or a deploy usually reconnects sooner. */

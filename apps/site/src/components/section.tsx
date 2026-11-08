@@ -2,28 +2,26 @@ import { cva } from "class-variance-authority";
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "./cn";
 import { Eyebrow } from "./eyebrow";
-import { ToneContext, useTone, type Tone } from "./tone";
 
-const sectionVariants = cva(
-    // Opens on a rule with nodes at the rails, except the first, whose rule is the header's.
-    "rail-nodes grid scroll-mt-16 gap-9 border-t border-rule px-gutter py-[clamp(48px,7vw,88px)] first:border-t-0 first:before:content-none first:after:content-none",
-    {
-        variants: {
-            tone: {
-                light: "",
-                dark: "bg-dark text-dark-ink",
-            },
-        },
-        defaultVariants: { tone: "light" },
-    },
-);
+// Opens on a rule with nodes at the rails, except the first, whose rule is the header's.
+const RULE = "rail-nodes scroll-mt-16 border-t border-border first:border-t-0 first:before:content-none first:after:content-none";
+const BODY = "grid gap-9 px-gutter py-[clamp(48px,7vw,88px)]";
 
-/** A section of the sheet. `tone="dark"` makes it the dark band, and everything inside it follows. */
-export function Section({ tone = "light", className, ...props }: ComponentProps<"section"> & { tone?: Tone }) {
+/**
+ * A section of the sheet. `tone="dark"` makes it the dark band: everything inside takes the dark colors by itself (the
+ * `dark` class), while the band's top rule and its nodes stay the sheet's. `className` goes on the band's body.
+ */
+export function Section({ tone = "light", className, children, ...props }: ComponentProps<"section"> & { tone?: "light" | "dark" }) {
+    if (tone === "dark")
+        return (
+            <section className={RULE} {...props}>
+                <div className={cn("dark bg-background text-foreground", BODY, className)}>{children}</div>
+            </section>
+        );
     return (
-        <ToneContext value={tone}>
-            <section className={cn(sectionVariants({ tone }), className)} {...props} />
-        </ToneContext>
+        <section className={cn(RULE, BODY, className)} {...props}>
+            {children}
+        </section>
     );
 }
 
@@ -67,6 +65,5 @@ export function SectionHead({
 }
 
 function SectionIntro({ children }: { children: ReactNode }) {
-    const dark = useTone() === "dark";
-    return <p className={cn("text-[17px]", dark ? "text-dark-muted" : "text-muted")}>{children}</p>;
+    return <p className="text-[17px] text-muted-foreground">{children}</p>;
 }

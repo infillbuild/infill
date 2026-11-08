@@ -18,12 +18,15 @@ export function Landing() {
                     <h1 id="hero-title" className="text-[clamp(42px,6.2vw,80px)] leading-[0.98] font-bold tracking-[-0.045em]">
                         If you can describe it, you can <span className="layers">print&nbsp;it</span>.
                     </h1>
-                    <p className="max-w-[40ch] text-[clamp(17px,1.5vw,19px)] text-muted">
+                    <p className="max-w-[40ch] text-[clamp(17px,1.5vw,19px)] text-muted-foreground">
                         Infill lets you design your own 3D prints. Describe what you want to make, and let your agent turn it into something you can print.
                     </p>
                     <div className="flex flex-wrap gap-2.5">
-                        <ButtonLink href={APP_URL}>Start making</ButtonLink>
-                        <ButtonLink variant="ghost" href="#agent">
+                        <ButtonLink size="xl" href={APP_URL}>
+                            Start making
+                        </ButtonLink>
+                        {/* Outlined in ink, not the hairline grey: the second call to action, next to the first. */}
+                        <ButtonLink variant="outline" size="xl" href="#agent" className="border-foreground">
                             Connect your agent
                             <ArrowDownIcon />
                         </ButtonLink>
@@ -55,9 +58,9 @@ export function Landing() {
                     <Cell filled>
                         <CellTitle>Point at a face</CellTitle>
                         <svg viewBox="0 0 220 120" aria-hidden="true" className="h-auto w-full max-w-[260px]">
-                            <path d="M60 44 L110 19 L170 49 L120 74 Z" className="fill-accent/14 stroke-accent stroke-[1.4]" />
-                            <path d="M60 44 V79 L120 109 V74 M120 109 L170 84 V49" className="fill-none stroke-ink stroke-1" />
-                            <path d="M118 40 l0 16 l4 -4 l3 7 l3 -1 l-3 -7 l6 0 z" className="fill-accent" />
+                            <path d="M60 44 L110 19 L170 49 L120 74 Z" className="fill-brand/14 stroke-brand stroke-[1.4]" />
+                            <path d="M60 44 V79 L120 109 V74 M120 109 L170 84 V49" className="fill-none stroke-foreground stroke-1" />
+                            <path d="M118 40 l0 16 l4 -4 l3 7 l3 -1 l-3 -7 l6 0 z" className="fill-brand" />
                         </svg>
                         <Tag>Top face · round the corners, 3 mm</Tag>
                     </Cell>
@@ -78,8 +81,8 @@ export function Landing() {
                     <Cell filled>
                         <CellTitle>Straight to your slicer</CellTitle>
                         <svg viewBox="0 0 220 120" aria-hidden="true" className="h-auto w-full max-w-[260px]">
-                            <rect x="40" y="12" width="140" height="96" className="fill-ground stroke-node stroke-1 [stroke-dasharray:3_3]" />
-                            <g className="fill-none stroke-ink stroke-1">
+                            <rect x="40" y="12" width="140" height="96" className="fill-background stroke-node stroke-1 [stroke-dasharray:3_3]" />
+                            <g className="fill-none stroke-foreground stroke-1">
                                 <rect x="54" y="26" width="52" height="40" />
                                 <rect x="114" y="26" width="30" height="22" />
                                 <rect x="150" y="26" width="16" height="22" />
@@ -120,7 +123,9 @@ export function Landing() {
                     <h2 id="closing-title" className="text-[clamp(36px,5vw,64px)] leading-none font-bold tracking-[-0.04em]">
                         What will you <span className="layers">make</span>?
                     </h2>
-                    <ButtonLink href={APP_URL}>Start making</ButtonLink>
+                    <ButtonLink size="xl" href={APP_URL}>
+                        Start making
+                    </ButtonLink>
                 </div>
                 <Wordmark />
             </Section>
@@ -133,7 +138,7 @@ function Step({ n, title, children }: { n: string; title: string; children: stri
         <Cell as="li">
             <Eyebrow as="span">{n}</Eyebrow>
             <CellTitle>{title}</CellTitle>
-            <p className="text-muted">{children}</p>
+            <p className="text-muted-foreground">{children}</p>
         </Cell>
     );
 }
@@ -149,15 +154,15 @@ function Idea({ kind, children }: { kind: string; children: string }) {
 
 function Slider({ label, min, max, value, at }: { label: string; min: string; max: string; value: string; at: number }) {
     return (
-        <div className="grid gap-2 font-mono text-xs font-medium text-muted">
+        <div className="grid gap-2 font-mono text-xs font-medium text-muted-foreground">
             <span>{label}</span>
-            <div className="relative my-2 h-px bg-ink">
-                <div className="absolute -top-px left-0 h-[3px] bg-accent" style={{ width: `${at * 100}%` }} />
-                <div className="absolute -top-1.5 size-3 border border-ink bg-ground" style={{ left: `calc(${at * 100}% - 6px)` }} />
+            <div className="relative my-2 h-px bg-foreground">
+                <div className="absolute -top-px left-0 h-[3px] bg-brand" style={{ width: `${at * 100}%` }} />
+                <div className="absolute -top-1.5 size-3 border border-foreground bg-background" style={{ left: `calc(${at * 100}% - 6px)` }} />
             </div>
             <div className="flex justify-between">
                 <span>{min}</span>
-                <b className="font-medium text-accent">{value}</b>
+                <b className="font-medium text-brand">{value}</b>
                 <span>{max}</span>
             </div>
         </div>

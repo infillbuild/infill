@@ -1,6 +1,6 @@
 import type { ReactElement, ReactNode } from "react";
-import { Kbd } from "@/components/ui/kbd";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Kbd } from "@infill/ui/components/kbd";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@infill/ui/components/tooltip";
 
 /**
  * shadcn's Tooltip around one control, with an optional keyboard shortcut. Without a label the control is rendered as it is.

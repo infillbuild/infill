@@ -2,9 +2,9 @@ import type { EditLock } from "@infill/schemas";
 import { Bot } from "lucide-react";
 import { useTakeOver } from "@/api/projects";
 import { WithTooltip } from "@/components/WithTooltip";
-import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "@infill/ui/components/alert";
+import { Button } from "@infill/ui/components/button";
+import { Spinner } from "@infill/ui/components/spinner";
 import { cn, relativeTime } from "@/lib/utils";
 
 /** Shown while the agent has unbuilt edits: the code editor and sliders are read-only until it builds or you take over. */

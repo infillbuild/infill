@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
-import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
+import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@infill/ui/components/alert-dialog";
+import { Button } from "@infill/ui/components/button";
+import { Spinner } from "@infill/ui/components/spinner";
 
 /** A confirmation on shadcn's AlertDialog that stays open while the action runs and shows its error. */
 export function ConfirmDialog({

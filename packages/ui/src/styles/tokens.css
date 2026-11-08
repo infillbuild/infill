@@ -1,0 +1,59 @@
+/* Generated from ../tokens.ts by `npm run tokens`. Change the values there, not here. */
+
+:root {
+    --background: #eef0f2;
+    --foreground: #15181c;
+    --card: #f6f7f8;
+    --card-foreground: #15181c;
+    --popover: #f6f7f8;
+    --popover-foreground: #15181c;
+    --muted: #e3e6e9;
+    --muted-foreground: #5b636e;
+    --border: #cdd2d8;
+    --input: #cdd2d8;
+    --ring: oklch(0.62 0.17 258);
+    --primary: #15181c;
+    --primary-foreground: #f6f7f8;
+    --secondary: #e3e6e9;
+    --secondary-foreground: #15181c;
+    --accent: #e3e6e9;
+    --accent-foreground: #15181c;
+    --destructive: oklch(0.577 0.245 27.325);
+    --brand: oklch(0.62 0.17 258);
+    --brand-text: oklch(0.54 0.17 258);
+    --node: #9aa2ad;
+    --term: #0b0d10;
+    --term-ink: #e6e9ec;
+    --term-rule: #2a3038;
+    --success: oklch(0.6 0.13 158);
+    --warning: oklch(0.68 0.15 70);
+    --radius: 0px;
+    --typeface-sans: "Geist Variable", "Geist Fallback", "Geist Fallback Android", "Helvetica Neue", Arial, sans-serif;
+    --typeface-mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+.dark {
+    --background: #111418;
+    --foreground: #e6e9ec;
+    --card: #15191e;
+    --card-foreground: #e6e9ec;
+    --popover: #15191e;
+    --popover-foreground: #e6e9ec;
+    --muted: #20252b;
+    --muted-foreground: #8a929c;
+    --border: #2a3038;
+    --input: #2a3038;
+    --ring: oklch(0.68 0.15 258);
+    --primary: #e6e9ec;
+    --primary-foreground: #111418;
+    --secondary: #20252b;
+    --secondary-foreground: #e6e9ec;
+    --accent: #20252b;
+    --accent-foreground: #e6e9ec;
+    --destructive: oklch(0.704 0.191 22.216);
+    --brand: oklch(0.68 0.15 258);
+    --brand-text: oklch(0.68 0.15 258);
+    --node: #4a525c;
+    --success: oklch(0.7 0.13 158);
+    --warning: oklch(0.78 0.14 75);
+}

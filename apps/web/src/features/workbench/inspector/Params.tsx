@@ -1,12 +1,12 @@
 import { useRef, useState } from "react";
 import type { Param } from "@infill/schemas";
 import { WithTooltip } from "@/components/WithTooltip";
-import { Checkbox } from "@/components/ui/checkbox";
-import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Slider } from "@/components/ui/slider";
-import { Spinner } from "@/components/ui/spinner";
+import { Checkbox } from "@infill/ui/components/checkbox";
+import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@infill/ui/components/input-group";
+import { Label } from "@infill/ui/components/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@infill/ui/components/select";
+import { Slider } from "@infill/ui/components/slider";
+import { Spinner } from "@infill/ui/components/spinner";
 import type { ParamValue } from "@/api/projects";
 import { cn } from "@/lib/utils";
 

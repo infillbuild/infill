@@ -8,10 +8,10 @@ import { z } from "zod";
 import { useSetProjectProfile } from "@/api/projects";
 import { profileQuery, useSetDefaultProfile } from "@/api/profile";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Alert, AlertDescription, AlertTitle } from "@infill/ui/components/alert";
+import { Button } from "@infill/ui/components/button";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@infill/ui/components/field";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@infill/ui/components/select";
 import { cn, mm } from "@/lib/utils";
 
 const schema = z.object({

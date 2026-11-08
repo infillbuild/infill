@@ -17,7 +17,7 @@ const FIT = "scale(1.3736)"; // 728 wide → 1000
 const PAGE_PICK = typeof window === "undefined" ? null : Math.floor(Math.random() * PATTERNS.length);
 const noChanges = () => () => {};
 /** How the infill patterns' lines are drawn. */
-const PATTERN_LINE = "fill-none stroke-ink stroke-[1.6]";
+const PATTERN_LINE = "fill-none stroke-foreground stroke-[1.6]";
 
 /**
  * The closing wordmark, cropped by the bottom of the page, filled with an infill pattern: a random one per page load, then
@@ -42,7 +42,10 @@ export function Wordmark() {
             }
             onClick={() => setClicks((c) => c + 1)}
         >
-            <span className="flex justify-between border-b border-rule pb-2 font-mono text-[11px] font-medium tracking-[0.08em] text-muted" aria-hidden="true">
+            <span
+                className="flex justify-between border-b border-border pb-2 font-mono text-[11px] font-medium tracking-[0.08em] text-muted-foreground"
+                aria-hidden="true"
+            >
                 <span>INFILL</span>
                 <span>{pattern && `${pattern.name.toUpperCase()} · ${pattern.density}`}</span>
             </span>
@@ -80,7 +83,7 @@ export function Wordmark() {
                 <g clipPath="url(#wm-clip)">{pattern && <rect width="1000" height="480" fill={`url(#wm-${pattern.id})`} />}</g>
                 <g mask="url(#wm-outside)">
                     {/* Scaled to 4 with the letters; half of it shows, the outer half (see the mask). */}
-                    <path d={LETTERS} transform={FIT} className="fill-none stroke-ink stroke-[2.9] [stroke-linejoin:round]" />
+                    <path d={LETTERS} transform={FIT} className="fill-none stroke-foreground stroke-[2.9] [stroke-linejoin:round]" />
                 </g>
             </svg>
         </button>

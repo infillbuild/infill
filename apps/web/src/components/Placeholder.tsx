@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@infill/ui/components/empty";
 import { cn } from "@/lib/utils";
 
 /** Nothing to show here (yet): shadcn's Empty with a title, an optional line of text and an optional action. */

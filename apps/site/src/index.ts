@@ -1,5 +1,5 @@
 // The public website, as a package of its own. apps/web mounts these on its routes for now (same server, same origin);
-// the site shares no code with the app, so it can become an app of its own later.
+// the site shares only the design system (packages/ui) with the app, so it can become an app of its own later.
 export { analyticsScript } from "./analytics";
 export { SiteLayout } from "./Layout";
 export { Landing } from "./Landing";
