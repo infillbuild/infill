@@ -10,6 +10,7 @@ import { Field, FieldError, FieldGroup, FieldLabel, FieldSeparator } from "@infi
 import { Input } from "@infill/ui/components/input";
 import { Spinner } from "@infill/ui/components/spinner";
 import { AuthCard, clientLabel } from "@/features/auth/AuthCard";
+import { ProviderLogo } from "@/features/auth/ProviderLogo";
 
 const PROVIDERS: Record<SignInProvider, string> = { github: "GitHub", google: "Google" };
 
@@ -104,14 +105,15 @@ export function SignInPage({ redirect }: { redirect?: string }) {
                         <>
                             {email && <FieldSeparator>or</FieldSeparator>}
                             {config.signIn.providers.map((p) => (
+                                // Outlined even as the only way in: Google's colored mark belongs on a light surface.
                                 <Button
                                     key={p}
                                     type="button"
-                                    variant={email ? "outline" : "default"}
+                                    variant="outline"
                                     disabled={busy}
                                     onClick={() => void go(() => signInWith(p, new URL(target, window.location.origin).href))}
                                 >
-                                    {!email && busy && <Spinner />}
+                                    {!email && busy ? <Spinner data-icon="inline-start" /> : <ProviderLogo provider={p} />}
                                     Continue with {PROVIDERS[p]}
                                 </Button>
                             ))}
