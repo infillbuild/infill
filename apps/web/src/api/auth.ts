@@ -1,5 +1,7 @@
 // Signing in and out, and consent for MCP clients: Better Auth's endpoints under /api/auth (with sign-in required only).
 import { queryOptions } from "@tanstack/react-query";
+import { createIsomorphicFn } from "@tanstack/react-start";
+import { getRequestHeader } from "@tanstack/react-start/server";
 import type { SignInProvider } from "@infill/schemas";
 import { apiUrl } from "@/api/client";
 
@@ -20,6 +22,22 @@ export const sessionQuery = queryOptions({
 export function oauthQuery(): string | undefined {
     const query = window.location.search.slice(1);
     return new URLSearchParams(query).has("sig") ? query : undefined;
+}
+
+/**
+ * The cookies of the browser a page is for. While the server renders the page, its own requests to the API carry none,
+ * so it passes these on; in the browser, fetch sends them by itself.
+ */
+const browserCookies = createIsomorphicFn()
+    .server(() => getRequestHeader("cookie"))
+    .client(() => undefined);
+
+/** Whether someone is signed in to the browser a page is for, also while the server renders it (the website's header). */
+export async function isSignedIn(): Promise<boolean> {
+    const cookie = browserCookies();
+    if (import.meta.env.SSR && !cookie) return false;
+    const res = await fetch(apiUrl("/api/auth/get-session"), { credentials: "include", headers: cookie ? { cookie } : undefined });
+    return res.ok && (await res.json().catch(() => null)) !== null;
 }
 
 /** Where to go next: Better Auth's `url` (the OAuth flow, a social provider), if it gave one. */
