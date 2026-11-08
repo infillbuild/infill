@@ -9,8 +9,11 @@ const REPO_URL = "https://github.com/infillbuild/infill";
 /** Where the app is: same origin for now, so "Sign in" and "Start making" are plain links to its pages. */
 export const APP_URL = "/projects";
 
-/** Every page of the site: the sticky header, the drawing sheet with the page in it, and the footer. */
-export function SiteLayout({ children }: { children: ReactNode }) {
+/**
+ * Every page of the site: the sticky header, the drawing sheet with the page in it, and the footer. `signedIn`: someone
+ * is signed in to the app in this browser, so the header opens it instead of offering to sign in or start.
+ */
+export function SiteLayout({ signedIn = false, children }: { signedIn?: boolean; children: ReactNode }) {
     return (
         <div className="min-h-full bg-background font-sans text-base leading-[1.6] text-foreground antialiased">
             <Frame as="header" className="sticky top-[env(safe-area-inset-top,0px)] z-10 border-b border-border bg-background">
@@ -33,12 +36,20 @@ export function SiteLayout({ children }: { children: ReactNode }) {
                             {/* The mark alone on phones, so the header stays on one line. */}
                             <span className="max-[560px]:hidden">GitHub</span>
                         </ButtonLink>
-                        <ButtonLink variant="ghost" href={APP_URL} className="text-muted-foreground max-[560px]:px-2">
-                            Sign in
-                        </ButtonLink>
-                        <ButtonLink href={APP_URL} className="ml-2">
-                            Start making
-                        </ButtonLink>
+                        {signedIn ? (
+                            <ButtonLink href={APP_URL} className="ml-2">
+                                Open Infill
+                            </ButtonLink>
+                        ) : (
+                            <>
+                                <ButtonLink variant="ghost" href={APP_URL} className="text-muted-foreground max-[560px]:px-2">
+                                    Sign in
+                                </ButtonLink>
+                                <ButtonLink href={APP_URL} className="ml-2">
+                                    Start making
+                                </ButtonLink>
+                            </>
+                        )}
                     </nav>
                 </Sheet>
             </Frame>
