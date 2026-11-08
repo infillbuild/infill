@@ -13,7 +13,7 @@ Companion to [concept-brief.md](concept-brief.md). The helper library imported b
 │  MCP endpoint · REST API · WebSocket events                                     │
 │  Workspace service: projects, files, params, requirements, references,          │
 │                     links, versions                                             │
-│  Store: SQLite                    (hosted: the same, + object storage)          │
+│  Store: SQLite                    (later: + object storage for meshes, exports) │
 │  Geometry client: a worker per project, each in a sandbox, limits, restarts     │
 │  Agent renderer: headless Chromium + shared scene package → PNG                 │
 └────────────────────────────────────┬────────────────────────────────────────────┘
@@ -33,7 +33,7 @@ Companion to [concept-brief.md](concept-brief.md). The helper library imported b
 - **TypeScript server (trusted).** It owns all state and never runs agent-written code.
 - **Python workers (untrusted).** They run the model scripts and do everything that needs real B-rep geometry, but hold no state worth protecting.
 
-That boundary is the same one the hosted version needs, so local and hosted differ only in how strongly the workers are isolated: every worker starts in a sandbox (macOS's locally, a container for hosting) with no network, no files beyond its own scratch folder, and memory and time limits; export files come back over the protocol (see the geometry client below, and [hosting.md](hosting.md), step 3).
+Local and hosted servers differ only in how the workers are isolated: every worker starts in a sandbox (macOS's locally, an E2B sandbox on infill.build, or a container) with no network, no files beyond its own scratch folder, and memory and time limits; export files come back over the protocol (see the geometry client below, and [hosting.md](hosting.md), step 3).
 
 **Who draws what:** Python computes geometry (meshes, measurements, checks). TypeScript draws everything, for you and for the agent, with the same code (see _Shared scene package_ below).
 
@@ -42,8 +42,8 @@ That boundary is the same one the hosted version needs, so local and hosted diff
 ### Browser app (React + TypeScript, TanStack Start)
 
 - **Stack:** TanStack Start (TanStack Router with file-based, typed routes, on Vite), TanStack Query for server data, Zustand for live and per-project UI state, React Hook Form with Zod for forms, the React Compiler. Code is split into `api/` (the only place that calls the server), `features/` (projects, profile, workbench) and `routes/` composing them.
-- **Rendering:** the workbench routes (`/projects`, `/p/$projectId`, `/l/$linkId`) are client-only (`ssr: false`): three.js, Monaco and the WebSocket need the browser. Fastify serves the pages through Start's request handler (in development inside Vite's middleware stack, otherwise from the build), so public pages are server-rendered on the same origin: the public site (`/`, under the `_site` layout, a stand-in for now) is the first. Only the hosted app shows it (`INFILL_SITE=1`); otherwise its pages redirect to `/projects`.
-- **Two levels:** `/projects` lists every project as a card (a client-rendered iso view of its latest version, its status, who made it: the agent or you); `/p/$projectId` is the full-screen editor. `/` opens the projects page.
+- **Rendering:** the workbench routes (`/projects`, `/p/$projectId`, `/l/$linkId`) are client-only (`ssr: false`): three.js, Monaco and the WebSocket need the browser. Fastify serves the pages through Start's request handler (in development inside Vite's middleware stack, otherwise from the build), so public pages are server-rendered on the same origin: the public site (`/`, `/privacy`, `/terms`, under the `_site` layout, built in `apps/site`) is the first. infill.build shows it (`INFILL_SITE=1`); elsewhere its pages redirect to `/projects`.
+- **Two levels:** `/projects` lists every project as a card (a client-rendered iso view of its latest version, its status, who made it: the agent or you); `/p/$projectId` is the full-screen editor. Without the public site, `/` opens the projects page.
 - **URL state:** the version viewed (`?v=`) and the inspector tab (`?tab=inspect|history`) are in the URL.
 - **Viewport:** a React wrapper around the shared scene package (below) that adds orbit controls, picking and the copy-link action.
 - **Editor layout:** docked side panels with the stage between them, so what the camera frames is what is visible; only the tools float over it.
@@ -146,18 +146,19 @@ The print-friendly helpers and the bd_warehouse re-exports aren't built yet. Wha
 ### Repository layout (monorepo)
 
 ```
-apps/server       Fastify server: MCP, API, WebSocket, store, geometry worker, agent renderer
+apps/server       Fastify server: MCP, API, WebSocket, store, geometry workers, agent renderer
 apps/web          TanStack Start app (React, TanStack Router + Query, Tailwind, shadcn/ui)
+apps/site         the public site and legal pages, mounted by apps/web's _site routes
 packages/scene    shared three.js scene, used by apps/web and the agent renderer
 packages/schemas  Zod schemas: tool inputs, build results, events
+packages/ui       the shared theme and components of apps/web and apps/site
 worker/           Python geometry worker + infill helper library
+deploy/           the production image, compose file, deploy and backup scripts
 ```
 
-### One-command start
+### Running it
 
-`npx <app>` starts the Node server. On first run it uses [uv](https://docs.astral.sh/uv/) to set up a pinned Python environment for the workers (uv can download Python itself), and Playwright to download Chromium for the agent renderer. It then serves the UI, opens the browser, and prints the `claude mcp add` line.
-
-Not built yet: today it is `npm install`, `npm run build` and `npm start` from a checkout. The README lists what has to be installed first.
+infill.build runs one container image, built by CI from `main` and deployed by hand ([deploy/](../deploy/README.md)). For development, `npm install` and `npm run dev` from a checkout; the README lists what has to be installed first, and [uv](https://docs.astral.sh/uv/) sets up the workers' pinned Python environment on first run.
 
 ## 3. Project model
 
@@ -332,33 +333,33 @@ Entities are stored as descriptions, not raw IDs, because IDs change on every re
 
 Selecting something adds it to the message input as a chip automatically, because there the UI and the chat are the same surface. The chip is the same link record.
 
-## 7. Local today vs hosted later
+## 7. Local and infill.build
 
-Infill is headed to be a hosted, multi-user app. [hosting.md](hosting.md) has where the code stands and the steps to get there.
+infill.build and a server on your machine run the same code; only the configuration differs. [hosting.md](hosting.md) has how it got there and what's left.
 
-| Concern          | Local today                                                                                                                               | Hosted later                                                                                      |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| App server       | TypeScript; users and owners, one built-in user unless sign-in is required; refuses requests not addressed to its public URL or localhost | same code, multi-tenant, accounts                                                                 |
-| Storage          | SQLite through Kysely (async), meshes and file snapshots as JSON in it, exports on disk behind links that last a day                      | SQLite on a persistent disk with backups, object storage; Postgres once there are several servers |
-| Geometry workers | a Python worker per project, in macOS's sandbox: no network, files only in scratch, memory and time limits                                | a Python worker per project, in an E2B sandbox                                                    |
-| Agent renderer   | local headless Chrome                                                                                                                     | headless Chromium in containers, software rendering                                               |
-| Agent            | external via MCP (stateless; as the local user, or signed in over OAuth with sign-in required)                                            | built-in agent (Claude API, text editor tool) + remote MCP with OAuth                             |
-| Slicer handoff   | Bambu Studio's link to the export, presets from the installed Bambu Studio                                                                | the same link, presets from the worker image (a pinned Bambu Studio release)                      |
-| Links            | `INFILL_PUBLIC_URL/l/<id>`, only for the project's owner                                                                                  | shareable URL with access control                                                                 |
+| Concern          | Local (development, self-hosting)                                                                          | infill.build                                                                                             |
+| ---------------- | ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| App server       | one built-in user unless sign-in is required; answers only to its public URL and localhost                 | one instance, sign-in required (Google), every project owned and access-checked                          |
+| Storage          | SQLite through Kysely, meshes and file snapshots as JSON in it, exports on disk behind day-long links      | the same, on a volume that outlives deployments, with nightly backups; object storage and Postgres later |
+| Geometry workers | a Python worker per project, in macOS's sandbox: no network, files only in scratch, memory and time limits | a Python worker per project, in an E2B sandbox with the internet blocked                                 |
+| Agent renderer   | the installed Google Chrome, headless                                                                      | Chromium in the app's container, software rendering                                                      |
+| Agent            | external via MCP, as the built-in user (or signed in over OAuth with sign-in required)                     | external via remote MCP, signed in over OAuth; a built-in agent later                                    |
+| Slicer handoff   | Bambu Studio's link to the export, presets from the installed Bambu Studio                                 | the same link, presets from the image (a pinned Bambu Studio release)                                    |
+| Links            | `INFILL_PUBLIC_URL/l/<id>`, only for the project's owner                                                   | `https://infill.build/l/<id>`, only for the project's owner; sharing later                               |
 
 ## 8. MVP feature cut
 
-### MVP: a few weeks of evenings
+### MVP
 
-Ticked as of 2026-10-25.
+Ticked as of 2026-11-07.
 
 - **Run it:**
-    - [ ] One-command start (`npx <app>`, Python env via uv). Today: `npm install`, `npm run build`, `npm start`; the Python env comes from uv
+    - [x] Hosted at infill.build: sign-in, remote MCP over OAuth, sandboxed workers ([hosting.md](hosting.md)). The planned one-command local start (`npx <app>`) was dropped for it
 - **Projects and versions:**
     - [x] Projects, workspace store, linear version timeline with revert
 - **Agent loop:**
     - [x] MCP tools from §4, including `since_last` and server instructions. Missing: `list_references`, `view_reference`, `set_requirements` (M4)
-    - [ ] Python workers: warm process per project, timeouts, restart, kernel error explanations. Done except one process per project: one warm process serves all projects
+    - [x] Python workers: a sandboxed worker per project, timeouts, restart, kernel error explanations
     - [x] Shared scene package; agent renders via headless Chromium: multi-view, highlight, face labels, section
     - [x] `docs` tool with build123d cheat sheet and printing design rules
 - **Helper library and printing:**
@@ -383,7 +384,6 @@ Ticked as of 2026-10-25.
 ### Later
 
 - [ ] Built-in agent
-- [ ] Hosted version ([hosting.md](hosting.md))
 - [ ] Memory across projects
 - [ ] Post-print feedback loop
 - [ ] Multi-color 3MF
@@ -402,13 +402,14 @@ Ticked as of 2026-10-25.
 
 ## 9. Milestones
 
-| #   | Goal                                                   | Contents                                                                                           | Output                                                      | Status                        |
-| --- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ----------------------------- |
-| M0  | Spike: can agents write good build123d? (2–3 evenings) | Claude Code + plain build123d + a small render script, on the three test parts                     | Go/no-go, plus a list of what the tools and docs must cover | Done: go                      |
-| M1  | Walking skeleton                                       | TS server, store, edit tools, `build` via one Python worker, live viewport, 3MF export             | First part printed through the app                          | Done (printing not yet tried) |
-| M2  | Agent feedback quality                                 | Renders, `query`, error explanations, printability, `docs`, `infill` helpers, printer profile      | The agent fixes its own mistakes                            | Done, see notes below         |
-| M3  | Human side                                             | Picking + copy links, parameters, code editor + lock, timeline, activity feed, measure and section | You can steer by pointing and tweaking                      | Done, see notes below         |
+| #   | Goal                                                   | Contents                                                                                           | Output                                                      | Status                          |
+| --- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------- |
+| M0  | Spike: can agents write good build123d? (2–3 evenings) | Claude Code + plain build123d + a small render script, on the three test parts                     | Go/no-go, plus a list of what the tools and docs must cover | Done: go                        |
+| M1  | Walking skeleton                                       | TS server, store, edit tools, `build` via one Python worker, live viewport, 3MF export             | First part printed through the app                          | Done (printing not yet tried)   |
+| M2  | Agent feedback quality                                 | Renders, `query`, error explanations, printability, `docs`, `infill` helpers, printer profile      | The agent fixes its own mistakes                            | Done, see notes below           |
+| M3  | Human side                                             | Picking + copy links, parameters, code editor + lock, timeline, activity feed, measure and section | You can steer by pointing and tweaking                      | Done, see notes below           |
 | M4  | Complete the MVP                                       | Imports, requirements, slicer handoff, visual polish                                               | MVP done                                                    |
+| H   | Hosted launch                                          | Owners, async store, sandboxed workers, sign-in and remote MCP over OAuth, deployment              | infill.build                                                | Done ([hosting.md](hosting.md)) |
 
 ### M2 implementation notes
 

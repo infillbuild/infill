@@ -1,6 +1,6 @@
 # Agent-Driven CAD Workbench for 3D Printing: Concept Brief (v0.2)
 
-A browser-based environment where a human and an AI agent design 3D-printable models together. The agent makes geometry changes; the human directs, points, reviews, and can drop into the code. It runs locally today and is headed to be a hosted, multi-user app: accounts, then sharing and a community of models with public pages ([hosting.md](hosting.md)).
+A browser-based environment where a human and an AI agent design 3D-printable models together. The agent makes geometry changes; the human directs, points, reviews, and can drop into the code. It runs as a hosted, multi-user app at [infill.build](https://infill.build); sharing and a community of models with public pages come next ([hosting.md](hosting.md)).
 
 ## Core architecture principle
 
@@ -22,8 +22,8 @@ A browser-based environment where a human and an AI agent design 3D-printable mo
     | Human in the browser                      | In-app code editor and parameter controls → workspace API                    |
 
 - **Edit tools follow Anthropic's text editor semantics** (view / str_replace / create / insert / undo), so models edit as fluently as with native tools. There's no file on disk, so external agents can't bypass the tools.
-- **Local mode is the hosted server running single-user on localhost:** one codebase, with auth and multi-tenancy added later.
-- **Geometry runs on the server everywhere.** Locally that's a Python worker process; hosted, it's sandboxed workers. No in-browser kernel.
+- **One codebase:** infill.build and a server on your machine (for development or self-hosting) are the same server; locally it can run for one built-in user without sign-in.
+- **Geometry runs on the server everywhere,** in a sandboxed Python worker per project. No in-browser kernel.
 - **Rendering is shared.** One TypeScript three.js scene package draws the browser viewport and, in headless Chromium, the agent's renders, so both see the same thing. Python only computes geometry.
 
 ## Decided
@@ -31,7 +31,7 @@ A browser-based environment where a human and an AI agent design 3D-printable mo
 ### Vision and scope
 
 - **Use cases:** functional parts, enclosures and boxes, replacement parts, assemblies and mechanisms, decorative objects, architectural sculptures (bridges, buildings).
-- **Audience:** possible commercial product later.
+- **Audience:** a hosted product, at [infill.build](https://infill.build).
 - **First version:** a solid, usable tool built over a few weeks of evenings.
 
 ### Agent
@@ -66,18 +66,18 @@ A browser-based environment where a human and an AI agent design 3D-printable mo
 ### Printing
 
 - **Target:** Bambu Lab first.
-- **Output:** export 3MF and open it in the slicer with one click (locally); "Open in Bambu Studio" deep link or download (hosted).
+- **Output:** export 3MF, STL or STEP, or open the plate in Bambu Studio with one click (a deep link to the export).
 
 ### Workflow and UI
 
 - **Versioning:** every change is a version, with variants and visual diffs. Stored in the app's own store, not git.
 - **Layout:** large 3D viewport with collapsible side panels: code, parameters, features, requirements, version timeline, printability report, agent activity.
 - **Style:** modern minimal (Figma / Linear).
-- **Delivery:** one command starts it on localhost; hosted later.
-- **Platform:** macOS first.
+- **Delivery:** hosted at infill.build. The same server runs locally for development and self-hosting.
+- **Platform:** the browser, with any MCP client.
 - **Dependencies:** reuse open-source pieces freely.
 
-## UX principles (especially for the hosted version)
+## UX principles
 
 - **Code is plumbing.** Users read four other views:
     - feature list
@@ -112,12 +112,10 @@ A browser-based environment where a human and an AI agent design 3D-printable mo
 
 See [architecture.md](architecture.md) for the architecture sketch and MVP cut.
 
-## Later (hosted)
+## Later
 
-The order to get there is in [hosting.md](hosting.md).
+What's left after the hosted launch is in [hosting.md](hosting.md).
 
-- sandboxed build workers (isolated, no network, resource limits)
-- warm sessions for fast slider rebuilds
-- accounts, sharing and remixing
+- sharing and remixing
 - a community of shared models, with public pages rendered on the server so search engines index them
 - cost controls (quick vs thorough mode, credits)

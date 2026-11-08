@@ -368,8 +368,8 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
 
     tool(
         "resolve_link",
-        "Resolve an Infill link the user pasted (http://localhost:…/l/<id>, often after a short description like 'Body · top face'). Returns the project, the version the link was made on, a description of each linked face/edge/vertex (type, normal or axis, size, area, center, bounding box, a query selector), where those entities are in the latest version (re-matched geometrically if the model changed since), and a render with them highlighted. Pass the project id it returns to the other tools. Call it before acting on a link.",
-        { url: z.string().describe("The link, e.g. http://localhost:7777/l/019a4f6e-2b7c-7d3e-9f10-5c8a1e2d3b4f (the pasted text around it is fine too).") },
+        `Resolve an Infill link the user pasted (${config.publicUrl}/l/<id>, often after a short description like 'Body · top face'). Returns the project, the version the link was made on, a description of each linked face/edge/vertex (type, normal or axis, size, area, center, bounding box, a query selector), where those entities are in the latest version (re-matched geometrically if the model changed since), and a render with them highlighted. Pass the project id it returns to the other tools. Call it before acting on a link.`,
+        { url: z.string().describe(`The link, e.g. ${config.publicUrl}/l/019a4f6e-2b7c-7d3e-9f10-5c8a1e2d3b4f (the pasted text around it is fine too).`) },
         async ({ url }, call) => {
             const resolved = await ws.resolveLink(user, parseLinkId(url));
             const { link } = resolved;

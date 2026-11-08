@@ -1,49 +1,25 @@
 # Infill
 
-[infill.build](https://infill.build) · An agent-driven CAD workbench for 3D printing. You describe what you want; an AI agent writes the model as a [build123d](https://github.com/gumyr/build123d) script through MCP tools; you watch every build live in the browser and send the result to your slicer.
+[infill.build](https://infill.build) · An agent-driven CAD workbench for 3D printing. You describe what you want; your AI agent writes the model as a [build123d](https://github.com/gumyr/build123d) script through Infill's MCP tools; you watch every build live in the browser and send the result to your slicer.
 
-**Status:**
+## Get started
 
-- **M0** (agent build123d spike): done
-- **M1** (walking skeleton): done
-- **M2** (agent feedback quality: renders, `query`, overhang and thin-wall checks, docs, printer profiles): done
-- **M3** (human side: copy links, parameter sliders, code editing, measure and section in the viewport): done
-- **Next:** M4 (imports, requirements, visual polish)
-- **Hosted:** Infill runs locally today and is headed to be a hosted, multi-user app. Where the code stands and the five steps to get there: [docs/hosting.md](docs/hosting.md)
+1. Sign in at [infill.build](https://infill.build).
+2. Connect your agent. For Claude Code:
 
-See [docs/concept-brief.md](docs/concept-brief.md) and [docs/architecture.md](docs/architecture.md). The model API (parts, instances, joints, plates) is specified in [docs/design-parts-assemblies-plates.md](docs/design-parts-assemblies-plates.md).
+    ```bash
+    claude mcp add --transport http infill https://infill.build/mcp
+    ```
 
-## Quick start
+    Any other MCP client works too: add `https://infill.build/mcp` as a remote (streamable HTTP) server. The first time, your agent opens the browser for you to sign in. The landing page has the setup for Codex, Cursor, VS Code, Gemini CLI and others.
 
-Requirements: Node 22+, [uv](https://docs.astral.sh/uv/) (Python is fetched automatically), Google Chrome for the agent's renders (or set `INFILL_CHROME`), macOS for "Open in Bambu Studio".
-
-```bash
-npm install
-npm run build
-npm start
-```
-
-Open http://localhost:7777. The first start downloads the Python geometry stack (build123d + OpenCASCADE, about 100 MB), so the first build can take a minute.
-
-Connect Claude Code (or any MCP client):
-
-```bash
-claude mcp add --transport http infill http://localhost:7777/mcp
-```
-
-Then ask it something like _"Design a wall bracket for a 32 mm pipe with two M3 screws."_
-
-To load the three M0 test parts as example projects:
-
-```bash
-npm run examples
-```
+3. Ask it something like _"Design a wall bracket for a 32 mm pipe with two M3 screws."_ Your agent gives you the link to the project; open it to watch it build, point at faces, drag parameters, and export when it's ready.
 
 ## How it works
 
 ```
-Claude Code ──MCP──▶ Fastify server (TypeScript) ──JSON lines──▶ Python worker (build123d)
-                         │ projects, files, versions (SQLite)
+Your agent ──MCP──▶ Fastify server (TypeScript) ──JSON lines──▶ Python worker per project (build123d, sandboxed)
+                         │ accounts, projects, files, versions (SQLite)
 Browser ◀──WebSocket─────┘ live events, meshes
 ```
 
@@ -66,7 +42,7 @@ Browser ◀──WebSocket─────┘ live events, meshes
 - **You point, the agent acts.** Click faces, edges or vertices in the viewport (shift-click for more) and press ⌘L, or right-click → Copy link. Paste the text into the chat with your instruction, e.g. _"make this 2 mm thicker"_:
 
     ```
-    Bracket · top face (planar, +Z, 59 × 38.87 mm) http://localhost:7777/l/019a4f6e-2b7c-7d3e-9f10-5c8a1e2d3b4f
+    Bracket · top face (planar, +Z, 59 × 38.87 mm) https://infill.build/l/019a4f6e-2b7c-7d3e-9f10-5c8a1e2d3b4f
     ```
 
     The agent calls `resolve_link` and gets the entities described (type, size, normal or axis, a selector for its code), found again in the latest version if the model changed, and a render from your view with them highlighted. The agent never sees what you select otherwise.
@@ -96,10 +72,17 @@ Browser ◀──WebSocket─────┘ live events, meshes
     - Joints (`press`, `snug`, `sliding`, `loose`, `glue`, `screw`, `rest`, `hinge`) are checked: fits against `infill.clearance(kind)`, contact, and a hinge sweep.
     - `infill.clearance("sliding")` (also `press`, `snug`, `loose`) returns the per-side gap for the project's printer and material.
 
-- **Agent code only runs in the Python worker.** The server holds all state. The worker isn't sandboxed: model scripts run with your user's rights, like any script you run yourself.
-- **The agent sees what you see.** Its renders come from the same three.js scene package as the browser viewport, run in headless Chrome.
-- **Data** lives in `~/Library/Application Support/Infill` (override with `INFILL_HOME`).
-- **Users.** Every project has an owner. Locally a built-in user owns everything and nobody signs in. `INFILL_SIGN_IN=1` requires sign-in, through [Better Auth](https://better-auth.com): people sign in on `/sign-in` with email and password, or with GitHub or Google where those are configured, and MCP clients sign in as a person over OAuth (Claude Code opens the browser for it the first time).
+- **Agent code only runs in sandboxed workers.** The server holds all state and never runs model code. Each project gets its own Python worker in a sandbox (an [E2B](https://e2b.dev) sandbox on infill.build) with no network, no files beyond its own, and memory and time limits.
+- **The agent sees what you see.** Its renders come from the same three.js scene package as the browser viewport, run in headless Chromium.
+- **Your projects are yours.** Every project has an owner, and nobody else can see it, through the browser or an agent. You sign in on the web, and MCP clients sign in as you over OAuth ([Better Auth](https://better-auth.com)).
+
+## Docs
+
+- [docs/concept-brief.md](docs/concept-brief.md): what Infill is for, and the principles behind it
+- [docs/architecture.md](docs/architecture.md): the components, the MCP tool API, links, and implementation notes
+- [docs/design-parts-assemblies-plates.md](docs/design-parts-assemblies-plates.md): the model API (parts, instances, joints, plates)
+- [docs/hosting.md](docs/hosting.md): how Infill is hosted, the decisions behind it, and what's left
+- [deploy/README.md](deploy/README.md): deploying and operating infill.build
 
 ## Repository layout
 
@@ -110,24 +93,49 @@ packages/scene    shared three.js scene: browser viewport and headless agent ren
 packages/schemas  Zod schemas and shared types
 worker/           Python geometry worker + `infill` helper library
 examples/         example projects (npm run examples loads them)
-docs/             concept brief and architecture
+deploy/           the production image, compose file, deploy and backup scripts
+docs/             concept brief, architecture, hosting
 ```
 
 ## Development
 
+The same server runs on your machine for development, or to host Infill yourself. Requirements: Node 22+, [uv](https://docs.astral.sh/uv/) (Python is fetched automatically), and Google Chrome for the agent's renders (or set `INFILL_CHROME`).
+
 ```bash
-npm run dev          # server on :7777 with reload, web app served from source by Vite with HMR (no build needed)
+npm install
+npm run dev
+```
+
+Open http://localhost:7777 and connect your agent to it:
+
+```bash
+claude mcp add --transport http infill-dev http://localhost:7777/mcp
+```
+
+The first start downloads the Python geometry stack (build123d + OpenCASCADE, about 100 MB), so the first build can take a minute. `npm run examples` loads three example projects.
+
+Running locally differs from infill.build in a few defaults, all set by the variables below:
+
+- **Nobody signs in** unless `INFILL_SIGN_IN=1`: a built-in user owns everything.
+- **Workers run in macOS's sandbox** (`sandbox-exec`) on a Mac; elsewhere pick `docker` or `e2b` with `INFILL_SANDBOX`. A server with a public URL refuses to run them unsandboxed.
+- **Data** lives in `~/Library/Application Support/Infill` on macOS, `~/.local/share/infill` elsewhere (override with `INFILL_HOME`).
+- **3MF exports** take Bambu Studio's presets from its installed copy (or `INFILL_BAMBU_PROFILES`); the production image carries a pinned release's.
+- `/` opens your projects; `INFILL_SITE=1` shows the public site there instead.
+
+```bash
+npm run build        # builds the web app, for npm start (the server without reload)
 npm run typecheck
 npm run lint         # oxlint, with the React Compiler, hooks and TanStack rules for the web app
 npm run smoke        # drives a running server through MCP and the browser API (add --images <dir> to keep renders)
 npm run ui-smoke     # drives the web app in headless Chrome (pass the server URL, e.g. http://localhost:7777)
+npm run owners       # two signed-in users who can't see each other's projects, and MCP sign-in over OAuth
 npm run check-docs   # runs every code example in the docs tool through the worker
 npm run isolation    # checks the worker sandboxes (network, files, programs, memory, time) and times them
 npm run worker:image # builds the worker's container image, for INFILL_SANDBOX=docker (needs Docker)
 npm run sandbox:template # builds the E2B template, for INFILL_SANDBOX=e2b (needs E2B_API_KEY)
 ```
 
-The server takes its settings from environment variables. `npm run dev` and `npm start` also read a `.env` file at the repository root (gitignored; copy `.env.example`), so OAuth secrets needn't be typed into commands. Variables set in the shell win over the file, an empty value (`KEY=`) counts as unset, and the dev server restarts when the file changes. Tests and scripts don't read it.
+The server takes its settings from environment variables. `npm run dev` and `npm start` also read a `.env` file at the repository root (gitignored; copy `.env.example`), so OAuth secrets needn't be typed into commands. Variables set in the shell win over the file, an empty value (`KEY=`) counts as unset, and the dev server restarts when the file changes. Tests and scripts don't read it. Production's settings are in [deploy/README.md](deploy/README.md).
 
 | Variable                                             | Default                                                 | Purpose                                                                                                                                        |
 | ---------------------------------------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -142,7 +150,7 @@ The server takes its settings from environment variables. `npm run dev` and `npm
 | `INFILL_GOOGLE_CLIENT_ID`, `_SECRET`                 | unset                                                   | The same for Google (callback `<public URL>/api/auth/callback/google`)                                                                         |
 | `BETTER_AUTH_SECRET`                                 | generated into the data folder                          | Signs sessions and OAuth requests; set it when the data folder isn't kept                                                                      |
 | `INFILL_ALLOWED_HOSTS`                               | none                                                    | More host names the server answers to (comma-separated), besides the public URL's and localhost                                                |
-| `INFILL_HOME`                                        | `~/Library/Application Support/Infill`                  | Data folder (database, exports)                                                                                                                |
+| `INFILL_HOME`                                        | `~/Library/Application Support/Infill` (macOS)          | Data folder (database, exports)                                                                                                                |
 | `INFILL_BAMBU_PROFILES`                              | installed Bambu Studio's (the worker image has its own) | `BBL` system profiles folder the 3MF export takes its presets from                                                                             |
 | `INFILL_BUILD_TIMEOUT_MS`                            | `120000`                                                | Build timeout before the worker is restarted                                                                                                   |
 | `INFILL_SANDBOX`                                     | `macos` on a Mac, else `off`                            | Where workers run: `macos`, `docker`, `off` or `e2b`. A public URL refuses `off`                                                               |
