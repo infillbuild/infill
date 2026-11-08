@@ -14,6 +14,7 @@ import { Route as WorkbenchRouteImport } from './routes/_workbench'
 import { Route as ConsentRouteImport } from './routes/consent'
 import { Route as LlmsDottxtRouteImport } from './routes/llms[.]txt'
 import { Route as RenderRouteImport } from './routes/render'
+import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
@@ -46,6 +47,11 @@ const LlmsDottxtRoute = LlmsDottxtRouteImport.update({
 const RenderRoute = RenderRouteImport.update({
   id: '/render',
   path: '/render',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ResetPasswordRoute = ResetPasswordRouteImport.update({
+  id: '/reset-password',
+  path: '/reset-password',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RobotsDottxtRoute = RobotsDottxtRouteImport.update({
@@ -105,6 +111,7 @@ export interface FileRoutesByFullPath {
   '/consent': typeof ConsentRoute
   '/llms.txt': typeof LlmsDottxtRoute
   '/render': typeof RenderRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sign-in': typeof SignInRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
@@ -120,6 +127,7 @@ export interface FileRoutesByTo {
   '/consent': typeof ConsentRoute
   '/llms.txt': typeof LlmsDottxtRoute
   '/render': typeof RenderRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sign-in': typeof SignInRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
@@ -137,6 +145,7 @@ export interface FileRoutesById {
   '/consent': typeof ConsentRoute
   '/llms.txt': typeof LlmsDottxtRoute
   '/render': typeof RenderRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/sign-in': typeof SignInRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
@@ -155,6 +164,7 @@ export interface FileRouteTypes {
     | '/consent'
     | '/llms.txt'
     | '/render'
+    | '/reset-password'
     | '/robots.txt'
     | '/sign-in'
     | '/sitemap.xml'
@@ -170,6 +180,7 @@ export interface FileRouteTypes {
     | '/consent'
     | '/llms.txt'
     | '/render'
+    | '/reset-password'
     | '/robots.txt'
     | '/sign-in'
     | '/sitemap.xml'
@@ -186,6 +197,7 @@ export interface FileRouteTypes {
     | '/consent'
     | '/llms.txt'
     | '/render'
+    | '/reset-password'
     | '/robots.txt'
     | '/sign-in'
     | '/sitemap.xml'
@@ -204,6 +216,7 @@ export interface RootRouteChildren {
   ConsentRoute: typeof ConsentRoute
   LlmsDottxtRoute: typeof LlmsDottxtRoute
   RenderRoute: typeof RenderRoute
+  ResetPasswordRoute: typeof ResetPasswordRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   SignInRoute: typeof SignInRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
@@ -245,6 +258,13 @@ declare module '@tanstack/react-router' {
       path: '/render'
       fullPath: '/render'
       preLoaderRoute: typeof RenderRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reset-password': {
+      id: '/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof ResetPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/robots.txt': {
@@ -356,6 +376,7 @@ const rootRouteChildren: RootRouteChildren = {
   ConsentRoute: ConsentRoute,
   LlmsDottxtRoute: LlmsDottxtRoute,
   RenderRoute: RenderRoute,
+  ResetPasswordRoute: ResetPasswordRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
   SignInRoute: SignInRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,

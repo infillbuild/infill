@@ -2,6 +2,8 @@
 // It always runs: locally a built-in user owns everything and nobody signs in. With sign-in required
 // (INFILL_SIGN_IN=1) people sign in on the web app's /sign-in page (email and password, or GitHub and Google where
 // configured), and MCP clients sign in as a person through OAuth 2.1, with Better Auth as the authorization server.
+// An email and password account starts once its address is confirmed (the emailed link signs the person in); a password
+// is reset through an emailed link too; and everyone gets a welcome email once they're in (email.ts sends them).
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -11,10 +13,12 @@ import { mcp } from "@better-auth/mcp";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { getMigrations } from "better-auth/db/migration";
 import { jwt } from "better-auth/plugins";
+import type { FastifyBaseLogger } from "fastify";
 import type { SignInProvider } from "@infill/schemas";
 import { config } from "./config.ts";
 import { newId } from "./ids.ts";
 import type { Db } from "./db.ts";
+import { emailDelivery, Mailer } from "./email.ts";
 import type { User } from "./users.ts";
 
 /**
@@ -31,17 +35,47 @@ const { github, google } = config.oauthApps;
 /** The social providers people can sign in with, besides email and password. */
 export const signInProviders: SignInProvider[] = [...(github ? ["github" as const] : []), ...(google ? ["google" as const] : [])];
 
+if (config.signIn && config.emailSignIn && emailDelivery === "off") {
+    throw new Error("Email sign-in sends a link to confirm each address, and resets passwords by email: set RESEND_API_KEY, or INFILL_EMAIL_SIGN_IN=0.");
+}
 if (config.signIn && !config.emailSignIn && signInProviders.length === 0) {
     throw new Error("With INFILL_EMAIL_SIGN_IN=0 nobody could sign in: set up a GitHub or Google OAuth app, or turn email sign-in back on.");
 }
 
-function authOptions(db: Db) {
+function authOptions(db: Db, mailer: Mailer) {
     return {
         baseURL: config.publicUrl,
         secret: config.authSecret ?? storedSecret(),
         // The store's database and connection: users sit next to what they own.
         database: { db, type: "sqlite" as const },
-        emailAndPassword: { enabled: config.emailSignIn },
+        emailAndPassword: {
+            enabled: config.emailSignIn,
+            // Signing in waits for the address to be confirmed; trying before then sends the link again (sendOnSignIn).
+            requireEmailVerification: true,
+            // The link opens the web app's /reset-password page with the token (the request names it as redirectTo).
+            sendResetPassword: async ({ user, url }) => mailer.later(mailer.resetPassword(user, url)),
+            // Whoever had the old password is signed out everywhere.
+            revokeSessionsOnPasswordReset: true,
+        },
+        emailVerification: {
+            sendVerificationEmail: async ({ user, url }) => mailer.later(mailer.verifyEmail(user, url)),
+            sendOnSignUp: true,
+            sendOnSignIn: true,
+            // The link signs the person in, then goes on to the callback URL the sign-up gave.
+            autoSignInAfterVerification: true,
+            expiresIn: 24 * 60 * 60,
+            // In: the welcome. People who sign in with GitHub or Google get it when their account is created (below).
+            afterEmailVerification: async (user) => mailer.later(mailer.welcome(user)),
+        },
+        databaseHooks: {
+            user: {
+                create: {
+                    after: async (user) => {
+                        if (user.emailVerified && user.email !== LOCAL_EMAIL) mailer.later(mailer.welcome(user));
+                    },
+                },
+            },
+        },
         // Users, sessions and OAuth records get our ids too (session tokens and secrets stay Better Auth's random ones).
         advanced: { database: { generateId: () => newId() } },
         socialProviders: { ...(github && { github }), ...(google && { google }) },
@@ -65,8 +99,8 @@ export type Auth = ReturnType<typeof createAuth>;
  * Creates or updates Better Auth's tables and finds (or creates) the local user. Runs before our own migrations: they
  * give the local user what existed before owners.
  */
-export async function setupAuth(db: Db): Promise<{ auth: Auth; localUser: User }> {
-    const options = authOptions(db);
+export async function setupAuth(db: Db, log: FastifyBaseLogger): Promise<{ auth: Auth; localUser: User }> {
+    const options = authOptions(db, new Mailer(log));
     // Migrate before the instance exists: it checks its tables when it starts.
     const { runMigrations } = await getMigrations(options);
     await runMigrations();

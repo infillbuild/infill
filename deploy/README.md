@@ -71,6 +71,21 @@ The script runs on the app's origin, so its hash pins it. After upgrading Umami 
 curl -s https://your.umami/script.js | openssl dgst -sha384 -binary | openssl base64 -A
 ```
 
+## Send the account emails
+
+Infill emails a link to confirm each new address, links to reset a password, and a welcome once someone is in (GitHub and Google sign-ups too). It sends them through [Resend](https://resend.com):
+
+1. Add the domain in Resend (Domains), and add the DNS records it lists (SPF, DKIM, and the MX for bounces) at the DNS host. Wait until Resend shows it verified.
+2. Create an API key with sending access only, for that domain.
+3. Add to `.env`, and run `docker compose up -d` in `/srv/infill`:
+
+    ```
+    RESEND_API_KEY=re_...
+    INFILL_EMAIL_FROM=Infill <hello@your.domain>
+    ```
+
+Without `RESEND_API_KEY` the server sends nothing, and won't start with email sign-in on: `INFILL_EMAIL_SIGN_IN=0` (above) keeps it off until the key is there. Turning it on means removing that line. Someone who signed up with email before needs to confirm their address on their next sign-in; the sign-in sends them the link.
+
 ## Behind Cloudflare
 
 - Set the SSL/TLS mode to Full (strict). Flexible loops, since the proxy redirects HTTP to HTTPS.

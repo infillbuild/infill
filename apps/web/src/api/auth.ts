@@ -1,4 +1,5 @@
-// Signing in and out, and consent for MCP clients: Better Auth's endpoints under /api/auth (with sign-in required only).
+// Signing in and out, confirming an email address, resetting a password, and consent for MCP clients: Better Auth's
+// endpoints under /api/auth (with sign-in required only).
 import { queryOptions } from "@tanstack/react-query";
 import { createIsomorphicFn } from "@tanstack/react-start";
 import { getRequestHeader } from "@tanstack/react-start/server";
@@ -40,14 +41,38 @@ export async function isSignedIn(): Promise<boolean> {
     return res.ok && (await res.json().catch(() => null)) !== null;
 }
 
+/**
+ * The authorization request an MCP client started, as it first reached Better Auth: the signed query without its
+ * signature. Opened again once someone is signed in, it carries on where the sign-in page took over.
+ */
+export function authorizeUrl(oauth: string): string {
+    const query = new URLSearchParams(oauth);
+    for (const signed of ["sig", "exp", "ba_iat", "ba_pl"]) query.delete(signed);
+    return `/api/auth/oauth2/authorize?${query}`;
+}
+
 /** Where to go next: Better Auth's `url` (the OAuth flow, a social provider), if it gave one. */
 type Next = { url?: string };
 
-export const signIn = (email: string, password: string) =>
-    call<Next>("POST", "/api/auth/sign-in/email", { email, password, oauth_query: oauthQuery() }).then((r) => r.url ?? null);
+/** Better Auth's answer when an address isn't confirmed yet: signing in sent a new link, and nobody is signed in. */
+export const EMAIL_NOT_VERIFIED = "EMAIL_NOT_VERIFIED";
 
-export const signUp = (name: string, email: string, password: string) =>
-    call<Next>("POST", "/api/auth/sign-up/email", { name, email, password, oauth_query: oauthQuery() }).then((r) => r.url ?? null);
+/** `verifiedURL`: where the link in a new confirmation email leads, should signing in need one (sendOnSignIn). */
+export const signIn = (email: string, password: string, verifiedURL: string) =>
+    call<Next>("POST", "/api/auth/sign-in/email", { email, password, callbackURL: verifiedURL, oauth_query: oauthQuery() }).then((r) => r.url ?? null);
+
+/**
+ * Creates an account. It isn't signed in yet: the email sent to the address has the link that confirms it and signs the
+ * person in, then goes on to `verifiedURL`.
+ */
+export const signUp = (name: string, email: string, password: string, verifiedURL: string) =>
+    call<unknown>("POST", "/api/auth/sign-up/email", { name, email, password, callbackURL: verifiedURL });
+
+/** Emails a link to choose a new password, if the address has an account (the answer is the same either way). */
+export const requestPasswordReset = (email: string) => call<unknown>("POST", "/api/auth/request-password-reset", { email, redirectTo: "/reset-password" });
+
+/** Sets the new password with the token the emailed link brought (it works once). */
+export const resetPassword = (token: string, newPassword: string) => call<unknown>("POST", "/api/auth/reset-password", { token, newPassword });
 
 /** Starts sign-in with a social provider: the browser goes there and comes back to `callbackURL`. */
 export const signInWith = (provider: SignInProvider, callbackURL: string) =>
@@ -62,6 +87,16 @@ export const consent = (accept: boolean) => call<Next>("POST", "/api/auth/oauth2
 export const oauthClient = (clientId: string) =>
     call<OAuthClient>("POST", "/api/auth/oauth2/public-client-prelogin", { client_id: clientId, oauth_query: oauthQuery() });
 
+/** An error Better Auth answered, with its code (EMAIL_NOT_VERIFIED, INVALID_TOKEN, …). */
+export class AuthError extends Error {
+    constructor(
+        message: string,
+        readonly code: string | undefined,
+    ) {
+        super(message);
+    }
+}
+
 /** Better Auth answers errors as `{ code, message }` (its OAuth endpoints as `{ error, error_description }`). */
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
     const res = await fetch(apiUrl(path), {
@@ -70,7 +105,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
         headers: body === undefined ? undefined : { "content-type": "application/json" },
         body: body === undefined ? undefined : JSON.stringify(body),
     });
-    const data = (await res.json().catch(() => null)) as (T & { message?: string; error_description?: string }) | null;
-    if (!res.ok) throw new Error(data?.message ?? data?.error_description ?? `${res.status} ${res.statusText}`);
+    const data = (await res.json().catch(() => null)) as (T & { code?: string; message?: string; error?: string; error_description?: string }) | null;
+    if (!res.ok) throw new AuthError(data?.message ?? data?.error_description ?? `${res.status} ${res.statusText}`, data?.code ?? data?.error);
     return data as T;
 }
