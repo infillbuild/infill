@@ -16,7 +16,6 @@ const buttonVariants = cva(
                 ghost: "hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50",
                 destructive:
                     "bg-destructive/10 text-destructive hover:bg-destructive/20 focus-visible:border-destructive/40 focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30 dark:focus-visible:ring-destructive/40",
-                link: "text-primary underline-offset-4 hover:underline",
             },
             // Lyra's square shape at the heights and text size Infill had before (Lyra's own scale is a step smaller). The side
             // padding grows with the height, from 8px to 16px; next to an icon it's 2px less.
