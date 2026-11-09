@@ -38,9 +38,9 @@ export default function ApproveEmailChange({ baseUrl, name, email, newEmail, url
 }
 
 ApproveEmailChange.PreviewProps = {
-    baseUrl: "http://localhost:7777",
+    baseUrl: "https://infill.build",
     name: "Sam",
     email: "sam@example.com",
     newEmail: "sam@newmail.example",
-    url: "http://localhost:7777/api/auth/verify-email?token=eyJhbGciOiJIUzI1NiJ9.preview&callbackURL=%2Faccount%3Femail%3Dapproved",
+    url: "https://infill.build/api/auth/verify-email?token=eyJhbGciOiJIUzI1NiJ9.preview&callbackURL=%2Faccount%3Femail%3Dapproved",
 } satisfies ApproveEmailChangeProps;

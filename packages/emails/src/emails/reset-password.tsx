@@ -44,8 +44,8 @@ export default function ResetPassword({ baseUrl, name, email, url, hasPassword =
 }
 
 ResetPassword.PreviewProps = {
-    baseUrl: "http://localhost:7777",
+    baseUrl: "https://infill.build",
     name: "Sam",
     email: "sam@example.com",
-    url: "http://localhost:7777/api/auth/reset-password/preview-token?callbackURL=%2Freset-password",
+    url: "https://infill.build/api/auth/reset-password/preview-token?callbackURL=%2Freset-password",
 } satisfies ResetPasswordProps;

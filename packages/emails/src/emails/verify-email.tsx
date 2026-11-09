@@ -48,8 +48,8 @@ export default function VerifyEmail({ baseUrl, name, email, url, change = false 
 }
 
 VerifyEmail.PreviewProps = {
-    baseUrl: "http://localhost:7777",
+    baseUrl: "https://infill.build",
     name: "Sam",
     email: "sam@example.com",
-    url: "http://localhost:7777/api/auth/verify-email?token=eyJhbGciOiJIUzI1NiJ9.preview&callbackURL=%2Fsign-in%3Fverified%3Dtrue",
+    url: "https://infill.build/api/auth/verify-email?token=eyJhbGciOiJIUzI1NiJ9.preview&callbackURL=%2Fsign-in%3Fverified%3Dtrue",
 } satisfies VerifyEmailProps;
