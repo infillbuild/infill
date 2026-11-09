@@ -40,8 +40,61 @@ const { app, workspace, auth, localUser } = infill;
 {
     const db = new DatabaseSync(path.join(home, "infill.db"), { readOnly: true });
     const applied = (db.prepare(`SELECT name FROM kysely_migration ORDER BY name`).all() as { name: string }[]).map((r) => r.name);
-    check("a new database gets every migration", applied.join() === "0001_initial,0002_project_printer,0003_tool_calls", applied);
+    check("a new database gets every migration", applied.join() === "0001_initial,0002_project_printer,0003_tool_calls,0004_mesh_blobs", applied);
     db.close();
+}
+
+// -- blobs, and meshes moving out of the database ----------------------------------------------
+
+{
+    const { FsBlobStore, OutOfSpaceError } = await import("../src/blobs.ts");
+    const { migrations, openDatabase } = await import("../src/db.ts");
+    const { sql } = await import("kysely");
+    const { Migrator } = await import("kysely/migration");
+    const dir = path.join(home, "blob-test");
+    const blobs = new FsBlobStore(dir);
+    await blobs.put("a/b/c.json", "one");
+    await blobs.put("a/b/c.json", "two");
+    await blobs.put("a/bc/d", new Uint8Array([1, 2, 3]));
+    check("a blob reads back as last written", (await blobs.get("a/b/c.json"))?.toString() === "two");
+    const listed = (await blobs.list("a/b/")).map((b) => b.key);
+    check("a prefix lists only what's under it", listed.join() === "a/b/c.json", listed);
+    let refused = 0;
+    for (const key of ["../x", "a/../../x", ".hidden", "a//b", "", "/abs"]) await blobs.put(key, "x").catch(() => refused++);
+    check("blob keys that leave the folder or name a hidden file are refused", refused === 6, refused);
+    await blobs.deletePrefix("a/b/");
+    check(
+        "deleting a prefix leaves its siblings",
+        (await blobs.get("a/b/c.json")) === null && (await blobs.get("a/bc/d")) !== null && !fs.existsSync(path.join(dir, "a", "b")),
+    );
+    await blobs.delete("a/bc/d");
+    check("deleting the last blob removes the folders it leaves empty", !fs.existsSync(path.join(dir, "a")) && fs.existsSync(dir));
+    const full = new FsBlobStore(dir, Number.MAX_SAFE_INTEGER);
+    check(
+        "below the free-space floor a blob is refused",
+        await full.put("x", "y").then(
+            () => false,
+            (e) => e instanceof OutOfSpaceError,
+        ),
+    );
+
+    // A database from before 0004, with meshes in it.
+    const db = await openDatabase(path.join(home, "old.db"));
+    await sql`CREATE TABLE user (id text PRIMARY KEY)`.execute(db); // Better Auth's, which ours reference
+    const migrator = new Migrator({ db, provider: { getMigrations: async () => migrations(blobs) } });
+    await migrator.migrateTo("0003_tool_calls");
+    await sql`INSERT INTO meshes (project_id, seq, data) VALUES ('p1', 1, '{"v":1}'), ('p1', 2, '{"v":2}')`.execute(db);
+    const { error } = await migrator.migrateToLatest();
+    const tables = await sql<{ name: string }>`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meshes'`.execute(db);
+    check(
+        "0004 moves the meshes into blobs and drops their table",
+        !error &&
+            (await blobs.get("meshes/p1/1.json"))?.toString() === '{"v":1}' &&
+            (await blobs.get("meshes/p1/2.json"))?.toString() === '{"v":2}' &&
+            tables.rows.length === 0,
+        String(error ?? tables.rows.length),
+    );
+    await db.destroy();
 }
 // The local user owns a project too, which no signed-in user may see.
 await workspace.createProject(localUser, "Local bracket");
@@ -127,6 +180,9 @@ check(
 check("Alice can open hers", (await as(alice.cookie, { method: "GET", url: `/api/projects/${project.id}` })).statusCode === 200);
 const mesh = await as(alice.cookie, { method: "GET", url: `/api/projects/${project.id}/versions/1/mesh` });
 check("meshes are cached privately", mesh.statusCode === 200 && String(mesh.headers["cache-control"]).startsWith("private"), mesh.headers["cache-control"]);
+check("a mesh is a blob, sent as stored", mesh.body === fs.readFileSync(path.join(home, "blobs", "meshes", project.id, "1.json"), "utf8"));
+const noMesh = await as(alice.cookie, { method: "GET", url: `/api/projects/${project.id}/versions/99/mesh` });
+check("a version that doesn't exist has no mesh", noMesh.statusCode === 404, noMesh.statusCode);
 
 const p = `/api/projects/${project.id}`;
 const forBob: Inject[] = [
@@ -252,21 +308,24 @@ for (const [label, url] of [
     const res = await app.inject({ method: "GET", url });
     check(`an export link with ${label} is a 404`, isNotFound(res, "No such export"), `${res.statusCode} ${res.body}`);
 }
-const folder = path.join(home, "exports", project.id, token);
+const folder = path.join(home, "blobs", "exports", project.id, token);
 const dayAgo = new Date(Date.now() - 25 * 60 * 60 * 1000);
-fs.utimesSync(folder, dayAgo, dayAgo);
+fs.utimesSync(path.join(folder, exportReply.name), dayAgo, dayAgo);
 const stale = await app.inject({ method: "GET", url: exportPath });
 check("an export link expires after a day", isNotFound(stale, "No such export") && !fs.existsSync(folder), stale.statusCode);
 const throwaway = await workspace.createProject(aliceUser, "Throwaway");
 await workspace.build(aliceUser, throwaway.id, "Starter model", "agent");
 const doomed = await workspace.export(aliceUser, throwaway.id, "stl");
+const throwawayMeshes = path.join(home, "blobs", "meshes", throwaway.id);
+const hadMeshes = fs.existsSync(path.join(throwawayMeshes, "1.json"));
 await workspace.deleteProject(throwaway.id);
 const afterDelete = await app.inject({ method: "GET", url: new URL(doomed.url).pathname });
 check(
     "deleting a project removes its exports",
-    isNotFound(afterDelete, "No such export") && !fs.existsSync(path.join(home, "exports", throwaway.id)),
+    isNotFound(afterDelete, "No such export") && !fs.existsSync(path.join(home, "blobs", "exports", throwaway.id)),
     afterDelete.statusCode,
 );
+check("deleting a project removes its meshes", hadMeshes && !fs.existsSync(throwawayMeshes));
 
 // -- MCP over OAuth: a client signs Alice in, she allows it, and it calls a tool as her ---------------------
 // Over HTTP, as a client would (inject can't take Better Auth's empty redirects).

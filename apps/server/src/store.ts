@@ -11,6 +11,7 @@ import {
     type VersionSummary,
 } from "@infill/schemas";
 import type { Selectable } from "kysely";
+import type { BlobStore } from "./blobs.ts";
 import type { Author, ChangeKind, Database, Db } from "./db.ts";
 import { newId } from "./ids.ts";
 
@@ -43,10 +44,14 @@ export type PrinterChoice = { printer: string; material: string };
 
 /**
  * The store, on the shared Kysely database (db.ts). Users are Better Auth's, in the same database; every project has
- * an owner among them. Async throughout, so the dialect underneath can be swapped (Postgres for hosting).
+ * an owner among them. Async throughout, so the dialect underneath can be swapped (Postgres for hosting). A version's
+ * mesh is a blob (meshes/<project>/<seq>.json, blobs.ts), most of a project's data, kept out of the database.
  */
 export class Store {
-    constructor(private readonly db: Db) {}
+    constructor(
+        private readonly db: Db,
+        private readonly blobs: BlobStore,
+    ) {}
 
     // -- projects -------------------------------------------------------------
 
@@ -143,15 +148,16 @@ export class Store {
         await db.updateTable("projects").set({ updated_at: new Date().toISOString() }).where("id", "=", id).execute();
     }
 
-    /** Remove a project and everything that belongs to it, in one transaction. */
+    /** Remove a project and everything that belongs to it: its rows in one transaction, then its meshes. */
     async deleteProject(id: string): Promise<void> {
         await this.db.transaction().execute(async (trx) => {
-            for (const table of ["files", "versions", "meshes", "links", "changes", "tool_calls"] as const) {
+            for (const table of ["files", "versions", "links", "changes", "tool_calls"] as const) {
                 await trx.deleteFrom(table).where("project_id", "=", id).execute();
             }
             // Agent cursors go with it (they reference the project).
             await trx.deleteFrom("projects").where("id", "=", id).execute();
         });
+        await this.blobs.deletePrefix(`meshes/${id}/`);
     }
 
     async lastEdit(projectId: string): Promise<LastEdit | null> {
@@ -213,6 +219,11 @@ export class Store {
 
     // -- versions -------------------------------------------------------------
 
+    /**
+     * The mesh goes first, then the version that points at it: if the version fails, the mesh is left for the next one
+     * to replace. The caller makes the project's versions one at a time (Workspace's build lock), so the next number is
+     * free.
+     */
     async addVersion(v: Omit<VersionRecord, "seq" | "createdAt" | "profileKey"> & { mesh: unknown }): Promise<VersionRecord> {
         const result = JSON.stringify({
             parts: v.parts,
@@ -225,13 +236,14 @@ export class Store {
             joints: v.joints,
             plates: v.plates,
         });
-        const seq = await this.db.transaction().execute(async (trx) => {
-            const next = (await this.latestSeq(v.projectId, trx)) + 1;
+        const seq = (await this.latestSeq(v.projectId)) + 1;
+        await this.blobs.put(meshKey(v.projectId, seq), JSON.stringify(v.mesh));
+        await this.db.transaction().execute(async (trx) => {
             await trx
                 .insertInto("versions")
                 .values({
                     project_id: v.projectId,
-                    seq: next,
+                    seq,
                     author: v.author,
                     summary: v.summary,
                     created_at: new Date().toISOString(),
@@ -240,12 +252,7 @@ export class Store {
                     result,
                 })
                 .execute();
-            await trx
-                .insertInto("meshes")
-                .values({ project_id: v.projectId, seq: next, data: JSON.stringify(v.mesh) })
-                .execute();
             await this.touchProject(v.projectId, trx);
-            return next;
         });
         return (await this.getVersion(v.projectId, seq))!;
     }
@@ -269,9 +276,12 @@ export class Store {
         return rows.map(toVersion);
     }
 
+    /** A version's mesh as JSON, or null when there is no such version. */
     async getMesh(projectId: string, seq: number): Promise<string | null> {
-        const row = await this.db.selectFrom("meshes").select("data").where("project_id", "=", projectId).where("seq", "=", seq).executeTakeFirst();
-        return row?.data ?? null;
+        // A mesh whose version didn't make it isn't one.
+        const version = await this.db.selectFrom("versions").select("seq").where("project_id", "=", projectId).where("seq", "=", seq).executeTakeFirst();
+        if (!version) return null;
+        return (await this.blobs.get(meshKey(projectId, seq)))?.toString("utf8") ?? null;
     }
 
     // -- links (immutable) ------------------------------------------------------
@@ -408,4 +418,8 @@ function toVersion(r: Selectable<Database["versions"]>): VersionRecord {
         profile: result.profile,
         profileKey: profileKey(result.profile),
     };
+}
+
+export function meshKey(projectId: string, seq: number): string {
+    return `meshes/${projectId}/${seq}.json`;
 }

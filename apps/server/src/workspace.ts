@@ -20,6 +20,7 @@ import {
 import { config } from "./config.ts";
 import { changedRanges, compactDiff, diffLines } from "./diff.ts";
 import { events } from "./events.ts";
+import type { BlobStore } from "./blobs.ts";
 import { Exports } from "./exports.ts";
 import { newId } from "./ids.ts";
 import { GeometryWorker, WorkerError } from "./geometry.ts";
@@ -79,12 +80,15 @@ export class Workspace {
     private undo = new Map<string, string[]>();
     private locks = new Map<string, Promise<unknown>>();
     private fileLocks = new Map<string, Promise<unknown>>();
-    readonly exports = new Exports(config.exportDir);
+    readonly exports: Exports;
 
     constructor(
         readonly store: Store,
         readonly geometry: GeometryWorker,
-    ) {}
+        blobs: BlobStore,
+    ) {
+        this.exports = new Exports(blobs);
+    }
 
     // -- projects -------------------------------------------------------------
 
@@ -176,7 +180,7 @@ export class Workspace {
             if (!project) throw new NotFoundError(`No project "${projectId}".`);
             const to = await this.audience(projectId);
             await this.store.deleteProject(projectId);
-            this.exports.removeProject(projectId);
+            await this.exports.removeProject(projectId);
             this.geometry.discard(projectId);
             for (const key of [...this.undo.keys()]) if (key.startsWith(`${projectId}:`)) this.undo.delete(key);
             events.emit({ type: "project.deleted", projectId }, to);
@@ -651,11 +655,12 @@ export class Workspace {
         const onPlate = format !== "step" || plate !== undefined;
         let suffix = parts?.length ? `-${parts.map(slugify).join("+")}` : "";
         if (onPlate && !parts?.length && plateCount > 1) suffix += `-plate${plate ?? 1}`;
-        const file = this.exports.create(projectId, `${slugify(project.name)}-v${v.seq}${suffix}.${format}`);
+        const name = `${slugify(project.name)}-v${v.seq}${suffix}.${format}`;
         try {
-            const out = await this.geometry.export(projectId, v.files, v.overrides, v.profile, format, file.path, parts, plate);
+            const out = await this.geometry.export(projectId, v.files, v.overrides, v.profile, format, parts, plate);
+            const link = await this.exports.save(projectId, name, out.data);
             const tooBig = onPlate ? v.parts.filter((x) => !x.fitsBuildVolume && (!parts?.length || parts.includes(x.name))).map((x) => x.name) : [];
-            return { ...out, url: file.url, version: v.seq, tooBig, printer: v.profile.printer.name };
+            return { ...out, name, url: link.url, version: v.seq, tooBig, printer: v.profile.printer.name };
         } catch (err) {
             const e = workerFailure(err);
             throw new UserFacingError(`Export failed. ${e.type}: ${e.message}`);

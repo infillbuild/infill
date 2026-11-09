@@ -1,5 +1,3 @@
-import fs from "node:fs";
-import path from "node:path";
 import { z } from "zod";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import {
@@ -126,10 +124,7 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
         async (req, reply) => {
             const { format, version, plate } = req.query;
             const out = await workspace.export(req.user, req.project.id, format, version, undefined, plate);
-            return reply
-                .header("content-type", "application/octet-stream")
-                .header("content-disposition", `attachment; filename="${path.basename(out.path)}"`)
-                .send(fs.createReadStream(out.path));
+            return reply.header("content-type", "application/octet-stream").header("content-disposition", `attachment; filename="${out.name}"`).send(out.data);
         },
     );
 
@@ -146,10 +141,9 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
         async (req, reply) => {
             const { format, version, plate } = req.body;
             const out = await workspace.export(req.user, req.project.id, format, version, undefined, plate);
-            const name = path.basename(out.path);
             return reply.code(201).header("location", out.url).send({
                 url: out.url,
-                name,
+                name: out.name,
                 bytes: out.bytes,
                 version: out.version,
                 plate: out.plate,

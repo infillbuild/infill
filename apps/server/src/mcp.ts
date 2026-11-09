@@ -683,10 +683,10 @@ function tooBigNote(out: { tooBig: string[]; printer: string }): string {
     return ` NOT on the plate: ${out.tooBig.join(", ")}, too big for the ${out.printer}'s build volume (see the version's problems).`;
 }
 
-function presetNote(out: ExportResult): string {
+function presetNote(out: ExportResult & { name: string }): string {
     const s = out.slicer_presets;
     if (s) return ` Bambu Studio project: ${s.printer}, ${s.process}, ${s.filament}.`;
-    return out.path.endsWith(".3mf") ? " Plain 3MF (geometry only): no Bambu Studio presets were found for this printer and material." : "";
+    return out.name.endsWith(".3mf") ? " Plain 3MF (geometry only): no Bambu Studio presets were found for this printer and material." : "";
 }
 
 function f(n: number): string {

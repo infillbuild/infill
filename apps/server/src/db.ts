@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { NodeSqliteDialect } from "@better-auth/kysely-adapter/node-sqlite-dialect";
 import { Kysely, sql } from "kysely";
 import { Migrator, type Migration } from "kysely/migration";
+import type { BlobStore } from "./blobs.ts";
 
 export type Author = "agent" | "user";
 export type ChangeKind = "param" | "code" | "revert" | "takeover" | "profile" | "rename";
@@ -29,7 +30,6 @@ export interface Database {
     files: { project_id: string; path: string; content: string };
     /** A successful build: the file snapshot, the overrides and the build result as JSON. */
     versions: { project_id: string; seq: number; author: Author; summary: string; created_at: string; files: string; overrides: string; result: string };
-    meshes: { project_id: string; seq: number; data: string };
     links: { id: string; project_id: string; seq: number; created_at: string; label: string; entities: string; camera: string | null };
     /** What people changed in a project, for since_last. Ids sort by time. */
     changes: { id: string; project_id: string; user_id: string | null; at: string; kind: ChangeKind; text: string };
@@ -59,15 +59,18 @@ export async function openDatabase(path: string): Promise<Db> {
     return db;
 }
 
-/** Brings our tables up to date. Runs after Better Auth's migrations: our tables reference its `user` table. */
-export async function migrate(db: Db): Promise<void> {
-    const migrator = new Migrator({ db, provider: { getMigrations: async () => migrations } });
+/**
+ * Brings our tables up to date. Runs after Better Auth's migrations: our tables reference its `user` table. The blob
+ * store is for migrations that move data out of the database.
+ */
+export async function migrate(db: Db, blobs: BlobStore): Promise<void> {
+    const migrator = new Migrator({ db, provider: { getMigrations: async () => migrations(blobs) } });
     const { error } = await migrator.migrateToLatest();
     if (error) throw error;
 }
 
 /** Append only: Kysely records each by name and runs the ones a database hasn't had, in order. */
-const migrations: Record<string, Migration> = {
+export const migrations = (blobs: BlobStore): Record<string, Migration> => ({
     "0001_initial": {
         async up(db: Kysely<any>) {
             await db.schema
@@ -203,4 +206,16 @@ const migrations: Record<string, Migration> = {
             });
         },
     },
-};
+    // Meshes move out of the database into blobs (meshes/<project>/<seq>.json, the key store.ts uses). One at a time, so
+    // they never all sit in memory. Writing one again replaces it, so a migration cut short just runs again.
+    "0004_mesh_blobs": {
+        async up(db: Kysely<any>) {
+            const keys: { project_id: string; seq: number }[] = await db.selectFrom("meshes").select(["project_id", "seq"]).execute();
+            for (const { project_id, seq } of keys) {
+                const row = await db.selectFrom("meshes").select("data").where("project_id", "=", project_id).where("seq", "=", seq).executeTakeFirstOrThrow();
+                await blobs.put(`meshes/${project_id}/${seq}.json`, row.data as string);
+            }
+            await db.schema.dropTable("meshes").execute();
+        },
+    },
+});

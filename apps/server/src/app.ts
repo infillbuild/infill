@@ -3,6 +3,7 @@ import Fastify, { LogController, type FastifyInstance } from "fastify";
 import websocket from "@fastify/websocket";
 import { serializerCompiler, validatorCompiler, type ZodTypeProvider } from "fastify-type-provider-zod";
 import { setupAuth, type Auth } from "./auth.ts";
+import { FsBlobStore } from "./blobs.ts";
 import { config } from "./config.ts";
 import { migrate, openDatabase } from "./db.ts";
 import { GeometryWorker } from "./geometry.ts";
@@ -58,9 +59,11 @@ export async function createApp(options: { web?: boolean } = {}): Promise<Infill
     const db = await openDatabase(config.dbPath);
     // Better Auth first: our tables reference its `user` table.
     const { auth, localUser } = await setupAuth(db, app.log);
-    await migrate(db);
+    // Below 2 GB of free disk, no new meshes or exports: they come from the worker, and the database needs room too.
+    const blobs = new FsBlobStore(config.blobDir, 2 * 1024 ** 3);
+    await migrate(db, blobs);
     const geometry = new GeometryWorker(app.log);
-    const workspace = new Workspace(new Store(db), geometry);
+    const workspace = new Workspace(new Store(db, blobs), geometry, blobs);
     const renderer = new AgentRenderer((projectId, seq) => workspace.meshJson(projectId, seq), app.log);
 
     await app.register(services, { workspace, betterAuth: auth, localUser, renderer });
