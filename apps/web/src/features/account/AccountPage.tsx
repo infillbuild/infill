@@ -15,6 +15,7 @@ import { Checkbox } from "@infill/ui/components/checkbox";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@infill/ui/components/field";
 import { Input } from "@infill/ui/components/input";
 import { Spinner } from "@infill/ui/components/spinner";
+import { TextLink } from "@infill/ui/components/text-link";
 import { DashboardNav } from "@/features/projects/DashboardNav";
 
 /** Where an email-change link brought the person back: approved from the old address, or confirmed from the new one. */
@@ -263,14 +264,9 @@ function PasswordSection({ email, hasPassword, providers }: { email: string; has
                 <Field>
                     <div className="flex items-center justify-between">
                         <FieldLabel htmlFor="current-password">Current password</FieldLabel>
-                        <button
-                            type="button"
-                            className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-                            onClick={sendLink}
-                            disabled={reset.busy}
-                        >
+                        <TextLink variant="muted" className="text-sm" onClick={sendLink} disabled={reset.busy}>
                             Forgot it?
-                        </button>
+                        </TextLink>
                     </div>
                     <Input id="current-password" name="current-password" type="password" autoComplete="current-password" required />
                 </Field>
@@ -300,9 +296,9 @@ function DeleteSection({ email }: { email: string }) {
             description={
                 <>
                     To delete your account and everything in it, email{" "}
-                    <a href={mailto} className="font-medium text-foreground underline underline-offset-4">
+                    <TextLink href={mailto} className="underline">
                         {LEGAL.privacyEmail}
-                    </a>{" "}
+                    </TextLink>{" "}
                     from {email}. We'll confirm it and delete it within 30 days. Export the designs you want to keep first: deleted projects can't be brought
                     back.
                 </>

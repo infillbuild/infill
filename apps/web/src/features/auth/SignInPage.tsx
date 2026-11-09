@@ -11,6 +11,7 @@ import { Button } from "@infill/ui/components/button";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldSeparator } from "@infill/ui/components/field";
 import { Input } from "@infill/ui/components/input";
 import { Spinner } from "@infill/ui/components/spinner";
+import { TextLink } from "@infill/ui/components/text-link";
 import { AuthCard, clientLabel } from "@/features/auth/AuthCard";
 import { ProviderLogo } from "@/features/auth/ProviderLogo";
 
@@ -183,13 +184,13 @@ export function SignInPage({ redirect, verified, error: linkError, forgot }: Sig
                 config.site && (
                     <>
                         By continuing, you agree to the{" "}
-                        <a href="/terms" className="underline underline-offset-4 hover:text-foreground">
+                        <TextLink href="/terms" variant="inline">
                             terms of service
-                        </a>{" "}
+                        </TextLink>{" "}
                         and{" "}
-                        <a href="/privacy" className="underline underline-offset-4 hover:text-foreground">
+                        <TextLink href="/privacy" variant="inline">
                             privacy policy
-                        </a>
+                        </TextLink>
                         .
                     </>
                 )
@@ -213,13 +214,9 @@ export function SignInPage({ redirect, verified, error: linkError, forgot }: Sig
                                 <div className="flex items-center justify-between">
                                     <FieldLabel htmlFor="password">Password</FieldLabel>
                                     {!creating && (
-                                        <button
-                                            type="button"
-                                            className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-                                            onClick={() => switchTo("forgot")}
-                                        >
+                                        <TextLink variant="muted" className="text-sm" onClick={() => switchTo("forgot")}>
                                             Forgot password?
-                                        </button>
+                                        </TextLink>
                                     )}
                                 </div>
                                 <Input
@@ -262,13 +259,7 @@ export function SignInPage({ redirect, verified, error: linkError, forgot }: Sig
                     {email && (
                         <p className="text-center text-sm text-muted-foreground">
                             {creating ? "Have an account?" : "New to Infill?"}{" "}
-                            <button
-                                type="button"
-                                className="font-medium text-foreground underline-offset-4 hover:underline"
-                                onClick={() => switchTo(creating ? "sign-in" : "create")}
-                            >
-                                {creating ? "Sign in" : "Create an account"}
-                            </button>
+                            <TextLink onClick={() => switchTo(creating ? "sign-in" : "create")}>{creating ? "Sign in" : "Create an account"}</TextLink>
                         </p>
                     )}
                 </FieldGroup>
@@ -280,9 +271,7 @@ export function SignInPage({ redirect, verified, error: linkError, forgot }: Sig
 function BackToSignIn({ onClick }: { onClick: () => void }) {
     return (
         <p className="text-center text-sm text-muted-foreground">
-            <button type="button" className="font-medium text-foreground underline-offset-4 hover:underline" onClick={onClick}>
-                Back to sign in
-            </button>
+            <TextLink onClick={onClick}>Back to sign in</TextLink>
         </p>
     );
 }
