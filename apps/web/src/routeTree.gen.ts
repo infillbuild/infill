@@ -21,6 +21,7 @@ import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as SiteIndexRouteImport } from './routes/_site/index'
 import { Route as SitePrivacyRouteImport } from './routes/_site/privacy'
 import { Route as SiteTermsRouteImport } from './routes/_site/terms'
+import { Route as WorkbenchAccountRouteImport } from './routes/_workbench/account'
 import { Route as WorkbenchProjectsRouteImport } from './routes/_workbench/projects'
 import { Route as OgChar123pageChar125DotpngRouteImport } from './routes/og.{$page}[.]png'
 import { Route as WorkbenchLLinkIdRouteImport } from './routes/_workbench/l.$linkId'
@@ -84,6 +85,11 @@ const SiteTermsRoute = SiteTermsRouteImport.update({
   path: '/terms',
   getParentRoute: () => SiteRoute,
 } as any)
+const WorkbenchAccountRoute = WorkbenchAccountRouteImport.update({
+  id: '/account',
+  path: '/account',
+  getParentRoute: () => WorkbenchRoute,
+} as any)
 const WorkbenchProjectsRoute = WorkbenchProjectsRouteImport.update({
   id: '/projects',
   path: '/projects',
@@ -117,6 +123,7 @@ export interface FileRoutesByFullPath {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/privacy': typeof SitePrivacyRoute
   '/terms': typeof SiteTermsRoute
+  '/account': typeof WorkbenchAccountRoute
   '/projects': typeof WorkbenchProjectsRoute
   '/og/{$page}.png': typeof OgChar123pageChar125DotpngRoute
   '/l/$linkId': typeof WorkbenchLLinkIdRoute
@@ -133,6 +140,7 @@ export interface FileRoutesByTo {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/privacy': typeof SitePrivacyRoute
   '/terms': typeof SiteTermsRoute
+  '/account': typeof WorkbenchAccountRoute
   '/projects': typeof WorkbenchProjectsRoute
   '/og/{$page}.png': typeof OgChar123pageChar125DotpngRoute
   '/l/$linkId': typeof WorkbenchLLinkIdRoute
@@ -151,6 +159,7 @@ export interface FileRoutesById {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/_site/privacy': typeof SitePrivacyRoute
   '/_site/terms': typeof SiteTermsRoute
+  '/_workbench/account': typeof WorkbenchAccountRoute
   '/_workbench/projects': typeof WorkbenchProjectsRoute
   '/og/{$page}.png': typeof OgChar123pageChar125DotpngRoute
   '/_site/': typeof SiteIndexRoute
@@ -170,6 +179,7 @@ export interface FileRouteTypes {
     | '/sitemap.xml'
     | '/privacy'
     | '/terms'
+    | '/account'
     | '/projects'
     | '/og/{$page}.png'
     | '/l/$linkId'
@@ -186,6 +196,7 @@ export interface FileRouteTypes {
     | '/sitemap.xml'
     | '/privacy'
     | '/terms'
+    | '/account'
     | '/projects'
     | '/og/{$page}.png'
     | '/l/$linkId'
@@ -203,6 +214,7 @@ export interface FileRouteTypes {
     | '/sitemap.xml'
     | '/_site/privacy'
     | '/_site/terms'
+    | '/_workbench/account'
     | '/_workbench/projects'
     | '/og/{$page}.png'
     | '/_site/'
@@ -309,6 +321,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SiteTermsRouteImport
       parentRoute: typeof SiteRoute
     }
+    '/_workbench/account': {
+      id: '/_workbench/account'
+      path: '/account'
+      fullPath: '/account'
+      preLoaderRoute: typeof WorkbenchAccountRouteImport
+      parentRoute: typeof WorkbenchRoute
+    }
     '/_workbench/projects': {
       id: '/_workbench/projects'
       path: '/projects'
@@ -355,12 +374,14 @@ const SiteRouteChildren: SiteRouteChildren = {
 const SiteRouteWithChildren = SiteRoute._addFileChildren(SiteRouteChildren)
 
 interface WorkbenchRouteChildren {
+  WorkbenchAccountRoute: typeof WorkbenchAccountRoute
   WorkbenchProjectsRoute: typeof WorkbenchProjectsRoute
   WorkbenchLLinkIdRoute: typeof WorkbenchLLinkIdRoute
   WorkbenchPProjectIdRoute: typeof WorkbenchPProjectIdRoute
 }
 
 const WorkbenchRouteChildren: WorkbenchRouteChildren = {
+  WorkbenchAccountRoute: WorkbenchAccountRoute,
   WorkbenchProjectsRoute: WorkbenchProjectsRoute,
   WorkbenchLLinkIdRoute: WorkbenchLLinkIdRoute,
   WorkbenchPProjectIdRoute: WorkbenchPProjectIdRoute,

@@ -8,6 +8,7 @@
     "exports": {
         ".": "./src/index.ts",
         "./og": "./src/og/index.tsx",
+        "./legal": "./src/legal/facts.ts",
         "./styles.css": "./src/styles.css"
     },
     "dependencies": {

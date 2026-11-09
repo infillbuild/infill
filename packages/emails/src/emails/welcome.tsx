@@ -76,7 +76,7 @@ export default function Welcome({ baseUrl, name, email }: WelcomeProps) {
 }
 
 Welcome.PreviewProps = {
-    baseUrl: "http://localhost:7777",
+    baseUrl: "https://infill.build",
     name: "Sam",
     email: "sam@example.com",
 } satisfies WelcomeProps;

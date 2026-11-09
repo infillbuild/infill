@@ -535,6 +535,49 @@ check("Bob still heard nothing", heard.bob === 1, heard); // his own printer cha
     check("asking for an address with no account looks the same", unknown.ok && (await emailed("reset-password", "nobody@example.test")) === null);
 }
 
+// -- account settings: name, email, password ------------------------------------------------
+
+{
+    const withAlice = (init: ReturnType<typeof json>) => ({ ...init, headers: { ...init.headers, cookie: alice.cookie } });
+    const session = async () =>
+        (await (await http("/api/auth/get-session", { headers: { cookie: alice.cookie } })).json()) as { user: { name: string; email: string } };
+
+    const renamed = await http("/api/auth/update-user", withAlice(json({ name: "Alice Maker" })));
+    check("a new name is saved", renamed.ok && (await session()).user.name === "Alice Maker");
+
+    // A new email: the old address approves, then the new one confirms.
+    const newEmail = "alice.new@example.test";
+    const asked = await http("/api/auth/change-email", withAlice(json({ newEmail, callbackURL: "/account?email=approved" })));
+    const approval = await emailed("approve-email-change", alice.email);
+    check("changing the email asks the old address first", asked.ok && (approval?.includes(newEmail) ?? false) && (await session()).user.email === alice.email);
+    const approved = await fetch(await emailedLink("approve-email-change", alice.email), { redirect: "manual", headers: { cookie: alice.cookie } });
+    check("approving lands on the account page", approved.headers.get("location") === "/account?email=approved", approved.headers.get("location"));
+    const confirmation = await emailed("verify-email", newEmail);
+    check("and sends the new address its confirmation", confirmation?.includes("Confirm your new email") ?? false);
+    const confirmed = await fetch(await emailedLink("verify-email", newEmail), { redirect: "manual", headers: { cookie: alice.cookie } });
+    check("confirming lands on the account page", confirmed.headers.get("location") === "/account?email=changed", confirmed.headers.get("location"));
+    check("and moves the account", (await session()).user.email === newEmail);
+    check("with no second welcome", (await emailed("welcome", newEmail)) === null);
+
+    const newPassword = randomBytes(12).toString("base64url");
+    const wrong = await http("/api/auth/change-password", withAlice(json({ currentPassword: "not-it", newPassword, revokeOtherSessions: false })));
+    const changed = await http("/api/auth/change-password", withAlice(json({ currentPassword: alice.password, newPassword, revokeOtherSessions: false })));
+    const signIn = await http("/api/auth/sign-in/email", json({ email: newEmail, password: newPassword }));
+    check("a password changes with the current one only", !wrong.ok && changed.ok && signIn.ok, [wrong.status, changed.status, signIn.status]);
+
+    // Someone who signed up with Google has no password: the reset link sets a first one.
+    const { internalAdapter } = await auth.$context;
+    const erin = await internalAdapter.createUser({ email: "erin@example.test", name: "Erin", emailVerified: true });
+    await http("/api/auth/request-password-reset", json({ email: erin.email, redirectTo: "/reset-password" }));
+    check("an account without a password is offered one", (await emailed("reset-password", erin.email))?.includes("Set a password") ?? false);
+    const opened = await fetch(await emailedLink("reset-password", erin.email), { redirect: "manual" });
+    const token = new URL(opened.headers.get("location") ?? "", config.publicUrl).searchParams.get("token") ?? "";
+    const firstPassword = randomBytes(12).toString("base64url");
+    const set = await http("/api/auth/reset-password", json({ token, newPassword: firstPassword }));
+    const erinIn = await http("/api/auth/sign-in/email", json({ email: erin.email, password: firstPassword }));
+    check("and signs in with it", set.ok && erinIn.ok, [set.status, erinIn.status]);
+}
+
 await infill.close();
 
 fs.rmSync(home, { recursive: true, force: true });
