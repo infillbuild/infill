@@ -115,8 +115,11 @@ export const config = {
     analytics: analyticsSetup(),
     /** Resend's API key: the account emails (verification, password reset, welcome) go out through it (email.ts). */
     resendApiKey: setting("RESEND_API_KEY") ?? null,
-    /** Who those emails are from: an address on a domain verified in Resend. */
-    emailFrom: setting("INFILL_EMAIL_FROM") ?? "Infill <hello@infill.build>",
+    /**
+     * Who those emails are from: an address on a domain verified in Resend. A subdomain of its own keeps their sending
+     * reputation apart from the root domain's own mail and from any newsletter later.
+     */
+    emailFrom: setting("INFILL_EMAIL_FROM") ?? "Infill <hello@mail.infill.build>",
     /** OAuth apps for "Continue with GitHub" and "with Google", where configured. */
     oauthApps: { github: oauthApp("github"), google: oauthApp("google") },
     /** Signs sessions and OAuth requests. Unset, auth.ts generates one into the data folder. */
