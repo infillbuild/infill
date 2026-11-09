@@ -3,7 +3,7 @@ import { cn } from "@infill/ui/lib/utils";
 
 // A link inside running text, with the pointer cursor (unlike Button, which keeps the arrow). With `href` it's a link;
 // without, it's a button that does something on the page, such as switching forms.
-const textLinkVariants = cva("cursor-pointer underline-offset-4", {
+const textLinkVariants = cva("cursor-pointer underline-offset-4 disabled:pointer-events-none disabled:opacity-50", {
     variants: {
         variant: {
             /** Stands out from the text around it. */
