@@ -82,7 +82,10 @@ Infill emails a link to confirm each new address, links to reset a password, and
     ```
     RESEND_API_KEY=re_...
     INFILL_EMAIL_FROM=Infill <hello@mail.your.domain>
+    INFILL_EMAIL_REPLY_TO=hello@your.domain
     ```
+
+    The sending subdomain receives nothing, so replies go to `INFILL_EMAIL_REPLY_TO`, which needs an inbox. With no mail host for the domain, Cloudflare's Email Routing (the domain's Email tab) forwards that address to one elsewhere for free; its MX records sit on the root domain, apart from Resend's.
 
 Without `RESEND_API_KEY` the server sends nothing, and won't start with email sign-in on: `INFILL_EMAIL_SIGN_IN=0` (above) keeps it off until the key is there. Turning it on means removing that line. Someone who signed up with email before needs to confirm their address on their next sign-in; the sign-in sends them the link.
 

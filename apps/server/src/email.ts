@@ -44,6 +44,7 @@ export class Mailer {
         if (resend) {
             const { data, error } = await resend.emails.send({
                 from: config.emailFrom,
+                ...(config.emailReplyTo && { replyTo: config.emailReplyTo }),
                 to: to.email,
                 subject,
                 html,
