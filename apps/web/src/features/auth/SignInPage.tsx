@@ -215,7 +215,7 @@ export function SignInPage({ redirect, verified, error: linkError, forgot }: Sig
                                     {!creating && (
                                         <button
                                             type="button"
-                                            className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                                            className="cursor-pointer text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
                                             onClick={() => switchTo("forgot")}
                                         >
                                             Forgot password?
@@ -264,7 +264,7 @@ export function SignInPage({ redirect, verified, error: linkError, forgot }: Sig
                             {creating ? "Have an account?" : "New to Infill?"}{" "}
                             <button
                                 type="button"
-                                className="font-medium text-foreground underline-offset-4 hover:underline"
+                                className="cursor-pointer font-medium text-foreground underline-offset-4 hover:underline"
                                 onClick={() => switchTo(creating ? "sign-in" : "create")}
                             >
                                 {creating ? "Sign in" : "Create an account"}
@@ -280,7 +280,7 @@ export function SignInPage({ redirect, verified, error: linkError, forgot }: Sig
 function BackToSignIn({ onClick }: { onClick: () => void }) {
     return (
         <p className="text-center text-sm text-muted-foreground">
-            <button type="button" className="font-medium text-foreground underline-offset-4 hover:underline" onClick={onClick}>
+            <button type="button" className="cursor-pointer font-medium text-foreground underline-offset-4 hover:underline" onClick={onClick}>
                 Back to sign in
             </button>
         </p>
