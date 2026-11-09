@@ -46,20 +46,52 @@ const { app, workspace, auth, localUser } = infill;
 // The local user owns a project too, which no signed-in user may see.
 await workspace.createProject(localUser, "Local bracket");
 
-// -- two users -------------------------------------------------------------------------
+// -- two users, each in through the link in their confirmation email ------------------------
 
-async function signUp(name: string): Promise<{ id: string; cookie: string; email: string; password: string }> {
-    const password = randomBytes(12).toString("base64url");
-    const res = await auth.api.signUpEmail({ body: { email: `${name.toLowerCase()}@example.test`, password, name }, asResponse: true });
-    const body = (await res.json()) as { user: { id: string } };
-    const cookie = res.headers
+const cookieOf = (res: Response) =>
+    res.headers
         .getSetCookie()
         .map((c) => c.split(";")[0])
         .join("; ");
-    return { id: body.user.id, cookie, email: `${name.toLowerCase()}@example.test`, password };
+
+/** The newest email of a kind to an address. With no RESEND_API_KEY the server writes them to the outbox, a moment later. */
+async function emailed(kind: string, email: string): Promise<string | null> {
+    const outbox = path.join(home, "outbox");
+    for (let i = 0; i < 40; i++) {
+        const files = fs.existsSync(outbox) ? fs.readdirSync(outbox).filter((f) => f.endsWith(`-${kind}.txt`)) : [];
+        const text = files
+            .sort()
+            .reverse()
+            .map((f) => fs.readFileSync(path.join(outbox, f), "utf8"))
+            .find((t) => t.startsWith(`To: ${email}\n`));
+        if (text) return text;
+        await new Promise((r) => setTimeout(r, 50));
+    }
+    return null;
+}
+/** The link in it (on a line of its own, under the button). */
+async function emailedLink(kind: string, email: string): Promise<string> {
+    const link = /^http\S+\/api\/auth\/\S+$/m.exec((await emailed(kind, email)) ?? "")?.[0];
+    if (!link) throw new Error(`No ${kind} email with a link to ${email}`);
+    return link;
+}
+
+async function signUp(name: string, callbackURL = "/projects"): Promise<{ id: string; cookie: string; email: string; password: string; opened: Response }> {
+    const email = `${name.toLowerCase()}@example.test`;
+    const password = randomBytes(12).toString("base64url");
+    const res = await auth.api.signUpEmail({ body: { email, password, name, callbackURL }, asResponse: true });
+    const body = (await res.json()) as { token: string | null; user: { id: string } };
+    check(`${name} isn't signed in before confirming the address`, res.ok && body.token === null && cookieOf(res) === "", body);
+    const early = await auth.api.signInEmail({ body: { email, password }, asResponse: true });
+    check(`signing in first is refused until then`, early.status === 403 && ((await early.json()) as { code?: string }).code === "EMAIL_NOT_VERIFIED");
+    const opened = await fetch(await emailedLink("verify-email", email), { redirect: "manual" });
+    check(`${name}'s emailed link signs them in`, opened.status === 302 && cookieOf(opened).includes("session_token"), opened.status);
+    check(`and sends a welcome`, (await emailed("welcome", email))?.includes("claude mcp add --transport http infill") ?? false);
+    return { id: body.user.id, cookie: cookieOf(opened), email, password, opened };
 }
 
 const alice = await signUp("Alice");
+check("the link goes on to where the sign-up was headed", alice.opened.headers.get("location") === "/projects", alice.opened.headers.get("location"));
 const bob = await signUp("Bob");
 const aliceUser = { id: alice.id };
 const bobUser = { id: bob.id };
@@ -308,6 +340,19 @@ const sessionCookie = signedIn.headers
     .getSetCookie()
     .map((c) => c.split(";")[0])
     .join("; ");
+{
+    // Someone new creates an account on the sign-in page an MCP client sent them to. The page has the confirmation link go
+    // back through itself to the client's authorization request, unsigned (SignInPage, authorizeUrl in the web app's api/auth.ts).
+    const request = new URLSearchParams(queryOf(signInAt));
+    for (const signed of ["sig", "exp", "ba_iat", "ba_pl"]) request.delete(signed);
+    const authorizeAgain = `/api/auth/oauth2/authorize?${request}`;
+    const carol = await signUp("Carol", `/sign-in?${new URLSearchParams({ verified: "true", redirect: authorizeAgain })}`);
+    const back = new URL(carol.opened.headers.get("location") ?? "", config.publicUrl);
+    check("Carol's link comes back to the sign-in page", back.pathname === "/sign-in" && back.searchParams.get("redirect") === authorizeAgain, back.href);
+    const resumed = await http(authorizeAgain, { headers: { cookie: carol.cookie } });
+    const resumedAt = resumed.headers.get("location") ?? ((await resumed.json()) as { url?: string }).url ?? "";
+    check("which carries on to the client's consent page", new URL(resumedAt, config.publicUrl).pathname === "/consent", resumedAt);
+}
 const consentInit = json({ accept: true, oauth_query: queryOf(consentAt) });
 const allowed = await http("/api/auth/oauth2/consent", { ...consentInit, headers: { ...consentInit.headers, cookie: sessionCookie } });
 const callback = new URL(((await allowed.json()) as { url?: string }).url ?? "http://invalid/");
@@ -469,6 +514,26 @@ for (let i = 0; i < 120 && !rebuilt; i++) {
 check("the project is rebuilt for its new printer", rebuilt === "Rebuilt for Bambu Lab A1 · PLA", rebuilt);
 await aliceMcp.close();
 check("Bob still heard nothing", heard.bob === 1, heard); // his own printer change: profile.changed, to him
+
+// -- a password reset, last: it signs Bob out everywhere --------------------------------------
+
+{
+    const asked = await http("/api/auth/request-password-reset", json({ email: bob.email, redirectTo: "/reset-password" }));
+    const opened = await fetch(await emailedLink("reset-password", bob.email), { redirect: "manual" });
+    const page = new URL(opened.headers.get("location") ?? "", config.publicUrl);
+    const token = page.searchParams.get("token") ?? "";
+    check("a reset email's link opens the reset page with its token", asked.ok && page.pathname === "/reset-password" && token !== "", page.href);
+    const newPassword = randomBytes(12).toString("base64url");
+    const reset = await http("/api/auth/reset-password", json({ token, newPassword }));
+    const again = await fetch(await emailedLink("reset-password", bob.email), { redirect: "manual" });
+    check("it changes the password, once", reset.ok && (again.headers.get("location") ?? "").includes("error=INVALID_TOKEN"), again.headers.get("location"));
+    const oldOne = await http("/api/auth/sign-in/email", json({ email: bob.email, password: bob.password }));
+    const newOne = await http("/api/auth/sign-in/email", json({ email: bob.email, password: newPassword }));
+    check("the new password signs in, the old one doesn't", newOne.ok && oldOne.status === 401, [oldOne.status, newOne.status]);
+    check("and Bob's old session is gone", (await as(bob.cookie, { method: "GET", url: "/api/projects" })).statusCode === 401);
+    const unknown = await http("/api/auth/request-password-reset", json({ email: "nobody@example.test", redirectTo: "/reset-password" }));
+    check("asking for an address with no account looks the same", unknown.ok && (await emailed("reset-password", "nobody@example.test")) === null);
+}
 
 await infill.close();
 

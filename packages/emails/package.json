@@ -1,0 +1,26 @@
+{
+    "name": "@infill/emails",
+    "version": "0.1.0",
+    "private": true,
+    "license": "AGPL-3.0-only",
+    "description": "The emails Infill sends (account verification, password reset, welcome), as React Email templates styled with Tailwind on the shared brand tokens (packages/ui).",
+    "type": "module",
+    "exports": {
+        ".": "./src/index.ts"
+    },
+    "scripts": {
+        "dev": "email dev --dir src/emails --port 3030",
+        "logo": "tsx scripts/logo.ts"
+    },
+    "dependencies": {
+        "@infill/ui": "*",
+        "react": "^19.3.0",
+        "react-dom": "^19.3.0",
+        "react-email": "^6.11.2"
+    },
+    "devDependencies": {
+        "@resvg/resvg-js": "^2.6.2",
+        "@types/react": "^19.3.0",
+        "@types/react-dom": "^19.3.0"
+    }
+}

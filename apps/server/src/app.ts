@@ -57,7 +57,7 @@ export async function createApp(options: { web?: boolean } = {}): Promise<Infill
     fs.mkdirSync(config.dataDir, { recursive: true });
     const db = await openDatabase(config.dbPath);
     // Better Auth first: our tables reference its `user` table.
-    const { auth, localUser } = await setupAuth(db);
+    const { auth, localUser } = await setupAuth(db, app.log);
     await migrate(db);
     const geometry = new GeometryWorker(app.log);
     const workspace = new Workspace(new Store(db), geometry);
