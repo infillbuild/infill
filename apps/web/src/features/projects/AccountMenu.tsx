@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { LogOut } from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
+import { LogOut, UserRound } from "lucide-react";
 import { sessionQuery, signOut } from "@/api/auth";
 import { Avatar, AvatarFallback, AvatarImage } from "@infill/ui/components/avatar";
 import {
@@ -12,9 +13,10 @@ import {
     DropdownMenuTrigger,
 } from "@infill/ui/components/dropdown-menu";
 
-/** Who is signed in, and signing out. Only shown with sign-in required (locally nobody signs in). */
+/** Who is signed in, their account settings, and signing out. Only shown with sign-in required (locally nobody signs in). */
 export function AccountMenu() {
     const { data: session } = useQuery(sessionQuery);
+    const navigate = useNavigate();
     if (!session) return null;
     const { name, email, image } = session.user;
     return (
@@ -35,6 +37,9 @@ export function AccountMenu() {
                     <DropdownMenuLabel className="truncate font-normal">{email}</DropdownMenuLabel>
                 </DropdownMenuGroup>
                 <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => void navigate({ to: "/account" })}>
+                    <UserRound /> Account settings
+                </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => void signOut().then(() => window.location.assign("/sign-in"))}>
                     <LogOut /> Sign out
                 </DropdownMenuItem>

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { LatestBuild, ProjectListItem } from "@infill/schemas";
-import { Bot, Clock, LayoutGrid, List, MoreHorizontal, Search, Trash2, User } from "lucide-react";
+import { Bot, LayoutGrid, List, MoreHorizontal, Search, Trash2, User } from "lucide-react";
 import { configQuery } from "@/api/app";
 import { projectListQuery } from "@/api/projects";
 import { Badge } from "@infill/ui/components/badge";
@@ -12,8 +12,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@infill/ui/components/input-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@infill/ui/components/select";
 import { ToggleGroup, ToggleGroupItem } from "@infill/ui/components/toggle-group";
-import { DefaultPrinterPicker } from "@/features/profile/PrinterPicker";
-import { AccountMenu } from "@/features/projects/AccountMenu";
+import { DashboardNav } from "@/features/projects/DashboardNav";
 import { AgentSetup, AgentSetupCard } from "@/features/projects/AgentSetup";
 import { DeleteProjectDialog } from "@/features/projects/DeleteProjectDialog";
 import { useThumbnail } from "@/features/projects/thumbnail";
@@ -45,25 +44,14 @@ export function ProjectsPage() {
 
     return (
         <div className="flex h-full">
-            <nav className="flex h-full w-60 shrink-0 flex-col gap-1 border-r bg-sidebar p-3" aria-label="Projects">
-                <div className="mb-2 flex h-9 items-center gap-2 px-1.5">
-                    <img src="/logo.svg" alt="" className="size-5" />
-                    <span className="text-sm font-semibold tracking-tight">Infill</span>
-                </div>
+            <DashboardNav>
                 <InputGroup className="mb-2 h-8 bg-background shadow-none">
                     <InputGroupAddon>
                         <Search />
                     </InputGroupAddon>
                     <InputGroupInput placeholder="Search projects" aria-label="Search projects" value={query} onChange={(e) => setQuery(e.target.value)} />
                 </InputGroup>
-                <Link to="/projects" className="flex h-8 items-center gap-2 rounded-md bg-muted px-2 text-sm font-medium" aria-current="page">
-                    <Clock className="size-4 text-muted-foreground" /> Recents
-                </Link>
-                <div className="mt-auto flex flex-col gap-2">
-                    <DefaultPrinterPicker />
-                    {config.signIn.required && <AccountMenu />}
-                </div>
-            </nav>
+            </DashboardNav>
 
             <main className="min-w-0 flex-1 overflow-y-auto">
                 <div className="mx-auto flex max-w-6xl flex-col gap-6 px-8 py-8">

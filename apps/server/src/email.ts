@@ -1,4 +1,5 @@
-// The account emails: confirming an address, resetting a password, and the welcome once someone is in. The templates are
+// The account emails: confirming an address, resetting or setting a password, approving a new address, and the welcome
+// once someone is in. The templates are
 // @infill/emails (packages/emails). They go out through Resend when RESEND_API_KEY is set. Without it, a copy of Infill on
 // this machine writes each one into the data folder's outbox instead and logs its link, so sign-up and password reset
 // work in development; a hosted one sends nothing (auth.ts won't start with email sign-in and no way to send).
@@ -20,14 +21,19 @@ type Recipient = { name: string; email: string };
 export class Mailer {
     constructor(private readonly log: FastifyBaseLogger) {}
 
-    /** The link that confirms `to`'s address and signs them in. */
-    verifyEmail(to: Recipient, url: string) {
-        return this.send("verify-email", to, url, emails.verifyEmail({ ...this.common(to), url }));
+    /** The link that confirms `to`'s address and signs them in: a new account's, or (`change`) an account's new address. */
+    verifyEmail(to: Recipient, url: string, change = false) {
+        return this.send("verify-email", to, url, emails.verifyEmail({ ...this.common(to), url, change }));
     }
 
-    /** The link to the page where `to` chooses a new password. */
-    resetPassword(to: Recipient, url: string) {
-        return this.send("reset-password", to, url, emails.resetPassword({ ...this.common(to), url }));
+    /** The link to the page where `to` chooses a new password, or a first one for an account that has none. */
+    resetPassword(to: Recipient, url: string, hasPassword: boolean) {
+        return this.send("reset-password", to, url, emails.resetPassword({ ...this.common(to), url, hasPassword }));
+    }
+
+    /** To the account's current address: the link that approves moving it to `newEmail`. */
+    approveEmailChange(to: Recipient, newEmail: string, url: string) {
+        return this.send("approve-email-change", to, url, emails.approveEmailChange({ ...this.common(to), newEmail, url }));
     }
 
     welcome(to: Recipient) {

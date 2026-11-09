@@ -71,6 +71,24 @@ export const signUp = (name: string, email: string, password: string, verifiedUR
 /** Emails a link to choose a new password, if the address has an account (the answer is the same either way). */
 export const requestPasswordReset = (email: string) => call<unknown>("POST", "/api/auth/request-password-reset", { email, redirectTo: "/reset-password" });
 
+/** The ways the signed-in user can sign in: "credential" (email and password), "google", "github". */
+export const signInMethodsQuery = queryOptions({
+    queryKey: ["sign-in-methods"],
+    queryFn: () => call<{ providerId: string }[]>("GET", "/api/auth/list-accounts").then((accounts) => accounts.map((a) => a.providerId)),
+});
+
+export const updateName = (name: string) => call<unknown>("POST", "/api/auth/update-user", { name });
+
+/**
+ * Starts moving the account to `newEmail`: the current address gets a link to approve it, which lands back on the account
+ * page and sends the new address its confirmation link. Nothing changes until that one is opened.
+ */
+export const changeEmail = (newEmail: string) => call<unknown>("POST", "/api/auth/change-email", { newEmail, callbackURL: "/account?email=approved" });
+
+/** Changes the password, and signs out every other session if `signOutOthers`. */
+export const changePassword = (currentPassword: string, newPassword: string, signOutOthers: boolean) =>
+    call<unknown>("POST", "/api/auth/change-password", { currentPassword, newPassword, revokeOtherSessions: signOutOthers });
+
 /** Sets the new password with the token the emailed link brought (it works once). */
 export const resetPassword = (token: string, newPassword: string) => call<unknown>("POST", "/api/auth/reset-password", { token, newPassword });
 

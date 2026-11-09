@@ -3,7 +3,9 @@
 // (INFILL_SIGN_IN=1) people sign in on the web app's /sign-in page (email and password, or GitHub and Google where
 // configured), and MCP clients sign in as a person through OAuth 2.1, with Better Auth as the authorization server.
 // An email and password account starts once its address is confirmed (the emailed link signs the person in); a password
-// is reset through an emailed link too; and everyone gets a welcome email once they're in (email.ts sends them).
+// is reset through an emailed link too; and everyone gets a welcome email once they're in (email.ts sends them). On the
+// account page people change their name, password and email; a new email is approved from the old address, then confirmed
+// from the new one.
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -11,6 +13,7 @@ import { cimd } from "@better-auth/cimd";
 import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import { mcp } from "@better-auth/mcp";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
+import { sql } from "kysely";
 import { getMigrations } from "better-auth/db/migration";
 import { jwt } from "better-auth/plugins";
 import type { FastifyBaseLogger } from "fastify";
@@ -42,6 +45,25 @@ if (config.signIn && !config.emailSignIn && signInProviders.length === 0) {
     throw new Error("With INFILL_EMAIL_SIGN_IN=0 nobody could sign in: set up a GitHub or Google OAuth app, or turn email sign-in back on.");
 }
 
+/** An emailed link, landing on another page of the web app than the one its request named. */
+function landingAt(url: string, callbackURL: string): string {
+    const link = new URL(url);
+    link.searchParams.set("callbackURL", callbackURL);
+    return link.href;
+}
+
+/** Whether the user has a password, or signs in only with Google or GitHub. */
+async function hasPassword(db: Db, userId: string): Promise<boolean> {
+    const { rows } = await sql`SELECT 1 FROM account WHERE "userId" = ${userId} AND "providerId" = 'credential'`.execute(db);
+    return rows.length > 0;
+}
+
+/**
+ * Users confirming their address for the first time, between Better Auth's hooks before and after it (one request). Only
+ * they get the welcome: the hook after also runs when someone confirms a new address, and the one before doesn't.
+ */
+const confirmingFirst = new Set<string>();
+
 function authOptions(db: Db, mailer: Mailer) {
     return {
         baseURL: config.publicUrl,
@@ -52,20 +74,37 @@ function authOptions(db: Db, mailer: Mailer) {
             enabled: config.emailSignIn,
             // Signing in waits for the address to be confirmed; trying before then sends the link again (sendOnSignIn).
             requireEmailVerification: true,
-            // The link opens the web app's /reset-password page with the token (the request names it as redirectTo).
-            sendResetPassword: async ({ user, url }) => mailer.later(mailer.resetPassword(user, url)),
+            // The link opens the web app's /reset-password page with the token (the request names it as redirectTo). For an
+            // account without a password, it sets the first one: "Set a password" on the account page asks for this link.
+            sendResetPassword: async ({ user, url }) => mailer.later(hasPassword(db, user.id).then((has) => mailer.resetPassword(user, url, has))),
             // Whoever had the old password is signed out everywhere.
             revokeSessionsOnPasswordReset: true,
         },
         emailVerification: {
-            sendVerificationEmail: async ({ user, url }) => mailer.later(mailer.verifyEmail(user, url)),
+            // A verified user gets one only for a new address, after approving the move from the old one (changeEmail below):
+            // it says so, and lands on the account page.
+            sendVerificationEmail: async ({ user, url }) =>
+                mailer.later(user.emailVerified ? mailer.verifyEmail(user, landingAt(url, "/account?email=changed"), true) : mailer.verifyEmail(user, url)),
             sendOnSignUp: true,
             sendOnSignIn: true,
             // The link signs the person in, then goes on to the callback URL the sign-up gave.
             autoSignInAfterVerification: true,
             expiresIn: 24 * 60 * 60,
             // In: the welcome. People who sign in with GitHub or Google get it when their account is created (below).
-            afterEmailVerification: async (user) => mailer.later(mailer.welcome(user)),
+            beforeEmailVerification: async (user) => {
+                confirmingFirst.add(user.id);
+            },
+            afterEmailVerification: async (user) => {
+                if (confirmingFirst.delete(user.id)) mailer.later(mailer.welcome(user));
+            },
+        },
+        user: {
+            // A new email is approved from the current address first (its link lands back on the account page and sends the
+            // confirmation to the new address), so a signed-in browser alone can't move the account elsewhere.
+            changeEmail: {
+                enabled: true,
+                sendChangeEmailConfirmation: async ({ user, newEmail, url }) => mailer.later(mailer.approveEmailChange(user, newEmail, url)),
+            },
         },
         databaseHooks: {
             user: {

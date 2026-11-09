@@ -4,6 +4,7 @@
 // image from the repository root), with no tsconfig there to say it.
 import { createElement, type FunctionComponent } from "react";
 import { plainTextSelectors, render } from "react-email";
+import ApproveEmailChange, { approveEmailChangeSubject, type ApproveEmailChangeProps } from "./emails/approve-email-change.tsx";
 import ResetPassword, { resetPasswordSubject, type ResetPasswordProps } from "./emails/reset-password.tsx";
 import VerifyEmail, { verifyEmailSubject, type VerifyEmailProps } from "./emails/verify-email.tsx";
 import Welcome, { welcomeSubject, type WelcomeProps } from "./emails/welcome.tsx";
@@ -17,17 +18,18 @@ const TEXT_SELECTORS = [
 
 export type RenderedEmail = { subject: string; html: string; text: string };
 
-async function renderEmail<P extends object>(subject: string, component: FunctionComponent<P>, props: P): Promise<RenderedEmail> {
+async function renderEmail<P extends object>(subject: string | ((props: P) => string), component: FunctionComponent<P>, props: P): Promise<RenderedEmail> {
     const element = createElement(component, props);
     const [html, text] = await Promise.all([render(element), render(element, { plainText: true, htmlToTextOptions: { selectors: TEXT_SELECTORS } })]);
-    return { subject, html, text };
+    return { subject: typeof subject === "string" ? subject : subject(props), html, text };
 }
 
 export const emails = {
     verifyEmail: (props: VerifyEmailProps) => renderEmail(verifyEmailSubject, VerifyEmail, props),
+    approveEmailChange: (props: ApproveEmailChangeProps) => renderEmail(approveEmailChangeSubject, ApproveEmailChange, props),
     resetPassword: (props: ResetPasswordProps) => renderEmail(resetPasswordSubject, ResetPassword, props),
     welcome: (props: WelcomeProps) => renderEmail(welcomeSubject, Welcome, props),
 };
 
 export type EmailKind = keyof typeof emails;
-export type { ResetPasswordProps, VerifyEmailProps, WelcomeProps };
+export type { ApproveEmailChangeProps, ResetPasswordProps, VerifyEmailProps, WelcomeProps };
