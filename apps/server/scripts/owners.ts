@@ -92,7 +92,7 @@ const { app, workspace, auth, localUser } = infill;
             (await blobs.get("meshes/p1/1.json"))?.toString() === '{"v":1}' &&
             (await blobs.get("meshes/p1/2.json"))?.toString() === '{"v":2}' &&
             tables.rows.length === 0,
-        String(error ?? tables.rows.length),
+        error instanceof Error ? error.message : `meshes tables left: ${tables.rows.length}`,
     );
     await db.destroy();
 }
