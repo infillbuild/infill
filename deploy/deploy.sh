@@ -18,6 +18,7 @@ fi
 
 git show "$ref:deploy/compose.yml" | ssh "$host" 'cat > /srv/infill/compose.yml'
 git show "$ref:deploy/backup.sh" | ssh "$host" 'cat > /srv/infill/backup.sh'
+git show "$ref:deploy/restore.sh" | ssh "$host" 'cat > /srv/infill/restore.sh && chmod +x /srv/infill/restore.sh'
 
 ssh "$host" bash -s -- "$version" << 'REMOTE'
 set -euo pipefail
