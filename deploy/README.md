@@ -51,9 +51,30 @@ The host runs a reverse proxy in Docker on an external network called `proxy` (C
     docker login ghcr.io -u <GitHub user>
     ```
 
-4. Back up the database every night, with a systemd service and timer running `/srv/infill/backup.sh`.
+4. Back up the database every night, with a systemd service and timer running `/srv/infill/backup.sh`. It keeps 14 days of copies in `/srv/infill/backups`, on this server; to keep them somewhere else too, see below.
 
 The server fetches its own keys through its public URL to check MCP access tokens, so the container has to be able to reach it.
+
+## Back up off the server
+
+The copies in `/srv/infill/backups` sit on the same disk as the data, and the meshes (in the `data` volume, `blobs/meshes`) aren't in them. With `/srv/infill/offsite.env`, `backup.sh` also sends each night's copy of the database and the meshes to a bucket, through rclone's image: the copy to `db/`, the meshes to `meshes/`. Meshes of deleted projects move to `deleted/`. Any S3-compatible bucket works; with Cloudflare R2:
+
+1. Create a bucket (R2 > Overview > Create bucket), such as `infill-backups`.
+2. In its Settings, add two lifecycle rules: delete objects with the prefix `db/` after 14 days, and those with the prefix `deleted/` after 14 days. The privacy policy promises that backups hold deleted data only a short while.
+3. Make an API token for it (R2 > Overview > Manage API tokens > Create API token): Object Read & Write, for that bucket only.
+4. `/srv/infill/offsite.env`, readable only by its owner (`chmod 600`), with the token's keys and the account's S3 endpoint:
+
+    ```
+    RCLONE_CONFIG_OFFSITE_TYPE=s3
+    RCLONE_CONFIG_OFFSITE_PROVIDER=Cloudflare
+    RCLONE_CONFIG_OFFSITE_ENDPOINT=https://<account id>.r2.cloudflarestorage.com
+    RCLONE_CONFIG_OFFSITE_ACCESS_KEY_ID=<the token's access key ID>
+    RCLONE_CONFIG_OFFSITE_SECRET_ACCESS_KEY=<its secret access key>
+    RCLONE_CONFIG_OFFSITE_NO_CHECK_BUCKET=true
+    OFFSITE_BUCKET=infill-backups
+    ```
+
+5. Run `/srv/infill/backup.sh` once, and check that it ends with "copied off this server".
 
 ## Count visits to the public site
 
@@ -132,3 +153,11 @@ gunzip -c backups/<backup>.db.gz | docker run --rm -i --user 1000 -v infill_data
 ```bash
 docker compose start infill
 ```
+
+The meshes are in the `data` volume. If that's gone too, copy them back from the bucket before starting the app:
+
+```bash
+docker run --rm --user 1000 -e HOME=/tmp --env-file /srv/infill/offsite.env -v infill_data:/data docker.io/rclone/rclone:1.75.2 copy offsite:infill-backups/meshes /data/blobs/meshes
+```
+
+A version whose mesh is missing still has its files: building it again makes a new version with a mesh.

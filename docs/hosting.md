@@ -20,7 +20,7 @@ This document says where the code stands, the five steps that took it from a loc
 
 ### Not ready
 
-- **Storage.** File snapshots and meshes are JSON in the database, which is one SQLite file on a volume that outlives deployments, copied every night (`deploy/backup.sh`, 14 days kept), so the newest copy can be up to a day old. Exports are files in the data folder (`exports/<project>/<token>/`), served by the app server; object storage with signed URLs can take them over.
+- **Storage.** The database is one SQLite file with file snapshots in it; meshes and exports are blobs, files in the data folder behind one interface (`blobs.ts`), and both sit on a volume that outlives deployments. Every night `deploy/backup.sh` copies the database (14 days kept) and, off the server, sends that copy and the meshes to an S3-compatible bucket (Cloudflare R2 for infill.build), so the newest copy can be up to a day old. Exports are served by the app server; object storage with signed URLs can take them over, behind the same interface.
 - **One server process.** Per-project build locks and undo stacks are in-memory maps in `Workspace`, events go through an in-process bus, and the worker caches the last build. The MCP endpoint keeps no session, but the server as a whole does, so only one instance can run. That is enough for a first launch.
 - **Agent renders.** Headless Chrome through `playwright-core`. Hosted containers have no GPU; neither does CI, where Google Chrome renders the smoke test's images in software, complete (they are kept as an artifact of each run).
 - **Agent renders in production.** Chromium runs in the app's container, next to the database, one render at a time. A shared render service of its own (no secrets, no network, a mesh in and a PNG out) is the next step.
@@ -45,7 +45,7 @@ The order puts the changes that touch the most code first, while they are still 
 
 **Checked by** `npm run owners`: the whole server in-process with sign-in required, a new database, and two users who can't see each other's projects through any API route, MCP tool or event, or change each other's printer or `since_last`. Plus the smoke tests with sign-in off.
 
-### Step 2: Make the store async (mostly done 2026-10-25)
+### Step 2: Make the store async (done 2026-11-09)
 
 **Why now:** with one implementation and one main caller, this is a mechanical change; later it is spread through more code.
 
@@ -57,7 +57,7 @@ The order puts the changes that touch the most code first, while they are still 
 
 - **Postgres, tried and parked** (2026-11-01, [#17](https://github.com/infillbuild/infill/pull/17), branch `postgres`): `INFILL_DATABASE_URL` put the store and Better Auth on a `pg` pool through the same Kysely instance and queries, and `owners`, `smoke` and `ui-smoke` passed on Postgres 17 in CI. The first release stays on SQLite (§4), so it isn't merged; the branch is the recipe for when it's needed.
 
-**Left:** meshes and exports behind a small blob interface (a local folder now, object storage hosted).
+- **Meshes and exports as blobs** (2026-11-09): behind one small interface (`BlobStore`, `blobs.ts`), in a folder for now. Meshes were nearly all of the database and grow with every build, so moving them keeps the database small and quick to copy; migration `0004_mesh_blobs` moved them out. Object storage is another implementation of the interface, for later.
 
 **Done when:** meshes and exports are behind the blob interface, and the schema and queries are portable (the rules in architecture.md, under Store).
 
@@ -75,7 +75,7 @@ The order puts the changes that touch the most code first, while they are still 
     - In every mode the worker gets a minimal environment (none of the server's variables, so no secrets) and its own scratch folder as `TMPDIR`.
 - **Clear errors from inside the worker:** an audit hook (`worker/src/infill_worker/guard.py`), active only while model and query code run, refuses the network, starting programs, writes outside scratch and reads outside scratch and the Python environment, with a message the agent can act on ("Model scripts can't use the network …"). It is not the boundary: a script can switch it off, so the sandbox has to hold on its own, and the isolation test checks exactly that.
 - **Limits:** memory per worker (`INFILL_WORKER_MEMORY_MB`, 2048): watched here every 250 ms (`ps`) and checked once more against the worker's peak after every job (so a job that went over between two checks fails too, and the worker restarts before the next), or the container's own limit; time per job (`INFILL_BUILD_TIMEOUT_MS`, 120 s), as before. Over either, the worker is stopped, the job fails saying which limit, and the worker restarts for the next job. CPU is limited only in containers.
-- **Exports over the protocol:** the worker writes the file in its scratch folder and sends it back (base64); the server writes it to `exports/`. The worker shares no folder with the server.
+- **Exports over the protocol:** the worker writes the file in its scratch folder and sends it back (base64); the server stores it as a blob (`exports/` then, `blobs/exports/` since 2026-11-09). The worker shares no folder with the server.
 - **The agent is told** in the server instructions that scripts run in a sandbox.
 
 **Checked by** `npm run isolation` (every sandbox available on the machine, or `--sandbox <mode>`): network, reading a file in the home and the temporary folder, listing the home folder, writing outside scratch and starting a program each fail with the guard's message, and again with the guard switched off from the script, where the sandbox blocks them (in a container, a program can still run, inside the container's limits). More than the memory limit and past the time limit stop the job, and the next build works. A quick build beside another project's 4 s build finishes in under 2 s (37 ms measured). Plus `check-docs`, `owners`, `smoke` and `ui-smoke` through the macOS sandbox, and `smoke` through containers.
@@ -133,7 +133,7 @@ Before this step (one worker started through `uv run`, no sandbox) builds and pr
 **Landed (the edge, 2026-11-01):**
 
 - **Hosts and origins from the configuration** (`plugins/guard.ts`): a request's Host must be the public URL's (`INFILL_PUBLIC_URL`), localhost (the agent renderer loads its page there) or one of `INFILL_ALLOWED_HOSTS`; an Origin must be the request's own or the public URL's. Locally that is still localhost only, and another local port's page is now refused too.
-- **Export links** (`exports.ts`): every export is a file in `exports/<project>/<token>/`, with a link (`/api/exports/<project>/<token>/<name>`) that needs no session, since Bambu Studio and agents fetch it, and expires after a day. The `export` tool returns it; `POST /api/projects/:id/exports` makes one for the browser. Deleting a project removes its exports.
+- **Export links** (`exports.ts`): every export is a blob, `exports/<project>/<token>/<name>`, with a link (`/api/exports/<project>/<token>/<name>`) that needs no session, since Bambu Studio and agents fetch it, and expires after a day. The `export` tool returns it; `POST /api/projects/:id/exports` makes one for the browser. Deleting a project removes its exports.
 - **Slicer handoff,** one way everywhere (since 2026-11-01; before, a server on the user's Mac opened the app itself with `open -a`, a second path): the browser opens Bambu Studio's link to an export (`bambustudioopen://<url>` on macOS, `bambustudio://open?file=<url>` on Windows and Linux; the forms are from Bambu Studio's source), and `open_in_slicer` gives the agent those links for the user. Bambu Studio downloads the file and asks whether to trust a site that isn't MakerWorld.
 - **Presets with the server:** the worker image carries Bambu Studio's system presets from a pinned release (v02.08.02.61, from its repository at build time), so a hosted 3MF export is a Bambu Studio project.
 
@@ -157,13 +157,13 @@ Before this step (one worker started through `uv run`, no sandbox) builds and pr
 infill.build runs on one VPS: the app container behind Caddy and Cloudflare, workers in E2B ([deploy/](../deploy/README.md)).
 
 - one container image: Node and Chromium with software rendering ([deploy/](../deploy/README.md))
-- SQLite on a disk that outlives deployments, with continuous backups (Litestream to object storage, or scheduled `VACUUM INTO` copies); object storage for meshes and exports; the worker sandboxes from step 3
+- SQLite and the blobs folder on a disk that outlives deployments, with backups on and off the server; the worker sandboxes from step 3
 - configuration through environment variables (`INFILL_PUBLIC_URL`, `INFILL_HOST` and the rest of `apps/server/src/config.ts`)
 - one app server instance at first
 
 **Landed:** CI (`.github/workflows/ci.yml`, 2026-11-01) on every pull request and push to `main`: typecheck, lint, format and the web build; `owners`, `check-docs`, then `smoke` and `ui-smoke` against a server of its own; and the worker image's isolation test in containers and again in gVisor. On `main`, once those pass, CI builds the app image, starts it with the real compose file and pushes it to GHCR, and `deploy/deploy.sh` pulls it on the server.
 
-**Landed (production, 2026-11):** infill.build serves from that image, with the data on a Docker volume, a consistent copy of the database every night (`VACUUM INTO`, checked, kept 14 days), Google sign-in only, and the E2B template built from the same commit. `deploy/README.md` has setup, deploys, rollbacks and restores.
+**Landed (production, 2026-11):** infill.build serves from that image, with the data on a Docker volume, a consistent copy of the database every night (`VACUUM INTO`, checked, kept 14 days), sent off the server with the meshes to Cloudflare R2 (since 2026-11-09), Google sign-in only, and the E2B template built from the same commit. `deploy/README.md` has setup, deploys, rollbacks and restores.
 
 **Done when:** a deployment runs the smoke tests against itself.
 

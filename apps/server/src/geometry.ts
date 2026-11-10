@@ -1,6 +1,4 @@
 import { execFile } from "node:child_process";
-import fs from "node:fs";
-import path from "node:path";
 import type { FastifyBaseLogger } from "fastify";
 import { z } from "zod";
 import {
@@ -22,13 +20,12 @@ export type ParamEdit = { path: string; content: string; old: unknown; new: unkn
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout };
 
-const MIN_FREE_DISK_BYTES = 2 * 1024 ** 3;
 /** How much of one stderr line is kept: a script can write as long a line as it likes. */
 const MAX_STDERR_LINE_CHARS = 2000;
 
-/** The file the server wrote, the copies in it (instance or spare names) and which plate, if any (null: the assembly as STEP). */
+/** The exported file, the copies in it (instance or spare names) and which plate, if any (null: the assembly as STEP). */
 export type ExportResult = {
-    path: string;
+    data: Buffer;
     parts: string[];
     bytes: number;
     plate: number | null;
@@ -119,28 +116,22 @@ export class GeometryWorker {
         return this.run(key, "set_param_default", { files, name, value }, 30_000) as Promise<ParamEdit>;
     }
 
-    /** The worker sends the file back; it is written to outPath here. */
+    /** The worker sends the file back (base64). */
     async export(
         key: string,
         files: Record<string, string>,
         overrides: Record<string, unknown>,
         profile: PrinterProfile,
         format: "3mf" | "stl" | "step",
-        outPath: string,
         parts?: string[],
         plate?: number,
     ): Promise<ExportResult> {
         const { data, ...out } = (await this.run(key, "export", { files, overrides, profile, format, parts, plate }, config.buildTimeoutMs)) as Omit<
             ExportResult,
-            "path" | "bytes"
+            "data" | "bytes"
         > & { data: string };
         const bytes = Buffer.from(data, "base64");
-        // The file comes from the worker, so it could be anything; the database shares this disk, and needs room to work.
-        const disk = fs.statfsSync(path.dirname(outPath));
-        if (disk.bavail * disk.bsize - bytes.length < MIN_FREE_DISK_BYTES)
-            throw new WorkerError("The server is short of disk space for exports. Try again later.");
-        fs.writeFileSync(outPath, bytes);
-        return { ...out, path: outPath, bytes: bytes.length };
+        return { ...out, data: bytes, bytes: bytes.length };
     }
 
     query(

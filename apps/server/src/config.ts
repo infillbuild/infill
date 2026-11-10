@@ -76,7 +76,8 @@ export const config = {
     publicOrigin: new URL(publicUrl).origin,
     dataDir,
     dbPath: path.join(dataDir, "infill.db"),
-    exportDir: path.join(dataDir, "exports"),
+    /** Meshes and exports (blobs.ts): files the database points at, kept out of it. */
+    blobDir: path.join(dataDir, "blobs"),
     repoRoot,
     workerDir: setting("INFILL_WORKER_DIR") ?? path.join(repoRoot, "worker"),
     /** Development (npm run dev): Vite runs inside the server and serves the web app from source with HMR. */

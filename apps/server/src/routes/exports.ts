@@ -1,4 +1,3 @@
-import fs from "node:fs";
 import { z } from "zod";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { NotFoundError } from "../workspace.ts";
@@ -18,14 +17,14 @@ export const exportRoutes: FastifyPluginAsyncZod = async (app) => {
         },
         async (req, reply) => {
             const { projectId, token, name } = req.params;
-            const file = app.workspace.exports.find(projectId, token, name);
+            const file = await app.workspace.exports.find(projectId, token, name);
             if (!file) throw new NotFoundError("No such export: export links last a day. Export again for a new one.");
             return reply
                 .header("content-type", TYPES[name.split(".").pop() ?? ""] ?? "application/octet-stream")
                 .header("content-disposition", `attachment; filename="${name}"`)
                 .header("cache-control", "private, no-store")
                 .header("referrer-policy", "no-referrer")
-                .send(fs.createReadStream(file));
+                .send(file);
         },
     );
 };

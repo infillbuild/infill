@@ -91,7 +91,6 @@ const outsideHome = fs.mkdtempSync(path.join(os.homedir(), ".infill-isolation-")
 const outsideTmp = fs.mkdtempSync(path.join(os.tmpdir(), "infill-isolation-"));
 const secret = randomBytes(8).toString("hex");
 for (const dir of [outsideHome, outsideTmp]) fs.writeFileSync(path.join(dir, "secret.txt"), secret);
-const exportDir = fs.mkdtempSync(path.join(os.tmpdir(), "infill-isolation-export-"));
 
 const attacks: { name: string; guard: string; code: string }[] = [
     // An answer, not just a connection: E2B's blocked connections can look connected from inside.
@@ -119,8 +118,8 @@ for (const mode of modes) {
     const ok = await pool.build("ok", { "model.py": model("pass") }, {}, DEFAULT_PROFILE);
     const start = performance.now() - started;
     check("a plain model builds", ok.ok, ok.error);
-    const out = await pool.export("ok", { "model.py": model("pass") }, {}, DEFAULT_PROFILE, "3mf", path.join(exportDir, `${mode}.3mf`));
-    check("the export comes back over the protocol", fs.statSync(out.path).size === out.bytes && out.bytes > 0, out);
+    const out = await pool.export("ok", { "model.py": model("pass") }, {}, DEFAULT_PROFILE, "3mf");
+    check("the export comes back over the protocol", out.data.length === out.bytes && out.bytes > 0 && out.data.subarray(0, 2).toString() === "PK", out.bytes);
 
     for (const a of attacks) {
         const guarded = await pool.build("attack", { "model.py": model(a.code) }, {}, DEFAULT_PROFILE);
@@ -266,6 +265,6 @@ for (const [mode, t] of results)
         `${mode.padEnd(9)} ${`${Math.round(t.start)} ms`.padStart(28)} ${`${Math.round(t.build)} ms`.padStart(16)} ${`${Math.round(t.preview)} ms`.padStart(20)}`,
     );
 
-for (const dir of [outsideHome, outsideTmp, exportDir]) fs.rmSync(dir, { recursive: true, force: true });
+for (const dir of [outsideHome, outsideTmp]) fs.rmSync(dir, { recursive: true, force: true });
 console.log(failures ? `\n${failures} check(s) failed` : "\nAll isolation checks passed.");
 process.exit(failures ? 1 : 0);
