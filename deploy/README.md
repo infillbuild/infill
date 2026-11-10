@@ -57,24 +57,22 @@ The server fetches its own keys through its public URL to check MCP access token
 
 ## Back up off the server
 
-The copies in `/srv/infill/backups` sit on the same disk as the data, and the meshes (in the `data` volume, `blobs/meshes`) aren't in them. With `/srv/infill/offsite.env`, `backup.sh` also sends each night's copy of the database and the meshes to a bucket, through rclone's image: the copy to `db/`, the meshes to `meshes/`. Meshes of deleted projects move to `deleted/`. Any S3-compatible bucket works; with Cloudflare R2:
+The copies in `/srv/infill/backups` sit on the same disk as the data, and the meshes (in the `data` volume, `blobs/meshes`) aren't in them. With `/srv/infill/offsite.env`, `backup.sh` also takes a snapshot of each night's copy of the database and the meshes together, with [restic](https://restic.net) (its image), into a bucket. Each snapshot restores the whole data as it was that night, so a bug that damaged meshes or the database can be rolled back; restic stores only what changed since the night before, compressed and encrypted. Snapshots stay 14 days (`restic forget --keep-within 14d --prune`): the privacy policy promises that backups hold deleted data only a short while. Any S3-compatible bucket works; with Cloudflare R2:
 
-1. Create a bucket (R2 > Overview > Create bucket), such as `infill-backups`.
-2. In its Settings, add two lifecycle rules: delete objects with the prefix `db/` after 14 days, and those with the prefix `deleted/` after 14 days. The privacy policy promises that backups hold deleted data only a short while.
-3. Make an API token for it (R2 > Overview > Manage API tokens > Create API token): Object Read & Write, for that bucket only.
-4. `/srv/infill/offsite.env`, readable only by its owner (`chmod 600`), with the token's keys and the account's S3 endpoint:
+1. Create a bucket (R2 > Overview > Create bucket), such as `infill-backups`. Give it no lifecycle rules that delete objects: restic removes old data itself, and objects disappearing under it would break the repository.
+2. Make an API token for it (R2 > Overview > Manage API tokens > Create Account API token): Object Read & Write, for that bucket only.
+3. Make a long random password for the repository, and keep it in the password manager too: without it no snapshot can be read.
+4. `/srv/infill/offsite.env`, readable only by its owner (`chmod 600`), with the account's S3 endpoint, the token's keys and that password:
 
     ```
-    RCLONE_CONFIG_OFFSITE_TYPE=s3
-    RCLONE_CONFIG_OFFSITE_PROVIDER=Cloudflare
-    RCLONE_CONFIG_OFFSITE_ENDPOINT=https://<account id>.r2.cloudflarestorage.com
-    RCLONE_CONFIG_OFFSITE_ACCESS_KEY_ID=<the token's access key ID>
-    RCLONE_CONFIG_OFFSITE_SECRET_ACCESS_KEY=<its secret access key>
-    RCLONE_CONFIG_OFFSITE_NO_CHECK_BUCKET=true
-    OFFSITE_BUCKET=infill-backups
+    RESTIC_REPOSITORY=s3:https://<account id>.r2.cloudflarestorage.com/infill-backups/restic
+    AWS_ACCESS_KEY_ID=<the token's access key ID>
+    AWS_SECRET_ACCESS_KEY=<its secret access key>
+    AWS_DEFAULT_REGION=auto
+    RESTIC_PASSWORD=<the repository password>
     ```
 
-5. Run `/srv/infill/backup.sh` once, and check that it ends with "copied off this server".
+5. Run `/srv/infill/backup.sh` once, and check that it ends with "copied off this server". The first run creates the repository.
 
 ## Count visits to the public site
 
@@ -154,10 +152,20 @@ gunzip -c backups/<backup>.db.gz | docker run --rm -i --user 1000 -v infill_data
 docker compose start infill
 ```
 
-The meshes are in the `data` volume. If that's gone too, copy them back from the bucket before starting the app:
+To go back to a night off the server, the database and the meshes as they were then (when the volume is gone, or something damaged the meshes), list the snapshots and restore one next to the data:
 
 ```bash
-docker run --rm --user 1000 -e HOME=/tmp --env-file /srv/infill/offsite.env -v infill_data:/data docker.io/rclone/rclone:1.75.2 copy offsite:infill-backups/meshes /data/blobs/meshes
+docker run --rm --env-file /srv/infill/offsite.env docker.io/restic/restic:0.19.1 snapshots
+```
+
+```bash
+docker run --rm --env-file /srv/infill/offsite.env -v /srv/infill/restore:/restore docker.io/restic/restic:0.19.1 restore <snapshot> --target /restore
+```
+
+Then, with the app stopped as above, put both in place of the volume's and start it again:
+
+```bash
+docker run --rm -v /srv/infill/restore:/restore:ro -v infill_data:/data node:24-trixie-slim sh -c 'cp /restore/backup/infill.db /data/infill.db && rm -f /data/infill.db-wal /data/infill.db-shm && rm -rf /data/blobs/meshes && mkdir -p /data/blobs && cp -r /restore/data/blobs/meshes /data/blobs/ && chown -R 1000:1000 /data/infill.db /data/blobs'
 ```
 
 A version whose mesh is missing still has its files: building it again makes a new version with a mesh.

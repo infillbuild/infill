@@ -20,7 +20,7 @@ This document says where the code stands, the five steps that took it from a loc
 
 ### Not ready
 
-- **Storage.** The database is one SQLite file with file snapshots in it; meshes and exports are blobs, files in the data folder behind one interface (`blobs.ts`), and both sit on a volume that outlives deployments. Every night `deploy/backup.sh` copies the database (14 days kept) and, off the server, sends that copy and the meshes to an S3-compatible bucket (Cloudflare R2 for infill.build), so the newest copy can be up to a day old. Exports are served by the app server; object storage with signed URLs can take them over, behind the same interface.
+- **Storage.** The database is one SQLite file with file snapshots in it; meshes and exports are blobs, files in the data folder behind one interface (`blobs.ts`), and both sit on a volume that outlives deployments. Every night `deploy/backup.sh` copies the database (14 days kept) and, off the server, takes a snapshot of that copy and the meshes together into an S3-compatible bucket with restic (Cloudflare R2 for infill.build, 14 days of snapshots), so any of those nights can be restored whole and the newest is up to a day old. Exports are served by the app server; object storage with signed URLs can take them over, behind the same interface.
 - **One server process.** Per-project build locks and undo stacks are in-memory maps in `Workspace`, events go through an in-process bus, and the worker caches the last build. The MCP endpoint keeps no session, but the server as a whole does, so only one instance can run. That is enough for a first launch.
 - **Agent renders.** Headless Chrome through `playwright-core`. Hosted containers have no GPU; neither does CI, where Google Chrome renders the smoke test's images in software, complete (they are kept as an artifact of each run).
 - **Agent renders in production.** Chromium runs in the app's container, next to the database, one render at a time. A shared render service of its own (no secrets, no network, a mesh in and a PNG out) is the next step.
@@ -163,7 +163,7 @@ infill.build runs on one VPS: the app container behind Caddy and Cloudflare, wor
 
 **Landed:** CI (`.github/workflows/ci.yml`, 2026-11-01) on every pull request and push to `main`: typecheck, lint, format and the web build; `owners`, `check-docs`, then `smoke` and `ui-smoke` against a server of its own; and the worker image's isolation test in containers and again in gVisor. On `main`, once those pass, CI builds the app image, starts it with the real compose file and pushes it to GHCR, and `deploy/deploy.sh` pulls it on the server.
 
-**Landed (production, 2026-11):** infill.build serves from that image, with the data on a Docker volume, a consistent copy of the database every night (`VACUUM INTO`, checked, kept 14 days), sent off the server with the meshes to Cloudflare R2 (since 2026-11-09), Google sign-in only, and the E2B template built from the same commit. `deploy/README.md` has setup, deploys, rollbacks and restores.
+**Landed (production, 2026-11):** infill.build serves from that image, with the data on a Docker volume, a consistent copy of the database every night (`VACUUM INTO`, checked, kept 14 days), with the meshes snapshotted off the server to Cloudflare R2 (since 2026-11-09, as restic snapshots), Google sign-in only, and the E2B template built from the same commit. `deploy/README.md` has setup, deploys, rollbacks and restores.
 
 **Done when:** a deployment runs the smoke tests against itself.
 
