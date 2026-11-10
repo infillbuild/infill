@@ -152,20 +152,16 @@ gunzip -c backups/<backup>.db.gz | docker run --rm -i --user 1000 -v infill_data
 docker compose start infill
 ```
 
-To go back to a night off the server, the database and the meshes as they were then (when the volume is gone, or something damaged the meshes), list the snapshots and restore one next to the data:
+To go back to a night off the server, the database and the meshes as they were then (when the volume is gone, or something damaged the meshes), use `restore.sh`, which `deploy.sh` keeps next to `backup.sh`. List the snapshots, then restore one:
 
 ```bash
-docker run --rm --env-file /srv/infill/offsite.env docker.io/restic/restic:0.19.1 snapshots
+/srv/infill/restore.sh snapshots
 ```
 
 ```bash
-docker run --rm --env-file /srv/infill/offsite.env -v /srv/infill/restore:/restore docker.io/restic/restic:0.19.1 restore <snapshot> --target /restore
+/srv/infill/restore.sh apply <snapshot>
 ```
 
-Then, with the app stopped as above, put both in place of the volume's and start it again:
-
-```bash
-docker run --rm -v /srv/infill/restore:/restore:ro -v infill_data:/data node:24-trixie-slim sh -c 'cp /restore/backup/infill.db /data/infill.db && rm -f /data/infill.db-wal /data/infill.db-shm && rm -rf /data/blobs/meshes && mkdir -p /data/blobs && cp -r /restore/data/blobs/meshes /data/blobs/ && chown -R 1000:1000 /data/infill.db /data/blobs'
-```
+It first restores the snapshot into a scratch volume and checks it (SQLite's integrity check, and a readable mesh for every version), asks before going on, then stops the app, puts the snapshot's database and meshes in place, and starts the app again. What it replaced stays in the `data` volume under `before-restore-<time>/`, and it prints the command that removes it. `backup.sh` runs `restore.sh check latest` every night after the snapshot, the same restore and check without touching anything live, so a backup that wouldn't restore fails that night's run (`systemctl status infill-backup`) instead of surprising anyone on the day it's needed.
 
 A version whose mesh is missing still has its files: building it again makes a new version with a mesh.

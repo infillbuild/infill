@@ -45,3 +45,6 @@ restic backup --host infill --tag nightly /backup/infill.db /data/blobs/meshes
 restic forget --host infill --keep-within 14d --prune
 restic check
 echo "copied off this server: a snapshot of $dir/$name and the meshes"
+# Restores that snapshot into a scratch volume and checks it, so a backup that wouldn't restore shows the next morning
+# and not on the day it's needed.
+"$(dirname "$0")/restore.sh" check latest
