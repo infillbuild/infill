@@ -3,7 +3,7 @@ import { createStore, useStore, type StoreApi } from "zustand";
 import type { EntityRef, Layout, MeshPayload } from "@infill/schemas";
 import type { Section } from "@infill/scene";
 import type { ParamValue } from "@/api/projects";
-import { readFlag, STORAGE_KEYS, writeFlag } from "@/lib/storage";
+import { readFlag, readStored, STORAGE_KEYS, writeFlag, writeStored } from "@/lib/storage";
 
 /** A slider being dragged: the latest preview build, shown instead of the saved version. */
 export type Preview = {
@@ -32,8 +32,10 @@ export type WorkbenchState = {
     overhangs: boolean;
     /** Both side panels hidden (⌘\), the stage alone. Remembered in this browser. */
     panelsHidden: boolean;
-    /** The optional dock opens only on request. */
+    /** Local to this project and browser. The split is the fraction occupied by code. */
     codeOpen: boolean;
+    codeSplit: number;
+    setCodeSplit: (split: number) => void;
     jump: { file: string; line: number } | null;
     goTo: (file: string, line: number) => void;
     setSelection: (seq: number, refs: EntityRef[]) => void;
@@ -49,9 +51,13 @@ export type WorkbenchState = {
 
 export const ASSEMBLED: Layout = { kind: "assembled" };
 
-/** UI state of one open project. A new store is made per project, so nothing carries over to the next one. */
-export function createWorkbenchStore(): StoreApi<WorkbenchState> {
-    return createStore<WorkbenchState>()((set) => ({
+export const DEFAULT_CODE_SPLIT = 0.38;
+
+export function createWorkbenchStore(projectId: string): StoreApi<WorkbenchState> {
+    const openKey = "infill.code.open." + projectId;
+    const splitKey = "infill.code.split." + projectId;
+    const split = Number(readStored(splitKey));
+    return createStore<WorkbenchState>()((set, get) => ({
         selection: { seq: 0, refs: [] },
         selectedPart: null,
         preview: null,
@@ -60,9 +66,17 @@ export function createWorkbenchStore(): StoreApi<WorkbenchState> {
         section: null,
         overhangs: readFlag(STORAGE_KEYS.overhangs),
         panelsHidden: readFlag(STORAGE_KEYS.panelsHidden),
-        codeOpen: false,
+        codeOpen: readFlag(openKey),
+        codeSplit: split > 0 && split < 1 ? split : DEFAULT_CODE_SPLIT,
+        setCodeSplit: (codeSplit) => {
+            writeStored(splitKey, String(codeSplit));
+            set({ codeSplit });
+        },
         jump: null,
-        goTo: (file, line) => set({ codeOpen: true, panelsHidden: false, jump: { file, line } }),
+        goTo: (file, line) => {
+            get().setCodeOpen(true);
+            set({ jump: { file, line } });
+        },
         // Picking on the stage and picking in the tree are one selection: either one replaces the other.
         setSelection: (seq, refs) => set({ selection: { seq, refs }, selectedPart: null }),
         setSelectedPart: (part) => set((s) => ({ selectedPart: part, selection: part ? { seq: s.selection.seq, refs: [] } : s.selection })),
@@ -78,7 +92,11 @@ export function createWorkbenchStore(): StoreApi<WorkbenchState> {
             writeFlag(STORAGE_KEYS.panelsHidden, panelsHidden);
             set({ panelsHidden });
         },
-        setCodeOpen: (codeOpen) => set(codeOpen ? { codeOpen, panelsHidden: false } : { codeOpen }),
+        setCodeOpen: (codeOpen) => {
+            writeFlag(openKey, codeOpen);
+            if (codeOpen && get().panelsHidden) get().setPanelsHidden(false);
+            set({ codeOpen });
+        },
     }));
 }
 

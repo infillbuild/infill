@@ -61,16 +61,13 @@ const MODES = [
     { value: "print" as const, label: "Print", icon: <Printer /> },
 ];
 
-/**
- * One project open: the top bar, the model tree (or the code) on the left, the stage with its floating tools, and the
- * inspector on the right. Its UI state starts fresh for every project.
- */
+/** Remount transient state and read local layout preferences when switching projects. */
 export function Workbench(props: Props) {
     return <WorkbenchScope key={props.projectId} {...props} />;
 }
 
 function WorkbenchScope(props: Props) {
-    const [store] = useState(createWorkbenchStore);
+    const [store] = useState(() => createWorkbenchStore(props.projectId));
     return (
         <WorkbenchStoreContext value={store}>
             <WorkbenchView {...props} />
@@ -106,7 +103,7 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
     const stage = useRef<ViewportApi>(null);
     const [orientation, setOrientation] = useState(() => new THREE.Quaternion());
     // Once opened, the code editor stays mounted (hidden when closed) so unsaved edits survive.
-    const [codeMounted, setCodeMounted] = useState(false);
+    const [codeMounted, setCodeMounted] = useState(codeOpen);
     if (codeOpen && !codeMounted) setCodeMounted(true);
 
     // A link or URL on the latest version is just the latest version.

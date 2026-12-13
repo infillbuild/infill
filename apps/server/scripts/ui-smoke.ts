@@ -185,8 +185,18 @@ try {
         const height = Number(await divider.getAttribute("aria-valuenow"));
         await divider.press("ArrowUp");
         if (Number(await divider.getAttribute("aria-valuenow")) <= height) throw new Error("Resize failed");
+        const workspace = page.getByRole("region", { name: "Code workspace" });
+        const split = (await workspace.boundingBox())!.height / 900;
+        await page.setViewportSize({ width: 1440, height: 1080 });
+        await page.reload();
+        await editor.waitFor({ timeout: 15_000 });
+        if (Math.abs((await workspace.boundingBox())!.height - split * 1080) > 1) throw new Error("Split not restored");
+        await page.setViewportSize({ width: 1440, height: 900 });
         await code.click();
         await editor.waitFor({ state: "hidden" });
+        await page.reload();
+        await code.waitFor();
+        if (await workspace.count()) throw new Error("Closed workspace reopened");
         await code.click();
         await editor.waitFor();
         await page.getByRole("tab", { name: /Checks/ }).click();

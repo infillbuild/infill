@@ -1,20 +1,32 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Maximize2, Minimize2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { readStored, writeStored } from "@/lib/storage";
 import { Button } from "@infill/ui/components/button";
-import { useWorkbench } from "../store";
+import { DEFAULT_CODE_SPLIT, useWorkbench } from "../store";
 
-const sizeKey = "infill.code.height";
+const minCode = 220;
+const minModel = 300;
+
 export function CodeDock({ children, visible, historical }: { children: ReactNode; visible: boolean; historical: boolean }) {
     const [full, setFull] = useState(false);
-    const [size, setSize] = useState(() => Number(readStored(sizeKey)) || 340);
+    const split = useWorkbench((s) => s.codeSplit);
+    const setSplit = useWorkbench((s) => s.setCodeSplit);
+    const [height, setHeight] = useState(window.innerHeight);
     const dock = useRef<HTMLElement>(null);
     const close = useWorkbench((s) => s.setCodeOpen);
+    useEffect(() => {
+        const observer = new ResizeObserver(([entry]) => {
+            if (entry?.contentRect.height) setHeight(entry.contentRect.height);
+        });
+        observer.observe(dock.current!.parentElement!);
+        return () => observer.disconnect();
+    }, []);
+    // A smaller window may temporarily constrain the split. Only user edits change the preference.
+    const maxCode = Math.max(minCode, height - minModel);
+    const clamp = (px: number) => Math.max(minCode, Math.min(px, maxCode));
+    const size = clamp(height * split);
     function resize(value: number) {
-        const next = Math.max(220, Math.min(value, window.innerHeight - 300));
-        setSize(next);
-        writeStored(sizeKey, String(next));
+        if (height > minCode + minModel) setSplit(clamp(value) / height);
     }
     const actions = [
         { title: full ? "Restore workspace" : "Maximize workspace", Icon: full ? Minimize2 : Maximize2, click: () => setFull(!full) },
@@ -32,7 +44,7 @@ export function CodeDock({ children, visible, historical }: { children: ReactNod
                       ? "relative h-11 shrink-0 border-t"
                       : full
                         ? "fixed inset-0 z-50 flex flex-col"
-                        : "relative flex h-[min(var(--dock),max(220px,100dvh_-_300px))] shrink-0 flex-col border-t",
+                        : "relative flex h-(--dock) shrink-0 flex-col border-t",
             )}
             style={{ "--dock": size + "px" } as React.CSSProperties}
         >
@@ -41,10 +53,10 @@ export function CodeDock({ children, visible, historical }: { children: ReactNod
                     role="separator"
                     tabIndex={0}
                     aria-label="Resize code workspace"
-                    aria-valuenow={size}
+                    aria-valuenow={Math.round(size)}
                     aria-orientation="horizontal"
-                    aria-valuemin={220}
-                    aria-valuemax={Math.max(size, window.innerHeight - 300)}
+                    aria-valuemin={minCode}
+                    aria-valuemax={Math.round(maxCode)}
                     className="absolute inset-x-0 -top-1 z-20 h-2 cursor-row-resize touch-none hover:bg-brand/40 focus-visible:bg-brand/40"
                     onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
                     onPointerMove={(e) => {
@@ -52,7 +64,7 @@ export function CodeDock({ children, visible, historical }: { children: ReactNod
                         const rect = dock.current!.getBoundingClientRect();
                         resize(rect.bottom - e.clientY);
                     }}
-                    onDoubleClick={() => resize(340)}
+                    onDoubleClick={() => setSplit(DEFAULT_CODE_SPLIT)}
                     onKeyDown={(e) => {
                         if (e.key === "ArrowUp" || e.key === "ArrowDown") {
                             e.preventDefault();
