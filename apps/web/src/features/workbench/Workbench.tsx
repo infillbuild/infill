@@ -100,7 +100,6 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
     const panelsHidden = useWorkbench((s) => s.panelsHidden);
     const setPanelsHidden = useWorkbench((s) => s.setPanelsHidden);
     const codeOpen = useWorkbench((s) => s.codeOpen);
-    const side = useWorkbench((s) => s.codeSide);
     const params = usePreview(projectId);
     const revert = useRevert(projectId, project.revision);
     const openInSlicer = useOpenInSlicer(projectId);
@@ -204,7 +203,7 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
     ];
 
     return (
-        <div className={side ? "flex h-full" : "flex h-full flex-col"}>
+        <div className="flex h-full flex-col">
             <div className="flex min-h-0 min-w-0 flex-1">
                 <Panel side="left" className={panelsHidden ? "hidden" : "w-[272px]"}>
                     <ProjectHeader project={project} />
@@ -445,7 +444,6 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
             </div>
             {codeMounted && (
                 <CodeDock visible={codeOpen && !panelsHidden} historical={!!viewingSeq}>
-                    {" "}
                     <Suspense fallback={<p className="px-4 py-6 text-xs text-muted-foreground">Loading editor…</p>}>
                         <CodeEditor
                             visible={codeOpen && !panelsHidden && !viewingSeq}

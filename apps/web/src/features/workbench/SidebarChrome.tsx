@@ -26,7 +26,6 @@ import { DeleteProjectDialog } from "@/features/projects/DeleteProjectDialog";
 
 /** The top of the left panel: the way back and the project. As tall as the bar atop the right panel, so the two line up. */
 export function ProjectHeader({ project }: { project: ProjectDetail }) {
-    const open = useWorkbench((s) => s.setCodeOpen);
     const { data: projects } = useSuspenseQuery(projectListQuery);
     const [deleting, setDeleting] = useState(false);
     const [renaming, setRenaming] = useState(false);
@@ -82,10 +81,6 @@ export function ProjectHeader({ project }: { project: ProjectDetail }) {
                             }}
                         >
                             <Pencil /> Rename
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => open(true)}>
-                            <CodeXml />
-                            Code workspace<span className="ml-auto text-xs text-muted-foreground">{MOD_KEY}E</span>
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem variant="destructive" onClick={() => setDeleting(true)}>
@@ -152,6 +147,8 @@ function ProjectName({ project, editing, onEditingChange }: { project: ProjectDe
 
 /** The top of the right panel: sharing the project at the version on screen. */
 export function ShareBar({ project, viewingSeq }: { project: ProjectDetail; viewingSeq: number | null }) {
+    const codeOpen = useWorkbench((s) => s.codeOpen);
+    const setCodeOpen = useWorkbench((s) => s.setCodeOpen);
     const [copied, setCopied] = useState(false);
     const share = () => {
         const url = `${window.location.origin}/p/${project.id}${viewingSeq ? `?v=${viewingSeq}` : ""}`;
@@ -166,8 +163,19 @@ export function ShareBar({ project, viewingSeq }: { project: ProjectDetail; view
     };
     return (
         <div className="flex h-11 shrink-0 items-center gap-2 border-b px-2">
+            <WithTooltip label={(codeOpen ? "Close" : "Open") + " code workspace · " + MOD_KEY + "E"} side="bottom">
+                <Button
+                    variant={codeOpen ? "secondary" : "ghost"}
+                    size="xs"
+                    className="ml-auto"
+                    aria-expanded={codeOpen}
+                    onClick={() => setCodeOpen(!codeOpen)}
+                >
+                    <CodeXml /> Code
+                </Button>
+            </WithTooltip>
             <WithTooltip label={viewingSeq ? `Copies a link to v${viewingSeq}` : "Copies a link to this project"} side="bottom">
-                <Button variant="outline" size="xs" className="ml-auto" onClick={share}>
+                <Button variant="outline" size="xs" onClick={share}>
                     {copied ? <Check /> : <Link2 />}
                     Share
                 </Button>

@@ -86,11 +86,6 @@ export function RequirementsTab({
                         </span>
                         <span>{version ? "v" + version.seq : "Awaiting build"}</span>
                     </div>
-                    <div className="flex h-1 gap-px" aria-hidden>
-                        {items.map((i) => (
-                            <span key={i.id} className={"flex-1 bg-current " + statuses[i.result.status][2]} />
-                        ))}
-                    </div>
                 </div>
             )}
             {busy && (
@@ -118,18 +113,7 @@ export function RequirementsTab({
                     {historical ? (
                         <p>No checks saved with this build.</p>
                     ) : (
-                        <>
-                            <p>Keep a dimension within limits, check printability or track a physical fit test. Each build runs your checks automatically.</p>
-                            <Button
-                                className="w-full"
-                                variant="outline"
-                                size="sm"
-                                disabled={busy}
-                                onClick={() => submit({ action: "save", item: { title: "Print without supports", check: { kind: "rule", rule: "supports" } } })}
-                            >
-                                <Plus /> Print without supports
-                            </Button>
-                        </>
+                        <p>Ask your agent to add a check, or use Add to set a limit or record a fit test. Checks run on each build.</p>
                     )}
                 </div>
             )}
@@ -144,7 +128,9 @@ export function RequirementsTab({
                             <Icon aria-label={label} className={"mt-0.5 size-4 shrink-0 " + color} />
                             <div className="min-w-0 flex-1 space-y-1 wrap-anywhere">
                                 <div className="font-medium">{i.title}</div>
-                                <div className="text-muted-foreground">{checkLabel(c)}</div>
+                                {c.kind !== "python" && c.kind !== "manual" && checkLabel(c) !== i.title && (
+                                    <div className="text-muted-foreground">{checkLabel(c)}</div>
+                                )}
                                 {i.previousTarget && <p className="text-warning">Previously approved · {i.previousTarget}</p>}
                                 <div className={color}>
                                     {label}
@@ -226,7 +212,7 @@ export function RequirementsTab({
                                     </div>
                                 )}
                             </div>
-                            {editable && c.kind !== "python" && (!i.source || i.source.expression) && (
+                            {editable && i.approval !== "removed" && c.kind !== "python" && (!i.source || i.source.expression) && (
                                 <div className="flex text-muted-foreground">
                                     <Button
                                         size="icon-xs"

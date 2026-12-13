@@ -101,7 +101,7 @@ try {
         await page.getByText("1 of 1 passed").waitFor({ timeout: 5000 });
         await page.getByRole("button", { name: "Remove Fits shelf" }).click();
         await page.getByRole("button", { name: "Remove check" }).click();
-        await page.getByRole("button", { name: "Print without supports" }).waitFor({ timeout: 5000 });
+        await page.getByText("Ask your agent", { exact: false }).first().waitFor({ timeout: 5000 });
         const revision = (await rest("GET", `/api/projects/${projectId}`)).revision;
         await callText("create", { project: projectId, revision, path: "checks.py", file_text: "from infill import check\ncheck.manual('Try a real screw')" });
         await callText("build", { project: projectId, render: false, summary: "Manual check" });
@@ -172,17 +172,23 @@ try {
             .waitFor({ timeout: 60_000 });
     });
 
-    await step("code panel: edit and save builds a version", async () => {
+    await step("code workspace: separate drafts and builds, compare and manage files", async () => {
         const before = await latestSeq();
         if (await page.getByRole("region", { name: "Code workspace" }).count()) throw new Error("Code opened without request");
-        await page.getByRole("button", { name: "Project menu" }).click();
-        await page.getByRole("menuitem", { name: /Code workspace/ }).click();
+        const code = page.getByRole("button", { name: "Code", exact: true });
+        await code.click();
         const editor = page.locator('[data-testid="code-editor"] .monaco-editor');
         await editor.waitFor({ timeout: 20_000 });
         await page.getByRole("button", { name: "Maximize workspace" }).click();
         await page.getByRole("button", { name: "Restore workspace" }).click();
-        await page.getByRole("button", { name: "Dock right" }).click();
-        await page.getByRole("button", { name: "Dock below" }).click();
+        const divider = page.getByRole("separator", { name: "Resize code workspace" });
+        const height = Number(await divider.getAttribute("aria-valuenow"));
+        await divider.press("ArrowUp");
+        if (Number(await divider.getAttribute("aria-valuenow")) <= height) throw new Error("Resize failed");
+        await code.click();
+        await editor.waitFor({ state: "hidden" });
+        await code.click();
+        await editor.waitFor();
         await page.getByRole("tab", { name: /Checks/ }).click();
         await page.getByRole("button", { name: /checks\.py ·/ }).click();
         await page.getByRole("tab", { name: "checks.py" }).waitFor({ timeout: 5000 });

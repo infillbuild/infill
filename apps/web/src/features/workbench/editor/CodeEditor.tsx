@@ -1,14 +1,12 @@
-import { useActivity } from "@/stores/live";
 import { useBlocker } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { BuildError, ProjectDetail } from "@infill/schemas";
 import type { Theme } from "@infill/scene";
-import { AlertCircle, Check, GitCompareArrows, Bot, PanelLeft, ListChecks, LocateFixed, Play, Save, TriangleAlert, X } from "lucide-react";
+import { AlertCircle, Check, GitCompareArrows, PanelLeft, ListChecks, Play, Save, TriangleAlert, X } from "lucide-react";
 import { ApiError, errorMessage } from "@/api/client";
 import { projectQuery } from "@/api/projects";
 import { request } from "@/api/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { readFlag, writeFlag } from "@/lib/storage";
 import { Explorer } from "./Explorer";
 import { Comparison } from "./Comparison";
 import { completions } from "./assistance";
@@ -60,7 +58,6 @@ export function CodeEditor({
     const [dirty, setDirty] = useState<string[]>([]);
     const [conflicts, setConflicts] = useState<Record<string, string>>({});
     const [status, setStatus] = useState<Status>(null);
-    const side = useWorkbench((s) => s.codeSide);
     const locked = Boolean(project.editLock);
     const [newFile, setNewFile] = useState<string | null>(null);
     const paths = [...Object.keys(project.files), ...dirty.filter((p) => !Object.hasOwn(project.files, p))];
@@ -68,22 +65,14 @@ export function CodeEditor({
 
     const [busy, setBusy] = useState(false);
     const [rename, setRename] = useState(false);
-    const [explorer, setExplorer] = useState(!side);
+    const [explorer, setExplorer] = useState(true);
     const [search, setSearch] = useState<"files" | "text" | null>(null);
     const [diff, setDiff] = useState(false);
-    const [follow, setFollow] = useState(false);
     const [output, setOutput] = useState(false);
-    const activity = useActivity(project.id);
     const [tabs, setTabs] = useState(["model.py"]);
-    const [position, setPosition] = useState({ lineNumber: 1, column: 1 });
-    const [auto, setAuto] = useState(() => readFlag("infill.buildOnSave"));
     const jump = useWorkbench((s) => s.jump);
     const goTo = useWorkbench((s) => s.goTo);
-    const selectPart = useWorkbench((s) => s.setSelectedPart);
-    const selectedPart = useWorkbench((s) => s.selectedPart ?? s.selection.refs[0]?.part);
     const setCodeOpen = useWorkbench((s) => s.setCodeOpen);
-    const part = project.versions[0]?.parts.find((p) => p.name === selectedPart);
-    const previousFiles = useRef(project.files);
     const cache = useQueryClient();
     const url = "/api/projects/" + project.id;
     const baseline = useQuery({
@@ -118,15 +107,6 @@ export function CodeEditor({
         }
     }, [jump, m]);
     useEffect(() => {
-        const old = previousFiles.current;
-        previousFiles.current = project.files;
-        const file = Object.keys(project.files).find((p) => old[p] !== project.files[p]);
-        if (follow && locked && file && !dirty.length) {
-            const frame = requestAnimationFrame(() => navigate(file));
-            return () => cancelAnimationFrame(frame);
-        }
-    }, [project.files, follow, locked, dirty.length]);
-    useEffect(() => {
         if (!m) return;
         const provider = completions(m, project);
         return () => provider.dispose();
@@ -140,7 +120,7 @@ export function CodeEditor({
         } else if (k === "e") {
             setCodeOpen(false);
         } else if (k === "enter" || k === "s") {
-            void save(k === "enter" || auto);
+            void save(k === "enter");
         } else return;
         e.preventDefault();
         e.stopPropagation();
@@ -150,14 +130,10 @@ export function CodeEditor({
         window.addEventListener("keydown", handler, true);
         return () => window.removeEventListener("keydown", handler, true);
     }, []);
-    const cursor = useEffectEvent((lineNumber: number, column: number) => {
-        setPosition({ lineNumber, column });
-        if (stale || diff) return;
-        const matches = project.versions[0]?.parts.filter((p) => p.source?.file === path && p.source.line === lineNumber);
-        if (matches?.length === 1) selectPart(matches[0]!.name);
-    });
     const [activeModel, setActiveModel] = useState<Monaco.editor.ITextModel | null>(null);
     const findings = project.requirements.items;
+    const issues = stale ? [] : findings.filter((i) => ["fail", "error", "inconclusive"].includes(i.result.status));
+    const issueCount = Number(!!buildError) + issues.length + (project.versions[0]?.warnings.length ?? 0) + (project.versions[0]?.problems.length ?? 0);
     async function move(to?: string) {
         if (locked || busy || path === "model.py" || dirty.includes(path)) return;
         if (!to && !window.confirm("Delete " + path + " from the working files? Saved versions keep their copies.")) return;
@@ -208,7 +184,6 @@ export function CodeEditor({
             padding: { top: 8 },
         });
         ed.onDidChangeModel(() => setActiveModel(ed.getModel()));
-        ed.onDidChangeCursorPosition((e) => cursor(e.position.lineNumber, e.position.column));
         editor.current = ed;
         const modelMap = models.current;
         const baseMap = base.current;
@@ -434,22 +409,16 @@ export function CodeEditor({
         path,
         dirty,
         changed,
-        report: project.requirements,
         locked: locked || busy || !m,
-        open: (p: string, line?: number) => {
-            open(p, line);
-            if (side) setExplorer(false);
-        },
+        open,
         create: () => {
             setRename(false);
             setNewFile("");
-            if (side) setExplorer(false);
         },
         remove: () => void move(),
         rename: () => {
             setRename(true);
             setNewFile(path);
-            if (side) setExplorer(false);
         },
         search,
         setSearch,
@@ -458,9 +427,9 @@ export function CodeEditor({
     return (
         <div className="flex h-full min-w-0 flex-col text-xs">
             <div className="flex min-h-0 flex-1">
-                {explorer && !side && <Explorer {...explorerProps} />}
+                {explorer && <Explorer {...explorerProps} />}
                 <div className="relative flex min-w-0 flex-1 flex-col">
-                    <div className="flex h-10 shrink-0 items-center gap-1 border-b pr-24 pl-2">
+                    <div className="flex h-10 shrink-0 items-center gap-1 border-b pr-16 pl-2">
                         <Button variant="ghost" size="icon-xs" title="Files" aria-label="Files" aria-pressed={explorer} onClick={() => setExplorer(!explorer)}>
                             <PanelLeft />
                         </Button>
@@ -496,35 +465,20 @@ export function CodeEditor({
                                 </div>
                             ))}
                         </div>
-                        <Button
-                            title="Compare with last build"
-                            aria-label="Compare with last build"
-                            variant="ghost"
-                            size="icon-xs"
-                            aria-pressed={diff}
-                            disabled={!baseline.data || !m}
-                            onClick={() => setDiff(!diff)}
-                        >
-                            <GitCompareArrows />
-                        </Button>
-                        {!side && (
+                        {(diff || changed.includes(path) || dirty.includes(path)) && (
                             <Button
-                                title="Follow the agent's file changes"
-                                variant={follow ? "secondary" : "ghost"}
+                                title="Compare with last build"
+                                aria-label="Compare with last build"
+                                variant={diff ? "secondary" : "ghost"}
                                 size="xs"
-                                aria-pressed={follow}
-                                onClick={() => setFollow(!follow)}
+                                aria-pressed={diff}
+                                disabled={!baseline.data || !m}
+                                onClick={() => setDiff(!diff)}
                             >
-                                <Bot />
-                                {follow ? "Following" : "Follow"}
+                                <GitCompareArrows /> Compare
                             </Button>
                         )}
                     </div>
-                    {side && explorer && (
-                        <div className="absolute inset-y-10 left-0 z-20 flex border-b bg-card shadow-md">
-                            <Explorer {...explorerProps} />
-                        </div>
-                    )}
                     {newFile !== null && !locked && (
                         <form
                             className="flex items-center gap-2 border-b p-2"
@@ -579,22 +533,14 @@ export function CodeEditor({
                             </div>
                         )}
                     </div>
-                    {output && (
+                    {issueCount > 0 && output && (
                         <div className="max-h-32 shrink-0 overflow-auto border-t bg-muted/20 px-3 py-1.5">
-                            {activity.length > 0 && (
-                                <div className="mb-1 flex gap-2 overflow-hidden border-b pb-1 text-muted-foreground">
-                                    <Bot className="size-4 shrink-0" />
-                                    <span className="truncate">
-                                        Agent · {activity.at(-1)?.tool} {activity.at(-1)?.detail}
-                                    </span>
-                                </div>
-                            )}
                             {buildError && (
                                 <button className="block text-left text-destructive" onClick={() => open(buildError.file ?? "model.py", buildError.line ?? 1)}>
                                     {buildError.file} {buildError.line} · {buildError.message}
                                 </button>
                             )}
-                            {findings.map((i) => (
+                            {issues.map((i) => (
                                 <button
                                     key={i.id}
                                     className="block w-full truncate py-0.5 text-left hover:text-brand"
@@ -605,7 +551,7 @@ export function CodeEditor({
                                             {i.source.file}:{i.source.line}
                                         </span>
                                     )}
-                                    {i.title} · {stale ? "Awaiting build" : i.result.status} {i.result.detail}
+                                    {i.title} · {i.result.status} {i.result.detail}
                                 </button>
                             ))}
                             {project.versions[0]?.problems.map((p) => (
@@ -618,28 +564,16 @@ export function CodeEditor({
                                     {p}
                                 </div>
                             ))}
-                            {!buildError && !findings.length && !project.versions[0]?.warnings.length && !project.versions[0]?.problems.length && (
-                                <p>No issues reported</p>
-                            )}
                         </div>
                     )}
                 </div>
             </div>
             <div className="flex h-10 shrink-0 items-center gap-2 overflow-x-auto border-t px-2 whitespace-nowrap">
-                <Button size="xs" variant="ghost" aria-expanded={output} onClick={() => setOutput(!output)}>
-                    <ListChecks />
-                    Results {findings.length || ""}
-                </Button>
-                {!side && part?.source && (
-                    <Button variant="outline" size="xs" disabled={stale} onClick={() => goTo(part.source!.file, part.source!.line)}>
-                        <LocateFixed />
-                        Find {part.name}
+                {issueCount > 0 && (
+                    <Button size="xs" variant="ghost" aria-expanded={output} onClick={() => setOutput(!output)}>
+                        <ListChecks />
+                        Issues {issueCount}
                     </Button>
-                )}
-                {!side && (
-                    <span className="text-muted-foreground tabular-nums">
-                        Ln {position.lineNumber}, Col {position.column}
-                    </span>
                 )}
                 <span className="ml-auto text-muted-foreground">
                     {diff ? "Comparing · " : ""}
@@ -652,24 +586,11 @@ export function CodeEditor({
                         Discard
                     </Button>
                 )}
-                {!side && (
-                    <label className="flex items-center gap-1.5 text-muted-foreground">
-                        <input
-                            type="checkbox"
-                            checked={auto}
-                            onChange={(e) => {
-                                setAuto(e.target.checked);
-                                writeFlag("infill.buildOnSave", e.target.checked);
-                            }}
-                        />
-                        Build on save
-                    </label>
-                )}
                 <Button
                     variant="outline"
                     size="xs"
                     title={MOD_KEY + "S"}
-                    onClick={() => void save(auto)}
+                    onClick={() => void save(false)}
                     disabled={!dirty.length || locked || busy || conflictPaths.length > 0}
                 >
                     <Save />

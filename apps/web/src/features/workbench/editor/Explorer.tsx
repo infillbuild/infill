@@ -2,14 +2,12 @@ import { useState } from "react";
 import { ChevronRight, FileCode2, FilePlus, Folder, FolderOpen, Search, TextSearch, FilePenLine, Trash2 } from "lucide-react";
 import { Button } from "@infill/ui/components/button";
 import { cn } from "@/lib/utils";
-import type { RequirementReport } from "@infill/schemas";
 
 export function Explorer({
     paths,
     path,
     dirty,
     changed,
-    report,
     locked,
     open,
     create,
@@ -23,7 +21,6 @@ export function Explorer({
     path: string;
     dirty: string[];
     changed: string[];
-    report: RequirementReport;
     locked: boolean;
     open: (p: string, line?: number) => void;
     create: () => void;
@@ -73,8 +70,6 @@ export function Explorer({
                     </div>
                 );
             }
-            const checks = report.items.filter((i) => i.source?.file === p);
-            const passed = checks.filter((i) => i.result.status === "pass").length;
             return (
                 <button
                     key={p}
@@ -85,11 +80,6 @@ export function Explorer({
                 >
                     <FileCode2 className="ml-1 size-3.5 shrink-0" />
                     <span className="flex-1 truncate text-left">{name}</span>
-                    {checks.length > 0 && (
-                        <span className={passed === checks.length ? "text-success" : "text-warning"}>
-                            {passed}/{checks.length}
-                        </span>
-                    )}
                     {dirty.includes(p) ? (
                         <span title="Unsaved" className="size-1.5 rounded-full bg-brand" />
                     ) : changed.includes(p) ? (
@@ -111,11 +101,13 @@ export function Explorer({
         <aside className="flex w-52 shrink-0 flex-col border-r bg-muted/20 text-xs">
             <div className="flex h-10 shrink-0 items-center gap-0.5 border-b pr-2 pl-3">
                 <span className="mr-auto font-medium">Files</span>
-                {actions.map(({ label, Icon, run, disabled }) => (
-                    <Button key={label} aria-label={label} title={label} variant="ghost" size="icon-xs" disabled={disabled} onClick={run}>
-                        <Icon />
-                    </Button>
-                ))}
+                {actions
+                    .filter((action) => !action.disabled || action.run === create)
+                    .map(({ label, Icon, run, disabled }) => (
+                        <Button key={label} aria-label={label} title={label} variant="ghost" size="icon-xs" disabled={disabled} onClick={run}>
+                            <Icon />
+                        </Button>
+                    ))}
             </div>
             {search && (
                 <div className="flex items-center gap-2 border-b px-2">

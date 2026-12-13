@@ -34,8 +34,6 @@ export type WorkbenchState = {
     panelsHidden: boolean;
     /** The optional dock opens only on request. */
     codeOpen: boolean;
-    codeSide: boolean;
-    setCodeSide: (side: boolean) => void;
     jump: { file: string; line: number } | null;
     goTo: (file: string, line: number) => void;
     setSelection: (seq: number, refs: EntityRef[]) => void;
@@ -63,11 +61,6 @@ export function createWorkbenchStore(): StoreApi<WorkbenchState> {
         overhangs: readFlag(STORAGE_KEYS.overhangs),
         panelsHidden: readFlag(STORAGE_KEYS.panelsHidden),
         codeOpen: false,
-        codeSide: readFlag("infill.code.side"),
-        setCodeSide: (codeSide) => {
-            writeFlag("infill.code.side", codeSide);
-            set({ codeSide });
-        },
         jump: null,
         goTo: (file, line) => set({ codeOpen: true, panelsHidden: false, jump: { file, line } }),
         // Picking on the stage and picking in the tree are one selection: either one replaces the other.
