@@ -94,8 +94,9 @@ export class GeometryWorker {
         overrides: Record<string, unknown>,
         profile: PrinterProfile,
         entities: EntityRef[],
+        geometryDigest?: string,
     ): Promise<EntityDescriptor[]> {
-        const raw = (await this.run(key, "describe", { files, overrides, profile, entities }, config.buildTimeoutMs)) as { entities: unknown };
+        const raw = (await this.run(key, "describe", { files, overrides, profile, entities, geometryDigest }, config.buildTimeoutMs)) as { entities: unknown };
         return z.array(EntityDescriptorSchema).parse(raw.entities);
     }
 
@@ -106,8 +107,9 @@ export class GeometryWorker {
         overrides: Record<string, unknown>,
         profile: PrinterProfile,
         descriptors: EntityDescriptor[],
+        geometryDigest?: string,
     ): Promise<EntityMatch[]> {
-        const raw = (await this.run(key, "match", { files, overrides, profile, descriptors }, config.buildTimeoutMs)) as { matches: unknown };
+        const raw = (await this.run(key, "match", { files, overrides, profile, descriptors, geometryDigest }, config.buildTimeoutMs)) as { matches: unknown };
         return z.array(EntityMatchSchema).parse(raw.matches);
     }
 
@@ -125,11 +127,14 @@ export class GeometryWorker {
         format: "3mf" | "stl" | "step",
         parts?: string[],
         plate?: number,
+        geometryDigest?: string,
     ): Promise<ExportResult> {
-        const { data, ...out } = (await this.run(key, "export", { files, overrides, profile, format, parts, plate }, config.buildTimeoutMs)) as Omit<
-            ExportResult,
-            "data" | "bytes"
-        > & { data: string };
+        const { data, ...out } = (await this.run(
+            key,
+            "export",
+            { files, overrides, profile, format, parts, plate, geometryDigest },
+            config.buildTimeoutMs,
+        )) as Omit<ExportResult, "data" | "bytes"> & { data: string };
         const bytes = Buffer.from(data, "base64");
         return { ...out, data: bytes, bytes: bytes.length };
     }
@@ -140,8 +145,13 @@ export class GeometryWorker {
         overrides: Record<string, unknown>,
         profile: PrinterProfile,
         code: string,
+        geometryDigest?: string,
     ): Promise<{ stdout: string; result: string | null; durationMs: number }> {
-        return this.run(key, "query", { files, overrides, profile, code }, 60_000) as Promise<{ stdout: string; result: string | null; durationMs: number }>;
+        return this.run(key, "query", { files, overrides, profile, code, geometryDigest }, 60_000) as Promise<{
+            stdout: string;
+            result: string | null;
+            durationMs: number;
+        }>;
     }
 
     stop(): void {
@@ -192,7 +202,10 @@ class WorkerProcess {
     run(method: string, params: unknown, timeoutMs: number): Promise<unknown> {
         const job = () => this.call(method, params, timeoutMs);
         const result = this.queue.then(job, job);
-        this.queue = result.catch(() => undefined);
+        this.queue = result.then(
+            () => undefined,
+            () => undefined,
+        );
         return result;
     }
 

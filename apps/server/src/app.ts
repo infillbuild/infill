@@ -63,7 +63,9 @@ export async function createApp(options: { web?: boolean } = {}): Promise<Infill
     const blobs = new FsBlobStore(config.blobDir, 2 * 1024 ** 3);
     await migrate(db, blobs);
     const geometry = new GeometryWorker(app.log);
-    const workspace = new Workspace(new Store(db, blobs), geometry, blobs);
+    const store = new Store(db, blobs);
+    await store.recoverInterruptedBuilds();
+    const workspace = new Workspace(store, geometry, blobs);
     const renderer = new AgentRenderer((projectId, seq) => workspace.meshJson(projectId, seq), app.log);
 
     await app.register(services, { workspace, betterAuth: auth, localUser, renderer });

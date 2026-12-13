@@ -24,10 +24,11 @@ Browser ◀──WebSocket─────┘ live events, meshes
 ```
 
 - **The agent only edits through MCP tools:**
-    - `view`, `str_replace`, `insert`, `create`, `undo_edit`: text-editor semantics on project files
+    - `view` returns the working revision. Pass it as `revision` to `str_replace`, `insert`, `create`, `undo_edit` and `revert`. Each successful edit returns the next revision. On a conflict, read again before editing.
+    - `changes_since(project, after)` replays up to 100 human changes. Each client can keep its own cursor.
     - `build(summary)`: runs `model.py` in the worker, saves a version if it succeeds, updates the browser, and returns:
         - errors with line numbers
-        - a headline: `OK`, `OK with N warnings` or `PROBLEMS` (overlaps, parts that don't fit, several solids in a part, blocked hinges)
+        - a headline: `OK`, `OK with N warnings`, `CHECKS INCOMPLETE` or `PROBLEMS` (overlaps, parts that don't fit, several solids in a part, blocked hinges)
         - each part checked in its print orientation: size as printed, fits build volume ✓/✗, overhang area and `supports: none / optional / needed`, thinnest wall; locations in model coordinates
         - instances (position, rotation, occupied space), a verdict per joint, and what goes on each plate
         - a 4-view render of the assembly (perspective iso plus orthographic front, top and right, with dimensions), plus plate 1 when it looks different

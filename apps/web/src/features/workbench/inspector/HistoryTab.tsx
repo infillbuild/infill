@@ -1,4 +1,5 @@
-import type { VersionSummary } from "@infill/schemas";
+import { useTimeline } from "@/api/projects";
+import type { TimelineEntry } from "@infill/schemas";
 import { Bot, RotateCcw, User } from "lucide-react";
 import { Placeholder } from "@/components/Placeholder";
 import { Badge } from "@infill/ui/components/badge";
@@ -24,7 +25,7 @@ const TOOL_LABELS: Record<string, string> = {
 
 /** What the agent is doing now, then every version: click one to see it on the stage. */
 export function HistoryTab({
-    versions,
+    projectId,
     viewingSeq,
     onViewVersion,
     onRestore,
@@ -33,7 +34,7 @@ export function HistoryTab({
     activity,
     now,
 }: {
-    versions: VersionSummary[];
+    projectId: string;
     viewingSeq: number | null;
     onViewVersion: (seq: number | null) => void;
     onRestore: (seq: number) => void;
@@ -43,6 +44,8 @@ export function HistoryTab({
     activity: ActivityItem[];
     now: number;
 }) {
+    const timeline = useTimeline(projectId);
+    const versions = timeline.data?.pages.flat() ?? [];
     const recent = activity.slice(-4).toReversed();
     const status = build.state === "building" ? "Building…" : locked ? "The agent is mid-change" : null;
     return (
@@ -68,10 +71,19 @@ export function HistoryTab({
                     )}
                 </div>
             )}
-            {versions.length === 0 ? (
+            {timeline.isPending ? (
+                <Spinner />
+            ) : timeline.isError ? (
+                <Button onClick={() => void timeline.refetch()}>Retry history</Button>
+            ) : versions.length === 0 ? (
                 <Placeholder title="No versions yet" className="h-auto py-10" />
             ) : (
                 <VersionList versions={versions} viewingSeq={viewingSeq} onViewVersion={onViewVersion} onRestore={onRestore} locked={locked} now={now} />
+            )}
+            {timeline.hasNextPage && (
+                <Button variant="outline" disabled={timeline.isFetchingNextPage} onClick={() => void timeline.fetchNextPage()}>
+                    Older versions
+                </Button>
             )}
         </div>
     );
@@ -85,7 +97,7 @@ function VersionList({
     locked,
     now,
 }: {
-    versions: VersionSummary[];
+    versions: TimelineEntry[];
     viewingSeq: number | null;
     onViewVersion: (seq: number | null) => void;
     onRestore: (seq: number) => void;

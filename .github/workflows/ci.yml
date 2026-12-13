@@ -125,6 +125,8 @@ jobs:
             - run: npm run build
             - run: npm run owners
             - run: npm run check-docs
+            - run: PYTHONPATH=src uv run --frozen python -m unittest discover -s tests
+              working-directory: worker
             # A server of its own (Google Chrome, which the runner has, renders for the agent, in software: no GPU here).
             - name: Start the server
               run: |

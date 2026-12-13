@@ -105,14 +105,24 @@ project = projectId;
 await call("view", { view_range: [1, 12] }, { excludes: ["since_last"] });
 await call("view", { project: undefined }, { error: true, includes: ["project"] });
 await call("get_project", {}, { includes: ["Smoke test bracket", "Viewer:", "model.py", "v1"] });
-await call("str_replace", { old_str: 'height = param("height", 15.0', new_str: 'height = param("height", 18.0' });
+await call("str_replace", { revision: 0, old_str: 'height = param("height", 15.0', new_str: 'height = param("height", 18.0' });
 await call("build", { summary: "Taller bracket (18 mm)" }, { images: 1, includes: ["v2", "thinnest wall"] });
 await call("build", { summary: "Nothing changed", render: false }, { images: 0, includes: ["No changes since v2"] });
-await call("str_replace", { old_str: "fillet(tips", new_str: "fillet(tipz" });
+await call("str_replace", { revision: 1, old_str: "fillet(tips", new_str: "fillet(tipz" });
 await call("build", { summary: "Broken on purpose" }, { images: 0, includes: ["NameError", "line 46"] });
-await call("undo_edit", {});
-await call("str_replace", { old_str: "does-not-exist", new_str: "x" }, { error: true });
+const brokenDetail = (await rest("GET", `/api/projects/${projectId}`)).json;
+check(
+    "failed build and last good version survive a fresh read",
+    brokenDetail.build?.state === "failed" && brokenDetail.build.error?.type === "NameError" && brokenDetail.latestVersion === 2,
+    brokenDetail.build,
+);
+await call("undo_edit", { revision: 2 });
+await call("str_replace", { revision: 3, old_str: "does-not-exist", new_str: "x" }, { error: true });
 await call("list_versions", {}, { includes: ["v2", "v1"] });
+await call("list_versions", { before: 2 }, { includes: ["v1"], excludes: ["v2"] });
+const timeline = (await rest("GET", `/api/projects/${projectId}/versions?before=2`)).json;
+check("timeline pages omit source and build payloads", timeline.length === 1 && timeline[0].seq === 1 && !timeline[0].parts && !timeline[0].files, timeline);
+await call("view", { view_range: [1, 1] }, { includes: ["Revision: 3"] });
 {
     const exported = await call("export", { format: "3mf" }, { includes: [".3mf", "/api/exports/"] });
     // Fetched at the address this test reaches the server by: the link names the public URL, which may not resolve here.
@@ -183,7 +193,11 @@ check("stale save is refused (409)", stale.status === 409 && stale.json?.code ==
 await call("list_versions", {}, { includes: ["since_last", "edited model.py line", "+ screw_d = 3.5", "v4 · user"] });
 
 // M3: while the agent has unbuilt edits, browser edits are locked until the user takes over.
-await call("str_replace", { old_str: "head_d = 6.6", new_str: "head_d = 6.8" });
+await call("changes_since", {}, { includes: ["edited model.py"] });
+await call("changes_since", {}, { includes: ["edited model.py"] });
+await call("create", { revision: 4, file_text: "stale" }, { error: true, includes: ["Stale revision"] });
+await call("undo_edit", { revision: 5 }, { error: true, includes: ["No edits"] });
+await call("str_replace", { revision: 5, old_str: "head_d = 6.6", new_str: "head_d = 6.8" });
 const lockedProject = (await rest("GET", `/api/projects/${projectId}`)).json;
 check("agent edit locks the editor", lockedProject.editLock?.by === "agent", lockedProject.editLock);
 const blocked = await rest("POST", `/api/projects/${projectId}/params`, { name: "wall", value: 3.6 });
@@ -194,7 +208,7 @@ check("take over unlocks", unlocked.editLock === null, unlocked.editLock);
 await call("build", { summary: "Bigger countersink heads", render: false }, { includes: ["since_last", "took over editing", "v5"] });
 
 // M3: the user reverts in the timeline.
-const reverted = await rest("POST", `/api/projects/${projectId}/revert`, { version: 2 });
+const reverted = await rest("POST", `/api/projects/${projectId}/revert`, { version: 2, revision: unlocked.revision });
 check("user revert", reverted.status === 200 && reverted.json?.version === 6, reverted.json);
 await call("view", { view_range: [13, 13] }, { includes: ["since_last", "reverted the files to v2 → v6", 'param("height", 18.0'] });
 
@@ -268,7 +282,7 @@ check(
     hingedDetail.versions?.[0]?.joints,
 );
 // Flip the hinge axis: the lid now swings into the box. A collision inside the range is a problem, with a hint.
-await call("str_replace", { old_str: "Axis((0, AX_Y, AX_Z), (-1, 0, 0))", new_str: "Axis((0, AX_Y, AX_Z), (1, 0, 0))" });
+await call("str_replace", { revision: 0, old_str: "Axis((0, AX_Y, AX_Z), (-1, 0, 0))", new_str: "Axis((0, AX_Y, AX_Z), (1, 0, 0))" });
 await call(
     "build",
     { summary: "Hinge axis flipped (wrong)", render: false },
@@ -276,7 +290,7 @@ await call(
         includes: ["PROBLEMS: 1 problem", "Lid collides with Box at 5°", "moves toward -Z (down)", "try range=(0, -110)"],
     },
 );
-await call("undo_edit", {});
+await call("undo_edit", { revision: 1 });
 await call("build", { summary: "Hinge axis restored", render: false }, { includes: ["swings freely from 0° to 110°"], excludes: ["PROBLEMS"] });
 // Picking another printer for a project rebuilds it, so its plates follow the build volume.
 const startProfile = (await rest("GET", `/api/projects/${hingedId}`)).json.profile;

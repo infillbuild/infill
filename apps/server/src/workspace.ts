@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import {
     DEFAULT_PROFILE,
     MATERIALS,
@@ -71,15 +72,13 @@ const MAX_UNDO = 50;
  * Methods that act for someone take the user first. Methods that take only a project id expect a project the caller
  * has already resolved with resolveProject, which is the access check.
  *
- * Two per-project queues keep concurrent work apart: `withLock` runs builds and the changes that end in one (a slider
- * release, a code save, a revert, a delete) one at a time; `withFiles` makes each read-then-write of the files whole, so
- * an agent's edit and a person's save can't interleave. A build holds the first, never the second, so agents can keep
- * editing while one runs.
+ * A project has one mutation queue, including takeovers, printer changes and builds.
+ * Reads remain available while CAD runs. No database transaction spans worker execution.
  */
 export class Workspace {
     private undo = new Map<string, string[]>();
     private locks = new Map<string, Promise<unknown>>();
-    private fileLocks = new Map<string, Promise<unknown>>();
+
     readonly exports: Exports;
 
     constructor(
@@ -144,16 +143,36 @@ export class Workspace {
     }
 
     async detail(projectId: string): Promise<ProjectDetail> {
-        const [project, versions, files, editLock, printer] = await Promise.all([
+        const [project, files, editLock, printer, state] = await Promise.all([
             this.store.getProject(projectId),
-            this.store.listVersions(projectId),
-            this.store.getFiles(projectId),
+            this.files(projectId),
             this.editLock(projectId),
             this.store.projectPrinter(projectId),
+            this.store.workingState(projectId),
         ]);
         if (!project || !printer) throw new NotFoundError(`No project "${projectId}".`);
-        const profile = makeProfile(printer.printer, printer.material);
-        return { ...project, files, versions: versions.map(({ files: _f, overrides: _o, profile: _p, ...v }) => v), editLock, profile };
+        const versions = project.latestVersion ? [await this.versionSummary(projectId, project.latestVersion)] : [];
+        return { ...project, ...state, files, versions, editLock, profile: makeProfile(printer.printer, printer.material) };
+    }
+
+    async versionSummary(projectId: string, seq: number) {
+        const { files: _files, overrides: _overrides, geometryDigest: _digest, ...summary } = await this.version(projectId, seq);
+        return summary;
+    }
+
+    private async requireRevision(projectId: string, expected: number) {
+        const { revision } = await this.store.workingState(projectId);
+        if (revision !== expected)
+            throw new UserFacingError(`Stale revision ${expected}. Current revision is ${revision}. Use view and reapply your edit to the current files.`);
+    }
+
+    /** The revision and file must describe the same read. */
+    snapshot(projectId: string, path: string) {
+        return this.withLock(projectId, async () => {
+            const { revision } = await this.store.workingState(projectId);
+            const content = path === "/" || path === "." || !path ? Object.keys(await this.files(projectId)).join("\n") : await this.readFile(projectId, path);
+            return { revision, content };
+        });
     }
 
     /** The user renames a project. The agent hears about it in since_last; the id (and so every URL) stays. */
@@ -182,7 +201,7 @@ export class Workspace {
             await this.store.deleteProject(projectId);
             await this.exports.removeProject(projectId);
             this.geometry.discard(projectId);
-            for (const key of [...this.undo.keys()]) if (key.startsWith(`${projectId}:`)) this.undo.delete(key);
+            this.clearUndo(projectId);
             events.emit({ type: "project.deleted", projectId }, to);
             events.emit({ type: "projects.changed" }, to);
             return project;
@@ -218,20 +237,22 @@ export class Workspace {
      * whether it was a change, after which the caller rebuilds the project (rebuildForProfile).
      */
     async setProjectProfile(user: User, projectId: string, printerId: string, materialId: string): Promise<{ profile: PrinterProfile; changed: boolean }> {
-        assertKnown(printerId, materialId);
-        const before = await this.projectProfile(projectId);
-        const profile = makeProfile(printerId, materialId);
-        if (profileKey(before) === profileKey(profile)) return { profile, changed: false };
-        await this.store.setProjectPrinter(projectId, { printer: printerId, material: materialId });
-        const c = profile.material.clearances;
-        await this.store.addChange(
-            projectId,
-            user.id,
-            "profile",
-            `changed the printer profile to ${profile.printer.name} · ${profile.material.name} (clearance per side: press ${c.press}, snug ${c.snug}, sliding ${c.sliding}, loose ${c.loose} mm; build volume ${profile.printer.buildVolume.join(" × ")} mm). The next build uses it.`,
-        );
-        events.emit({ type: "project.changed", projectId }, await this.audience(projectId));
-        return { profile, changed: true };
+        return this.withLock(projectId, async () => {
+            assertKnown(printerId, materialId);
+            const before = await this.projectProfile(projectId);
+            const profile = makeProfile(printerId, materialId);
+            if (profileKey(before) === profileKey(profile)) return { profile, changed: false };
+            await this.store.setProjectPrinter(projectId, { printer: printerId, material: materialId });
+            const c = profile.material.clearances;
+            await this.store.addChange(
+                projectId,
+                user.id,
+                "profile",
+                `changed the printer profile to ${profile.printer.name} · ${profile.material.name} (clearance per side: press ${c.press}, snug ${c.snug}, sliding ${c.sliding}, loose ${c.loose} mm; build volume ${profile.printer.buildVolume.join(" × ")} mm). The next build uses it.`,
+            );
+            events.emit({ type: "project.changed", projectId }, await this.audience(projectId));
+            return { profile, changed: true };
+        });
     }
 
     /**
@@ -265,22 +286,34 @@ export class Workspace {
         return files[p]!;
     }
 
-    writeFile(user: User, projectId: string, filePath: string, content: string, by: Author): Promise<void> {
-        return this.withFiles(projectId, () => this.writeFileNow(user, projectId, filePath, content, by));
+    writeFile(user: User, projectId: string, filePath: string, content: string, by: Author, revision: number): Promise<void> {
+        return this.withLock(projectId, async () => {
+            await this.requireRevision(projectId, revision);
+            await this.writeFileNow(user, projectId, filePath, content, by);
+        });
     }
 
-    /** Callers hold the project's file queue. */
+    /** Callers hold the project mutation lock. */
     private async writeFileNow(user: User, projectId: string, filePath: string, content: string, by: Author): Promise<void> {
         const p = normalizePath(filePath);
         const files = await this.store.getFiles(projectId);
-        if (p in files) this.pushUndo(projectId, p, files[p]!);
-        await this.store.putFile(projectId, p, content);
-        await this.noteEdit(user, projectId, by);
+        await this.store.commitFiles(projectId, { [p]: content }, by, user.id);
+        if (by === "user") this.clearUndo(projectId);
+        else if (p in files) this.pushUndo(projectId, p, files[p]!);
         events.emit({ type: "files.changed", projectId, path: p, by }, await this.audience(projectId));
     }
 
-    strReplace(user: User, projectId: string, filePath: string, oldStr: string, newStr: string, by: Author): Promise<{ content: string; line: number }> {
-        return this.withFiles(projectId, async () => {
+    strReplace(
+        user: User,
+        projectId: string,
+        filePath: string,
+        oldStr: string,
+        newStr: string,
+        by: Author,
+        revision: number,
+    ): Promise<{ content: string; line: number }> {
+        return this.withLock(projectId, async () => {
+            await this.requireRevision(projectId, revision);
             const p = normalizePath(filePath);
             const content = await this.readFile(projectId, p);
             if (oldStr.length === 0) throw new UserFacingError("old_str must not be empty.");
@@ -303,8 +336,17 @@ export class Workspace {
         });
     }
 
-    insert(user: User, projectId: string, filePath: string, insertLine: number, text: string, by: Author): Promise<{ content: string; line: number }> {
-        return this.withFiles(projectId, async () => {
+    insert(
+        user: User,
+        projectId: string,
+        filePath: string,
+        insertLine: number,
+        text: string,
+        by: Author,
+        revision: number,
+    ): Promise<{ content: string; line: number }> {
+        return this.withLock(projectId, async () => {
+            await this.requireRevision(projectId, revision);
             const p = normalizePath(filePath);
             const content = await this.readFile(projectId, p);
             const lines = content.split("\n");
@@ -318,14 +360,15 @@ export class Workspace {
         });
     }
 
-    undoEdit(user: User, projectId: string, filePath: string, by: Author): Promise<string> {
-        return this.withFiles(projectId, async () => {
+    undoEdit(user: User, projectId: string, filePath: string, by: Author, revision: number): Promise<string> {
+        return this.withLock(projectId, async () => {
+            await this.requireRevision(projectId, revision);
             const p = normalizePath(filePath);
             const stack = this.undo.get(`${projectId}:${p}`);
-            const previous = stack?.pop();
+            const previous = stack?.at(-1);
             if (previous === undefined) throw new UserFacingError(`No edits to undo for ${p}.`);
-            await this.store.putFile(projectId, p, previous);
-            await this.noteEdit(user, projectId, by);
+            await this.store.commitFiles(projectId, { [p]: previous }, by, user.id);
+            stack!.pop();
             events.emit({ type: "files.changed", projectId, path: p, by }, await this.audience(projectId));
             return previous;
         });
@@ -351,23 +394,23 @@ export class Workspace {
 
     /** The user takes over editing from the agent. Its unbuilt edits stay in the files. */
     async takeOver(user: User, projectId: string): Promise<void> {
-        if (!(await this.editLock(projectId))) return;
-        const changed = await this.unbuiltPaths(projectId);
-        await this.store.setLastEdit(projectId, "user", user.id);
-        await this.store.addChange(
-            projectId,
-            user.id,
-            "takeover",
-            `took over editing while you had unbuilt edits${changed.length ? ` (${changed.join(", ")})` : ""}. Your edits are still in the files, but the user may change or build them; view the files before editing again.`,
-        );
-        events.emit({ type: "project.changed", projectId }, await this.audience(projectId));
+        return this.withLock(projectId, async () => {
+            if (!(await this.editLock(projectId))) return;
+            const changed = await this.unbuiltPaths(projectId);
+            await this.store.setLastEdit(projectId, "user", user.id);
+            this.clearUndo(projectId);
+            await this.store.addChange(
+                projectId,
+                user.id,
+                "takeover",
+                `took over editing while you had unbuilt edits${changed.length ? ` (${changed.join(", ")})` : ""}. Your edits are still in the files, but the user may change or build them; view the files before editing again.`,
+            );
+            events.emit({ type: "project.changed", projectId }, await this.audience(projectId));
+        });
     }
 
-    /** Records who edited: the agent or a person, for which user. */
-    private async noteEdit(user: User, projectId: string, by: Author): Promise<void> {
-        const before = await this.editLock(projectId);
-        await this.store.setLastEdit(projectId, by, user.id);
-        if (Boolean(before) !== Boolean(await this.editLock(projectId))) events.emit({ type: "project.changed", projectId }, await this.audience(projectId));
+    private clearUndo(projectId: string) {
+        for (const key of this.undo.keys()) if (key.startsWith(projectId + ":")) this.undo.delete(key);
     }
 
     private async hasUnbuiltEdits(projectId: string): Promise<boolean> {
@@ -401,19 +444,17 @@ export class Workspace {
     setParam(user: User, projectId: string, name: string, value: unknown): Promise<BuildOutcome & { old: unknown }> {
         return this.withLock(projectId, async () => {
             await this.assertUnlocked(projectId);
-            const edit = await this.withFiles(projectId, async () => {
-                const files = await this.store.getFiles(projectId);
-                let edit;
-                try {
-                    edit = await this.geometry.setParamDefault(projectId, files, name, value);
-                } catch (err) {
-                    throw new UserFacingError(err instanceof Error ? err.message : String(err));
-                }
-                const changed = edit.content !== files[edit.path];
-                if (changed) await this.writeFileNow(user, projectId, edit.path, edit.content, "user");
-                return { ...edit, changed };
-            });
-            if (!edit.changed) return { ...(await this.buildNow(user, projectId, `Set ${name} to ${edit.newText}`, "user")), old: edit.old };
+
+            const files = await this.store.getFiles(projectId);
+            let edit;
+            try {
+                edit = await this.geometry.setParamDefault(projectId, files, name, value);
+            } catch (err) {
+                throw new UserFacingError(err instanceof Error ? err.message : String(err));
+            }
+            const changed = edit.content !== files[edit.path];
+            if (changed) await this.writeFileNow(user, projectId, edit.path, edit.content, "user");
+            if (!changed) return { ...(await this.buildNow(user, projectId, `Set ${name} to ${edit.newText}`, "user")), old: edit.old };
             const change = `${name} ${edit.oldText} → ${edit.newText}${await this.paramUnit(projectId, name)}`;
             const outcome = await this.buildNow(user, projectId, `Set ${change}`, "user");
             await this.recordHumanBuild(user, projectId, "param", `set param ${change} (${edit.path} line ${edit.line})`, outcome);
@@ -429,31 +470,30 @@ export class Workspace {
         return this.withLock(projectId, async () => {
             await this.assertUnlocked(projectId);
             const normalized = edits.map((e) => ({ ...e, path: normalizePath(e.path) }));
+            if (new Set(normalized.map((e) => e.path)).size !== normalized.length) throw new UserFacingError("Each file may appear only once per save.");
             const changes: string[] = [];
             const diffs: string[] = [];
-            await this.withFiles(projectId, async () => {
-                const current = await this.store.getFiles(projectId);
-                // Check every file before writing any, so a conflict never leaves a half-applied save.
-                for (const e of normalized) {
-                    const now = current[e.path] ?? null;
-                    if (!force && e.base !== null && now !== e.base) throw new ConflictError(`${e.path} changed while you were editing it.`, e.path, now ?? "");
-                }
-                for (const e of normalized) {
-                    const p = e.path;
-                    const now = current[p] ?? null;
-                    if (now === e.content) continue;
-                    const hunks = diffLines(now ?? "", e.content);
-                    changes.push(now === null ? `created ${p}` : `edited ${p} ${changedRanges(hunks)}`);
-                    const d = now === null ? null : compactDiff(hunks);
-                    if (d) diffs.push(edits.length > 1 ? `${p}\n${d}` : d);
-                    await this.writeFileNow(user, projectId, p, e.content, "user");
-                }
-            });
-            if (changes.length === 0) {
-                const latest = await this.latestVersion(projectId);
-                if (latest && !(await this.hasUnbuiltEdits(projectId))) {
-                    return { result: emptyResult(latest), version: latest, unchanged: true };
-                }
+            const pending: Record<string, string> = {};
+            const current = await this.store.getFiles(projectId);
+            // Check every file before writing any, so a conflict never leaves a half-applied save.
+            for (const e of normalized) {
+                const now = current[e.path] ?? null;
+                if (!force && now !== e.base) throw new ConflictError(`${e.path} changed while you were editing it.`, e.path, now ?? "");
+            }
+            for (const e of normalized) {
+                const p = e.path;
+                const now = current[p] ?? null;
+                if (now === e.content) continue;
+                const hunks = diffLines(now ?? "", e.content);
+                changes.push(now === null ? `created ${p}` : `edited ${p} ${changedRanges(hunks)}`);
+                const d = now === null ? null : compactDiff(hunks);
+                if (d) diffs.push(edits.length > 1 ? `${p}\n${d}` : d);
+                pending[p] = e.content;
+            }
+            if (changes.length) {
+                await this.store.commitFiles(projectId, pending, "user", user.id);
+                this.clearUndo(projectId);
+                events.emit({ type: "project.changed", projectId }, await this.audience(projectId));
             }
             const summary = changes.length ? capitalize(changes.join(", ")) : "Rebuilt";
             const outcome = await this.buildNow(user, projectId, summary, "user");
@@ -487,8 +527,20 @@ export class Workspace {
     async catchUp(user: User, projectId: string): Promise<ChangeRecord[]> {
         const seen = await this.store.cursor(user.id, projectId);
         const changes = seen === null ? [] : await this.store.changesSince(seen, projectId);
-        await this.store.setCursor(user.id, projectId, await this.store.latestChangeId());
+        const next = changes.at(-1)?.id;
+        if (seen === null || next) await this.store.setCursor(user.id, projectId, next ?? (await this.store.latestChangeId()));
         return changes;
+    }
+
+    /** Pre-fingerprint versions have only the original mesh to compare against.
+     * Never silently substitute a different solid when reproducing a historical build. */
+    private async verifiedDigest(v: VersionRecord): Promise<string> {
+        if (v.geometryDigest) return v.geometryDigest;
+        const mesh = await this.store.getMesh(v.projectId, v.seq);
+        const rebuilt = await this.geometry.build(v.projectId, v.files, v.overrides, v.profile);
+        if (!mesh || !rebuilt.ok || !rebuilt.geometryDigest || !isDeepStrictEqual(JSON.parse(mesh), rebuilt.mesh))
+            throw new UserFacingError(`Cannot reproduce the saved mesh for v${v.seq}. Build a new version and review it first.`);
+        return rebuilt.geometryDigest;
     }
 
     // -- links ----------------------------------------------------------------------
@@ -496,7 +548,7 @@ export class Workspace {
     async describe(user: User, projectId: string, seq: number, entities: EntityRef[]): Promise<EntityDescriptor[]> {
         const v = await this.version(projectId, seq);
         try {
-            return await this.geometry.describe(projectId, v.files, v.overrides, v.profile, entities);
+            return await this.geometry.describe(projectId, v.files, v.overrides, v.profile, entities, await this.verifiedDigest(v));
         } catch (err) {
             const e = workerFailure(err);
             throw new UserFacingError(`Could not describe the selection: ${e.message}`);
@@ -536,7 +588,33 @@ export class Workspace {
         const latest = await this.version(link.projectId);
         if (latest.seq === link.seq) return { link, latest, matches: null };
         try {
-            const matches = await this.geometry.match(link.projectId, latest.files, latest.overrides, latest.profile, link.entities);
+            const matches = await this.geometry.match(
+                link.projectId,
+                latest.files,
+                latest.overrides,
+                latest.profile,
+                link.entities,
+                await this.verifiedDigest(latest),
+            );
+            // Positional names (Leg #2) can silently switch to a different copy on reorder.
+            // Only stable, explicitly named copies may move without reconfirmation.
+            const numberedCopies = link.entities.some((e) => e.instance?.startsWith(e.part + " #"));
+            if (numberedCopies) {
+                const original = await this.version(link.projectId, link.seq);
+                for (const [index, entity] of link.entities.entries()) {
+                    if (!entity.instance?.startsWith(entity.part + " #")) continue;
+                    const before = original.instances.find((i) => i.part === entity.part && i.name === entity.instance);
+                    const after = latest.instances.find((i) => i.part === entity.part && i.name === entity.instance);
+                    if (before && after && (!isDeepStrictEqual(before.position, after.position) || !isDeepStrictEqual(before.rotation, after.rotation))) {
+                        matches[index] = {
+                            status: "missing",
+                            current: null,
+                            ambiguous: true,
+                            note: `${entity.instance} moved or was renumbered. Confirm the copy with the user.`,
+                        };
+                    }
+                }
+            }
             return { link, latest, matches };
         } catch (err) {
             const e = workerFailure(err);
@@ -562,24 +640,58 @@ export class Workspace {
     /** Build the working files for the project's printer and material. Callers hold the project lock. */
     private async buildNow(user: User, projectId: string, summary: string, author: Author): Promise<BuildOutcome> {
         const [files, profile, to] = await Promise.all([this.store.getFiles(projectId), this.projectProfile(projectId), this.audience(projectId)]);
+        const { revision } = await this.store.workingState(projectId);
+        await this.store.setBuildStatus(projectId, { state: "building", revision, startedAt: new Date().toISOString() });
         events.emit({ type: "build.started", projectId }, to);
-        let result: WorkerBuildResult;
+        let outcome: BuildOutcome;
         try {
-            result = await this.geometry.build(projectId, files, {}, profile);
+            const result = await this.geometry.build(projectId, files, {}, profile);
+            outcome = await this.saveBuild(projectId, summary, author, files, profile, result);
+            if (!outcome.version || outcome.unchanged)
+                await this.store.setBuildStatus(
+                    projectId,
+                    outcome.version ? { state: "idle" } : { state: "failed", revision, error: result.error, at: new Date().toISOString() },
+                );
         } catch (err) {
             const error = workerFailure(err);
-            events.emit({ type: "build.finished", projectId, ok: false, version: null, error }, to);
+            try {
+                await this.store.setBuildStatus(projectId, { state: "failed", revision, error, at: new Date().toISOString() });
+            } finally {
+                events.emit({ type: "build.finished", projectId, ok: false, version: null, error }, to);
+            }
             throw new UserFacingError(`${error.type}: ${error.message}`);
         }
+        events.emit({ type: "build.finished", projectId, ok: !!outcome.version, version: outcome.version?.seq ?? null, error: outcome.result.error }, to);
+        if (outcome.version && !outcome.unchanged) events.emit({ type: "projects.changed" }, to);
+        return outcome;
+    }
 
+    private async saveBuild(
+        projectId: string,
+        summary: string,
+        author: Author,
+        files: Record<string, string>,
+        profile: PrinterProfile,
+        result: WorkerBuildResult,
+    ): Promise<BuildOutcome> {
         if (!result.ok || !result.mesh) {
-            events.emit({ type: "build.finished", projectId, ok: false, version: null, error: result.error }, to);
             return { result, version: null, unchanged: false };
         }
 
+        if (!result.geometryDigest) throw new UserFacingError("The geometry worker is out of date. Update it before building.");
         const latest = await this.latestVersion(projectId);
-        if (latest && sameFiles(latest.files, files) && latest.profileKey === profileKey(profile)) {
-            events.emit({ type: "build.finished", projectId, ok: true, version: latest.seq, error: null }, to);
+        if (
+            latest &&
+            sameFiles(latest.files, files) &&
+            latest.geometryDigest === result.geometryDigest &&
+            isDeepStrictEqual(latest.profile, profile) &&
+            isDeepStrictEqual(latest.warnings, result.warnings) &&
+            isDeepStrictEqual(latest.problems, result.problems) &&
+            isDeepStrictEqual(latest.parts, result.parts) &&
+            isDeepStrictEqual(latest.joints, result.joints) &&
+            isDeepStrictEqual(latest.params, result.params) &&
+            isDeepStrictEqual(latest.assembly, result.assembly)
+        ) {
             return { result, version: latest, unchanged: true };
         }
 
@@ -598,15 +710,15 @@ export class Workspace {
             joints: result.joints,
             plates: result.plates,
             profile,
+            geometryDigest: result.geometryDigest,
             mesh: result.mesh,
         });
-        events.emit({ type: "build.finished", projectId, ok: true, version: version.seq, error: null }, to);
-        events.emit({ type: "projects.changed" }, to);
+
         return { result, version, unchanged: false };
     }
 
-    versions(projectId: string): Promise<VersionRecord[]> {
-        return this.store.listVersions(projectId);
+    versions(projectId: string, before?: number) {
+        return this.store.listVersions(projectId, before);
     }
 
     /** A version (default: the latest); answers the agent when there is none. */
@@ -621,17 +733,15 @@ export class Workspace {
         return seq > 0 ? this.store.getVersion(projectId, seq) : null;
     }
 
-    revert(user: User, projectId: string, seq: number, author: Author): Promise<BuildOutcome> {
+    revert(user: User, projectId: string, seq: number, author: Author, revision: number): Promise<BuildOutcome> {
         return this.withLock(projectId, async () => {
             if (author === "user") await this.assertUnlocked(projectId);
             const v = await this.version(projectId, seq);
-            const current = await this.withFiles(projectId, async () => {
-                const current = await this.store.getFiles(projectId);
-                for (const [p, c] of Object.entries(current)) this.pushUndo(projectId, p, c);
-                await this.store.replaceFiles(projectId, v.files);
-                await this.noteEdit(user, projectId, author);
-                return current;
-            });
+            await this.requireRevision(projectId, revision);
+            const current = await this.files(projectId);
+            await this.store.commitFiles(projectId, v.files, author, user.id, true);
+            this.clearUndo(projectId);
+            if (author === "agent") for (const [p, c] of Object.entries(current)) this.pushUndo(projectId, p, c);
             const to = await this.audience(projectId);
             for (const p of new Set([...Object.keys(current), ...Object.keys(v.files)])) {
                 events.emit({ type: "files.changed", projectId, path: p, by: author }, to);
@@ -657,7 +767,7 @@ export class Workspace {
         if (onPlate && !parts?.length && plateCount > 1) suffix += `-plate${plate ?? 1}`;
         const name = `${slugify(project.name)}-v${v.seq}${suffix}.${format}`;
         try {
-            const out = await this.geometry.export(projectId, v.files, v.overrides, v.profile, format, parts, plate);
+            const out = await this.geometry.export(projectId, v.files, v.overrides, v.profile, format, parts, plate, await this.verifiedDigest(v));
             const link = await this.exports.save(projectId, name, out.data);
             const tooBig = onPlate ? v.parts.filter((x) => !x.fitsBuildVolume && (!parts?.length || parts.includes(x.name))).map((x) => x.name) : [];
             return { ...out, name, url: link.url, version: v.seq, tooBig, printer: v.profile.printer.name };
@@ -671,7 +781,7 @@ export class Workspace {
     async query(user: User, projectId: string, code: string, seq?: number): Promise<string> {
         const [v, working] = await Promise.all([this.version(projectId, seq), this.store.getFiles(projectId)]);
         try {
-            const out = await this.geometry.query(projectId, v.files, v.overrides, v.profile, code);
+            const out = await this.geometry.query(projectId, v.files, v.overrides, v.profile, code, await this.verifiedDigest(v));
             const lines: string[] = [];
             if (!seq && !sameFiles(working, v.files))
                 lines.push(`(Ran against v${v.seq}. The working files have unbuilt edits; call build first to query them.)`);
@@ -697,20 +807,16 @@ export class Workspace {
     private withLock<T>(projectId: string, fn: () => Promise<T>): Promise<T> {
         return serially(this.locks, projectId, fn);
     }
-
-    /** Each read-then-write of a project's files runs whole (not reentrant: don't nest). */
-    private withFiles<T>(projectId: string, fn: () => Promise<T>): Promise<T> {
-        return serially(this.fileLocks, projectId, fn);
-    }
 }
 
 /** Runs fn after everything queued before it under the same key has settled. */
 function serially<T>(queues: Map<string, Promise<unknown>>, key: string, fn: () => Promise<T>): Promise<T> {
     const run = (queues.get(key) ?? Promise.resolve()).then(fn, fn);
-    queues.set(
-        key,
-        run.catch(() => undefined),
-    );
+    const done = () => {
+        if (queues.get(key) === tail) queues.delete(key);
+    };
+    const tail = run.then(done, done);
+    queues.set(key, tail);
     return run;
 }
 
@@ -778,24 +884,6 @@ function linkLabel(entities: EntityDescriptor[]): string {
         .filter(([, n]) => n > 0)
         .map(([k, n]) => `${n} ${k === "vertex" ? (n === 1 ? "vertex" : "vertices") : n === 1 ? k : `${k}s`}`);
     return `${parts.join(", ")} · ${counts.join(", ")}`;
-}
-
-function emptyResult(v: VersionRecord): WorkerBuildResult {
-    return {
-        ok: true,
-        parts: v.parts,
-        params: v.params,
-        warnings: v.warnings,
-        problems: v.problems,
-        assembly: v.assembly,
-        instances: v.instances,
-        joints: v.joints,
-        plates: v.plates,
-        stdout: "",
-        error: null,
-        mesh: null,
-        durationMs: 0,
-    };
 }
 
 function workerFailure(err: unknown): BuildError {

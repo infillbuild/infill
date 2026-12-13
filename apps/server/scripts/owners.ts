@@ -40,7 +40,11 @@ const { app, workspace, auth, localUser } = infill;
 {
     const db = new DatabaseSync(path.join(home, "infill.db"), { readOnly: true });
     const applied = (db.prepare(`SELECT name FROM kysely_migration ORDER BY name`).all() as { name: string }[]).map((r) => r.name);
-    check("a new database gets every migration", applied.join() === "0001_initial,0002_project_printer,0003_tool_calls,0004_mesh_blobs", applied);
+    check(
+        "a new database gets every migration",
+        applied.join() === "0001_initial,0002_project_printer,0003_tool_calls,0004_mesh_blobs,0005_working_state",
+        applied,
+    );
     db.close();
 }
 
@@ -189,6 +193,8 @@ const forBob: Inject[] = [
     { method: "GET", url: p },
     { method: "PATCH", url: p, payload: { name: "Mine now" } },
     { method: "DELETE", url: p },
+    { method: "GET", url: `${p}/versions` },
+    { method: "GET", url: `${p}/versions/1` },
     { method: "GET", url: `${p}/versions/1/mesh` },
     { method: "GET", url: `${p}/download?format=stl` },
     { method: "POST", url: `${p}/exports`, payload: {} },
@@ -261,6 +267,8 @@ const expected = [
     "/api/projects/{id}/profile",
     "/api/projects/{id}/revert",
     "/api/projects/{id}/takeover",
+    "/api/projects/{id}/versions",
+    "/api/projects/{id}/versions/{seq}",
     "/api/projects/{id}/versions/{seq}/mesh",
 ];
 check("OpenAPI 3.1 lists the browser API and nothing else", doc.openapi.startsWith("3.1") && documented.join() === expected.join(), documented);
@@ -501,8 +509,50 @@ check(
     viewed?.tool === "view" && viewed.project_id === project.id && viewed.outcome === "ok" && viewed.result.includes("build123d") && viewed.duration_ms >= 0,
     viewed,
 );
+// Simulate an older saved version and the same version with an irreproducible fingerprint.
+{
+    const db = new DatabaseSync(path.join(home, "infill.db"));
+    const update = db.prepare("UPDATE versions SET result=? WHERE project_id=? AND seq=1");
+    const original = (db.prepare("SELECT result FROM versions WHERE project_id=? AND seq=1").get(project.id) as { result: string }).result;
+    const legacy = JSON.parse(original);
+    delete legacy.geometryDigest;
+    update.run(JSON.stringify(legacy), project.id);
+    const query = await workspace.query(aliceUser, project.id, "len(parts)");
+    check("a matching legacy mesh can still be inspected", query === "1");
+    update.run(JSON.stringify({ ...legacy, geometryDigest: "mismatch" }), project.id);
+    const blocked = await as(alice.cookie, { method: "GET", url: `${p}/download?format=step&version=1` });
+    check("a different regenerated solid cannot be exported", blocked.statusCode === 400 && blocked.body.includes("Geometry differs"), blocked.statusCode);
+    update.run(original, project.id);
+    db.close();
+}
 const shortLived = await workspace.createProject(aliceUser, "Short-lived");
 await aliceMcp.callTool({ name: "view", arguments: { project: shortLived.id } });
+// One working revision admits exactly one writer, even when both calls arrive together.
+const attempts = await Promise.allSettled(["first", "second"].map((value) => workspace.writeFile(aliceUser, shortLived.id, "notes.txt", value, "agent", 0)));
+check("concurrent writers cannot commit the same revision", attempts.filter((a) => a.status === "fulfilled").length === 1);
+await workspace.store.setBuildStatus(shortLived.id, { state: "building", revision: 1, startedAt: new Date().toISOString() });
+await workspace.store.recoverInterruptedBuilds();
+const interrupted = (await workspace.detail(shortLived.id)).build;
+check("startup recovers an interrupted build", interrupted.state === "failed" && interrupted.error?.type === "Interrupted");
+{
+    const db = new DatabaseSync(path.join(home, "infill.db"));
+    // Build a long timeline without running CAD a thousand times. The older snapshots intentionally
+    // cannot be parsed, so loading any of them on the detail or timeline path fails this test.
+    db.prepare(
+        `WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<1000)
+        INSERT INTO versions(project_id,seq,author,summary,created_at,files,overrides,result)
+        SELECT ?, x,author,summary,created_at,CASE WHEN x=1000 THEN files ELSE 'unused' END,overrides,
+        CASE WHEN x=1000 THEN result ELSE 'unused' END FROM n CROSS JOIN versions WHERE project_id=? AND seq=1`,
+    ).run(shortLived.id, project.id);
+    db.close();
+    const detail = await workspace.detail(shortLived.id);
+    const first = await workspace.versions(shortLived.id);
+    const second = await workspace.versions(shortLived.id, first.at(-1)?.seq);
+    check(
+        "1,000 versions load as one detail and bounded timeline pages",
+        detail.versions.length === 1 && detail.latestVersion === 1000 && first.length === 50 && second[0]?.seq === 950,
+    );
+}
 await workspace.deleteProject(shortLived.id);
 const left = recordedCalls(alice.id);
 check(
@@ -518,7 +568,14 @@ const kept = JSON.parse(
 ) as Record<string, unknown>[];
 check(
     "images are recorded by their size only, and very long text is cut",
-    kept[0]?.base64Chars === 1000 && !("data" in kept[0]) && kept[1]?.truncated === true && String(kept[1]?.text).length === 1024 * 1024,
+    kept[0]?.base64Chars === 1000 && !("data" in kept[0]) && kept[1]?.truncated === true && String(kept[1]?.text).length === 32 * 1024,
+);
+
+await workspace.store.expireToolPayloads(new Date(Date.now() + 31 * 86400000));
+const expiredCalls = recordedCalls(alice.id);
+check(
+    "call payloads expire independently of metadata",
+    expiredCalls.length === left.length && expiredCalls.every((c) => c.arguments === "{}" && c.result === "[]"),
 );
 
 // -- events and printer changes -------------------------------------------------------------

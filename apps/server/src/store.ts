@@ -1,6 +1,8 @@
 import {
     profileKey,
     type BuildChecks,
+    type BuildStatus,
+    type TimelineEntry,
     type CameraSpec,
     type EntityDescriptor,
     type LatestBuild,
@@ -10,16 +12,15 @@ import {
     type ProjectSummary,
     type VersionSummary,
 } from "@infill/schemas";
-import type { Selectable } from "kysely";
+import { sql, type Selectable } from "kysely";
 import type { BlobStore } from "./blobs.ts";
 import type { Author, ChangeKind, Database, Db } from "./db.ts";
 import { newId } from "./ids.ts";
 
 export type VersionRecord = VersionSummary & {
+    geometryDigest?: string;
     files: Record<string, string>;
     overrides: Record<string, unknown>;
-    /** The printer profile the version was built with. */
-    profile: PrinterProfile;
 };
 
 /** A link as stored; the URL is derived from the server's public URL when served. */
@@ -137,7 +138,11 @@ export class Store {
     }
 
     async setProjectPrinter(id: string, printer: PrinterChoice): Promise<void> {
-        await this.db.updateTable("projects").set(printer).where("id", "=", id).execute();
+        await this.db
+            .updateTable("projects")
+            .set({ ...printer, revision: sql<number>`revision + 1` })
+            .where("id", "=", id)
+            .execute();
     }
 
     async renameProject(id: string, name: string): Promise<void> {
@@ -170,10 +175,45 @@ export class Store {
         return { by: row.last_edit_by, userId: row.last_edit_user_id, at: row.last_edit_at };
     }
 
-    async setLastEdit(projectId: string, by: Author, userId: string): Promise<void> {
-        await this.db
+    async workingState(projectId: string) {
+        const r = await this.db.selectFrom("projects").select(["revision", "build_status"]).where("id", "=", projectId).executeTakeFirstOrThrow();
+        const build: BuildStatus = r.build_status ? (JSON.parse(r.build_status) as BuildStatus) : { state: "idle" };
+        return { revision: r.revision, build };
+    }
+
+    async setBuildStatus(projectId: string, status: BuildStatus, db: Db = this.db) {
+        await db
             .updateTable("projects")
-            .set({ last_edit_by: by, last_edit_user_id: userId, last_edit_at: new Date().toISOString() })
+            .set({ build_status: status.state === "idle" ? null : JSON.stringify(status) })
+            .where("id", "=", projectId)
+            .execute();
+    }
+
+    async recoverInterruptedBuilds() {
+        const rows = await this.db.selectFrom("projects").select(["id", "build_status"]).where("build_status", "is not", null).execute();
+        for (const row of rows) {
+            const build = JSON.parse(row.build_status!) as BuildStatus;
+            if (build.state === "building")
+                await this.setBuildStatus(row.id, {
+                    state: "failed",
+                    revision: build.revision,
+                    at: new Date().toISOString(),
+                    error: {
+                        type: "Interrupted",
+                        message: "Server restarted during the build. Build again.",
+                        line: null,
+                        file: null,
+                        code: null,
+                        traceback: "",
+                    },
+                });
+        }
+    }
+
+    async setLastEdit(projectId: string, by: Author, userId: string, db: Db = this.db): Promise<void> {
+        await db
+            .updateTable("projects")
+            .set({ revision: sql<number>`revision + 1`, last_edit_by: by, last_edit_user_id: userId, last_edit_at: new Date().toISOString() })
             .where("id", "=", projectId)
             .execute();
     }
@@ -210,10 +250,11 @@ export class Store {
         await this.touchProject(projectId, db);
     }
 
-    async replaceFiles(projectId: string, files: Record<string, string>): Promise<void> {
+    async commitFiles(projectId: string, files: Record<string, string>, by: Author, userId: string, replace = false): Promise<void> {
         await this.db.transaction().execute(async (trx) => {
-            await trx.deleteFrom("files").where("project_id", "=", projectId).execute();
+            if (replace) await trx.deleteFrom("files").where("project_id", "=", projectId).execute();
             for (const [p, c] of Object.entries(files)) await this.putFile(projectId, p, c, trx);
+            await this.setLastEdit(projectId, by, userId, trx);
         });
     }
 
@@ -226,6 +267,7 @@ export class Store {
      */
     async addVersion(v: Omit<VersionRecord, "seq" | "createdAt" | "profileKey"> & { mesh: unknown }): Promise<VersionRecord> {
         const result = JSON.stringify({
+            geometryDigest: v.geometryDigest,
             parts: v.parts,
             params: v.params,
             warnings: v.warnings,
@@ -253,6 +295,7 @@ export class Store {
                 })
                 .execute();
             await this.touchProject(v.projectId, trx);
+            await this.setBuildStatus(v.projectId, { state: "idle" }, trx);
         });
         return (await this.getVersion(v.projectId, seq))!;
     }
@@ -271,9 +314,10 @@ export class Store {
         return row ? toVersion(row) : null;
     }
 
-    async listVersions(projectId: string): Promise<VersionRecord[]> {
-        const rows = await this.db.selectFrom("versions").selectAll().where("project_id", "=", projectId).orderBy("seq", "desc").execute();
-        return rows.map(toVersion);
+    async listVersions(projectId: string, before?: number): Promise<TimelineEntry[]> {
+        let q = this.db.selectFrom("versions").select(["seq", "author", "summary", "created_at as createdAt"]).where("project_id", "=", projectId);
+        if (before !== undefined) q = q.where("seq", "<", before);
+        return q.orderBy("seq", "desc").limit(50).execute();
     }
 
     /** A version's mesh as JSON, or null when there is no such version. */
@@ -317,6 +361,17 @@ export class Store {
 
     // -- what agents do ----------------------------------------------------------
 
+    private nextPayloadSweep = 0;
+
+    /** Keep call metadata. Only new payloads have a retention deadline. */
+    async expireToolPayloads(now: Date) {
+        await this.db
+            .updateTable("tool_calls")
+            .set({ arguments: "{}", result: "[]", payload_expires_at: null })
+            .where("payload_expires_at", "<=", now.toISOString())
+            .execute();
+    }
+
     /** An MCP tool call, kept with its project (or its user, if it worked on no project). */
     async addToolCall(call: {
         userId: string;
@@ -327,6 +382,11 @@ export class Store {
         failed: boolean;
         durationMs: number;
     }): Promise<void> {
+        const now = Date.now();
+        if (now >= this.nextPayloadSweep) {
+            this.nextPayloadSweep = now + 3600000;
+            await this.expireToolPayloads(new Date(now));
+        }
         await this.db
             .insertInto("tool_calls")
             .values({
@@ -335,6 +395,7 @@ export class Store {
                 project_id: call.projectId,
                 at: new Date().toISOString(),
                 tool: call.tool,
+                payload_expires_at: new Date(now + 30 * 86400000).toISOString(),
                 arguments: call.args,
                 result: call.result,
                 outcome: call.failed ? "error" : "ok",
@@ -353,12 +414,13 @@ export class Store {
     }
 
     /** Changes after `cursor` in one project. */
-    async changesSince(cursor: string, projectId: string): Promise<ChangeRecord[]> {
+    async changesSince(cursor: string, projectId: string, limit = 100): Promise<ChangeRecord[]> {
         const rows = await this.db
             .selectFrom("changes")
             .select(["id", "project_id", "at", "kind", "text"])
             .where("id", ">", cursor)
             .where("project_id", "=", projectId)
+            .limit(limit)
             .orderBy("id")
             .execute();
         return rows.map((r) => ({ id: r.id, projectId: r.project_id, at: r.at, kind: r.kind, text: r.text }));
@@ -388,7 +450,7 @@ export class Store {
         await this.db
             .insertInto("agent_cursors")
             .values({ user_id: userId, project_id: projectId, change_id: changeId })
-            .onConflict((oc) => oc.columns(["user_id", "project_id"]).doUpdateSet({ change_id: changeId }))
+            .onConflict((oc) => oc.columns(["user_id", "project_id"]).doUpdateSet({ change_id: changeId }).where("agent_cursors.change_id", "<", changeId))
             .execute();
     }
 }
@@ -398,8 +460,22 @@ function toProject(r: { id: string; name: string; created_at: string; updated_at
 }
 
 function toVersion(r: Selectable<Database["versions"]>): VersionRecord {
-    const result = JSON.parse(r.result) as { parts: PartSummary[]; params: Param[]; warnings: string[]; profile: PrinterProfile } & BuildChecks;
+    const result = JSON.parse(r.result) as {
+        geometryDigest?: string;
+        parts: PartSummary[];
+        params: Param[];
+        warnings: string[];
+        profile: PrinterProfile;
+    } & BuildChecks;
+    // Older workers marked an unmeasurable joint as passing.
+    for (const j of result.joints)
+        if (!j.verdict && j.state.includes("no round or flat fit found to judge")) {
+            j.ok = false;
+            j.verdict = "inconclusive";
+            result.warnings.push(`Joint ${j.a} ↔ ${j.b} (${j.kind}): ${j.state}`);
+        }
     return {
+        geometryDigest: result.geometryDigest,
         problems: result.problems,
         assembly: result.assembly,
         instances: result.instances,

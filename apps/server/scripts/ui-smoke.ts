@@ -48,7 +48,7 @@ const callText = async (name: string, a: Record<string, unknown>) => {
 const created = await callText("create_project", { name: "UI smoke bracket", model: bracket });
 const projectId = created.match(/\(id: ([^)]+)\)/)?.[1] ?? "";
 check("project created", Boolean(projectId), created.slice(0, 200));
-await callText("str_replace", { project: projectId, old_str: 'height = param("height", 15.0', new_str: 'height = param("height", 18.0' });
+await callText("str_replace", { revision: 0, project: projectId, old_str: 'height = param("height", 15.0', new_str: 'height = param("height", 18.0' });
 await callText("build", { project: projectId, summary: "Taller bracket", render: false });
 
 const browser = await chromium.launch({ channel: "chrome", headless: !headed });
@@ -148,8 +148,14 @@ try {
         await editor.click();
         await page.keyboard.press(process.platform === "darwin" ? "Meta+End" : "Control+End");
         await page.keyboard.type("\n# edited by ui smoke\n");
-        await page.getByRole("button", { name: "Save" }).click();
+        await historyTab(page).click();
+        await page.getByText("v1", { exact: true }).click();
+        await page.getByText("Viewing v1").waitFor();
+        await page.getByRole("button", { name: "Back to latest" }).click();
+        await page.getByRole("button", { name: "Save" }).click({ timeout: 5000 });
         await page.getByText(`Saved as v${before + 1}`).waitFor({ timeout: 60_000 });
+        const detail = await rest("GET", `/api/projects/${projectId}`);
+        if (!detail.files["model.py"].includes("# edited by ui smoke")) throw new Error("History lost the draft");
         await page.getByRole("button", { name: "Close the code" }).click();
     });
 
@@ -165,6 +171,33 @@ try {
         await page.getByText(link.label).first().waitFor();
     });
 
+    await step("STL and 3MF target the displayed plate and version", async () => {
+        const detail = await rest("GET", `/api/projects/${projectId}`);
+        const content = `from build123d import *
+import infill
+def model():
+    return infill.Assembly("pair",[infill.Part("A", Box(150,150,10)),infill.Part("B", Pos(200,0,0)*Box(140,140,20))])
+`;
+        const built = await rest("PUT", `/api/projects/${projectId}/files`, { files: [{ path: "model.py", base: detail.files["model.py"], content }] });
+        await page.goto(`${base}/p/${projectId}`);
+        await page.getByRole("button", { name: "Print", exact: true }).click();
+        await page.getByLabel("Plate", { exact: true }).click({ timeout: 6000 });
+        await page.getByRole("option", { name: /Plate 2/ }).click();
+        for (const format of ["STL", "3MF"]) {
+            const href = await page.locator("a[href]").filter({ hasText: format }).getAttribute("href", { timeout: 5000 });
+            const params = new URL(href!, base).searchParams;
+            if (params.get("version") !== String(built.version) || params.get("plate") !== "2") throw new Error("Wrong export target " + href);
+            if (format === "STL") {
+                const response = await fetch(new URL(href!, base));
+                if (!response.ok) throw new Error(await response.text());
+                const data = Buffer.from(await response.arrayBuffer());
+                // Binary STL has a header then 50 bytes per triangle. Only plate two is 20 mm tall.
+                let top = -Infinity;
+                for (let off = 84; off < data.length; off += 50) for (const z of [20, 32, 44]) top = Math.max(top, data.readFloatLE(off + z));
+                if (Math.abs(top - 20) > 0.01) throw new Error("Wrong STL height: " + top);
+            }
+        }
+    });
     check("no page errors", pageErrors.length === 0, pageErrors);
 } finally {
     await browser.close();

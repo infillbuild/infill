@@ -72,6 +72,11 @@ def main() -> None:
         method = req.get("method")
         params = req.get("params") or {}
         try:
+            if method in ("describe", "match", "query", "export") and params.get("geometryDigest"):
+                build = builder.cached_or_build(params["files"], params["overrides"], params["profile"])
+                if build.digest != params["geometryDigest"]:
+                    raise ValueError("Geometry differs from the saved version. Check for nondeterministic code and build again.")
+                del build
             if method == "ping":
                 result: Any = {"pong": True}
             elif method == "build":
