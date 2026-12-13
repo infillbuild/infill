@@ -214,10 +214,15 @@ await call("view", { view_range: [13, 13] }, { includes: ["since_last", "reverte
 
 const boxed = await call(
     "create_project",
-    { name: "Smoke test box", model: box, requirements: [{ title: "Try the lid", check: { kind: "manual" } }] },
+    {
+        name: "Smoke test box",
+        model: box,
+        checks: "from infill import check\ncheck.manual('Try the lid')\n@check('Solid lid')\ndef solid(design):\n    check.equal(len(design.parts['Lid'].solids()), 1)",
+    },
     { images: 1, includes: ["Box", "Lid", "Try the lid"] },
 );
 project = boxed.match(/\(id: ([^)]+)\)/)?.[1] ?? "";
+await call("list_checks", {}, { includes: ["Solid lid", "1/2 passed"] });
 await call(
     "query",
     {

@@ -30,7 +30,7 @@ export function Inspector({
     history: ComponentProps<typeof HistoryTab>;
 }) {
     const report = inspect.viewingSeq ? inspect.version?.requirements : inspect.project.requirements;
-    const failed = report?.items.filter((i) => i.result.status === "fail").length ?? 0;
+    const failed = report?.items.filter((i) => i.result.status === "fail" || i.result.status === "error").length ?? 0;
     const proposed = report?.items.some((i) => !i.confirmed);
     return (
         <>
@@ -41,7 +41,7 @@ export function Inspector({
                         <TabsTrigger value="requirements" title="Design requirements">
                             Checks
                             {failed > 0 ? (
-                                <span className="text-destructive" aria-label={failed + " failed"}>
+                                <span className="text-destructive" aria-label={failed + " need attention"}>
                                     {failed}
                                 </span>
                             ) : proposed ? (

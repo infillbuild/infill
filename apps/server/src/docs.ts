@@ -254,14 +254,28 @@ Assembly
 
     inspection: `# Checking your work
 
-Keep durable constraints with the project. Pass requirements to create_project, or call propose_requirements(project, items). Items are proposals until confirmed in Checks. Example items:
-- {"title":"Shelf clearance","check":{"kind":"measure","metric":"height","target":{"op":"lte","value":100}}}
-- {"title":"Lid width","check":{"kind":"measure","metric":"width","part":"Lid","target":{"op":"eq","value":63,"tolerance":0.2}}}
-- {"title":"Single plate","check":{"kind":"plates","target":{"op":"lte","value":1}}}
-- {"title":"Test with actual phone","check":{"kind":"manual"}}
+Infill discovers optional checks.py and checks/*.py on each successful build. Pass checks.py source as checks to create_project or edit these files like model.py. Each file imports the helpers it uses. Put shared support modules outside checks/. Start with simple literal calls, one per statement, so people can adjust them visually. Give repeated checks unique stable key= values. Examples:
 
-Use width/depth/height for X/Y/Z in mm, in assembly axes or part-local axes. The wall metric uses sampled thickness. Copies exclude spares. The supports rule requires none. Use list_requirements for current results or pass version for the original snapshot. Missing data is inconclusive. Report failures and manual checks separately from geometry success.
+    from infill import check
+    check.height(max=100, description="Fits below shelf", key="shelf")
+    check.width("Lid", exactly=63, tolerance=0.2)
+    check.min_wall(1.6)
+    check.plate_count(max=1)
+    check.no_supports()
+    check.fits_printer()
+    check.joints()
+    check.copies("Leg", exactly=4)
+    check.manual("Try with the real phone")
 
+Use width/depth/height for X/Y/Z in mm, assembly axes or part-local axes. min_wall uses sampled thickness. Copies exclude spares. no_supports requires none, even optional. For custom checks measure the resulting shapes independently:
+
+    @check("Mounting holes align", key="mounts")
+    def mounts(design):
+        holes = design.find_holes(design.parts["Base"], diameter=3.4, axis="Z")
+        check.equal(len(holes), 2)
+        check.close((holes[0] - holes[1]).length, 60, tolerance=0.2)
+
+Each function gets its own copy. Access design.parts by part name, design.instances by placed name, or design.assembly. find_holes returns centers of full cylindrical bores ordered by X, Y, Z. Assert, use check.equal, close, at_most, at_least, or return a boolean. Missing data is inconclusive or an error. Read list_checks(project) for live reviews and results or pass version for the original snapshot. Fix the geometry instead of weakening checks.
 
 - build(summary) returns the checks (per part in print orientation, instances, joints, plates) and a 4-view render of the assembly, plus plate 1 when it looks different.
 - render(layout="plates", plate=1, overhangs=true) shows a plate as it prints, with unsupported overhangs in red. render(layout="assembled") (the default) shows the assembly. zoom=2 renders twice as close around the middle (plates are packed around their center).

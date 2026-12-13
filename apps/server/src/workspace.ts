@@ -1,8 +1,8 @@
-import { assess, type Spec } from "./requirements.ts";
+import { assess, helperFingerprint, helper, type Declaration, type Spec } from "./requirements.ts";
 import { isDeepStrictEqual } from "node:util";
 import {
+    checkLabel,
     type RequirementAction,
-    type RequirementInput,
     DEFAULT_PROFILE,
     MATERIALS,
     PRINTERS,
@@ -139,13 +139,14 @@ export class Workspace {
         events.emit({ type: "activity", projectId, tool, detail, at: new Date().toISOString() }, to);
     }
 
-    async createProject(user: User, name: string, model?: string): Promise<ProjectSummary> {
+    async createProject(user: User, name: string, model?: string, checks?: string): Promise<ProjectSummary> {
         const trimmed = name.trim();
         if (!trimmed) throw new UserFacingError("Project name must not be empty.");
         const id = newId();
         const { printer, material } = await this.defaultProfile(user);
         const project = await this.store.createProject(id, user.id, trimmed, { printer: printer.id, material: material.id });
         await this.store.putFile(id, "model.py", model ?? STARTER_MODEL);
+        if (checks) await this.store.putFile(id, "checks.py", checks);
         events.emit({ type: "projects.changed" }, [user.id]);
         return project;
     }
@@ -181,67 +182,80 @@ export class Workspace {
         return assess(spec, version?.seq ?? null, version ?? undefined, version?.requirements);
     }
 
-    // Agent proposals are append-only. Retrying the same batch cannot duplicate
-    // checks, weaken a target, confirm a proposal or overwrite manual evidence.
-    proposeRequirements(projectId: string, items: RequirementInput[]) {
-        return this.withFiles(projectId, async () => {
-            const spec = await this.store.spec(projectId);
-            const count = spec.items.length;
-            for (const input of items) {
-                if (spec.items.some((i) => i.title === input.title && isDeepStrictEqual(i.check, input.check))) continue;
-                spec.items.push({ ...input, id: newId(), origin: "agent", confirmed: false });
-            }
-            if (count !== spec.items.length) await this.publishSpec(projectId, spec);
-            return this.requirements(projectId);
-        });
-    }
-
-    editRequirements(user: User, projectId: string, revision: number, change: RequirementAction) {
-        return this.withFiles(projectId, async () => {
-            const spec = await this.store.spec(projectId);
-            if (spec.revision !== revision) throw new RevisionConflictError("Requirements changed. Review the latest list before saving.");
-            const item = spec.items.find((i) => i.id === change.id);
-            let text: string;
-            if (change.action === "save" && !change.id) {
-                spec.items.push({ ...change.item, id: newId(), confirmed: true, origin: "user" });
-                text = "Added " + change.item.title;
-            } else {
-                if (!item) throw new NotFoundError("Requirement no longer exists.");
-                switch (change.action) {
-                    case "save":
-                        Object.assign(item, change.item, { confirmed: true });
-                        delete spec.reviews[item.id];
-                        text = "Updated " + item.title;
-                        break;
-                    case "confirm":
-                        item.confirmed = true;
-                        text = "Confirmed " + item.title;
-                        break;
-                    case "remove":
-                        spec.items = spec.items.filter((i) => i !== item);
-                        delete spec.reviews[item.id];
-                        text = "Removed " + item.title;
-                        break;
-                    case "review":
-                        if (item.check.kind !== "manual") throw new UserFacingError("Only manual checks can be marked by hand.");
-                        if (change.seq !== (await this.store.latestSeq(projectId)))
-                            throw new RevisionConflictError("A new version is available. Review it before recording a result.");
-                        if (change.verdict) spec.reviews[item.id] = { seq: change.seq, verdict: change.verdict };
-                        else delete spec.reviews[item.id];
-                        text = item.title + " · v" + change.seq + " · " + (change.verdict ?? "review cleared");
-                        break;
+    // Definition edits write the same files as agents do. A stale source span
+    // must never replace text from an intervening edit.
+    editRequirements(user: User, projectId: string, revision: number, version: number | null, change: RequirementAction) {
+        return this.withLock(projectId, async () => {
+            const input = await this.withFiles(projectId, async () => {
+                const spec = await this.store.spec(projectId);
+                const latest = await this.latestVersion(projectId);
+                if (spec.revision !== revision || (latest?.seq ?? null) !== version)
+                    throw new RevisionConflictError("Checks or the model changed. Review the latest version.");
+                const report = assess(spec, version, latest ?? undefined, latest?.requirements);
+                const item = report.items.find((i) => i.id === change.id);
+                if (change.id && !item) throw new NotFoundError("Check no longer exists.");
+                const id = item?.id ?? newId();
+                let text: string;
+                let update: Record<string, string> | undefined;
+                if (change.action === "review") {
+                    if (!item || item.check.kind !== "manual" || change.seq !== version)
+                        throw new UserFacingError("Review a manual check on the current version.");
+                    if (change.verdict) spec.reviews[id] = { seq: change.seq, verdict: change.verdict };
+                    else delete spec.reviews[id];
+                    text = item.title + " · v" + version + " · " + (change.verdict ?? "review cleared");
+                } else if (change.action === "confirm") {
+                    if (!item?.fingerprint || item.execution?.status === "error") throw new UserFacingError("Resolve this check before confirming.");
+                    spec.approvals[id] = { fingerprint: item.fingerprint, title: item.title, target: checkLabel(item.check) };
+                    text = "Confirmed " + item.title;
+                } else if (change.action === "remove" && item?.approval === "removed") {
+                    delete spec.approvals[id];
+                    delete spec.reviews[id];
+                    text = "Accepted removal of " + item.title;
+                } else {
+                    await this.assertUnlocked(projectId);
+                    if (latest && (await this.hasUnbuiltEdits(projectId))) throw new RevisionConflictError("Build the pending changes before editing checks.");
+                    if (change.action === "save" && change.item.check.kind === "python")
+                        throw new UserFacingError("Custom checks must be edited in their file.");
+                    const files = await this.files(projectId);
+                    const file = item?.source?.file ?? "checks.py";
+                    let source = files[file] ?? "from infill import check\n";
+                    const replacement =
+                        change.action === "save" ? helper(change.item, id, item?.source?.expression?.startsWith("infill.") ? "infill.check" : "check") : "";
+                    if (item?.source) {
+                        const { expression, line } = item.source;
+                        if (!expression) throw new UserFacingError("Your agent can change this custom check.");
+                        const offset = source
+                            .split("\n")
+                            .slice(0, line - 1)
+                            .reduce((n, l) => n + l.length + 1, 0);
+                        if (!source.startsWith(expression, offset)) throw new RevisionConflictError("Check source changed. Rebuild before editing.");
+                        source = source.slice(0, offset) + replacement + source.slice(offset + expression.length);
+                    } else {
+                        if (spec.items) {
+                            for (const old of spec.items) if (old.id !== id) source += "\n" + helper(old, old.id) + "\n";
+                            delete spec.items;
+                        }
+                        if (replacement) {
+                            if (!/^from infill import check\s*$/m.test(source)) source += "\nfrom infill import check\n";
+                            source += "\n" + replacement + "\n";
+                        }
+                    }
+                    update = { [file]: source };
+                    delete spec.reviews[id];
+                    delete spec.approvals[id];
+                    if (change.action === "save")
+                        spec.approvals[id] = { title: change.item.title, fingerprint: helperFingerprint(change.item), target: checkLabel(change.item.check) };
+                    text = change.action === "save" ? "Saved " + change.item.title : "Removed " + item?.title;
                 }
-            }
-            await this.publishSpec(projectId, spec, { userId: user.id, text: text + ". See list_requirements for current targets." });
+                spec.revision++;
+                await this.store.saveSpec(projectId, spec, { userId: user.id, text: text + ". See list_checks for current targets." }, update);
+                if (update) this.clearUndo(projectId);
+                events.emit({ type: "project.changed", projectId }, await this.audience(projectId));
+                return update ? this.capture(projectId) : null;
+            });
+            if (input) await this.buildNow(input, "Updated design checks", "user");
             return this.requirements(projectId);
         });
-    }
-
-    private async publishSpec(projectId: string, spec: Spec, change?: { userId: string; text: string }) {
-        if (spec.items.length > 100) throw new UserFacingError("A project can have up to 100 requirements.");
-        spec.revision++;
-        await this.store.saveSpec(projectId, spec, change);
-        events.emit({ type: "project.changed", projectId }, await this.audience(projectId));
     }
 
     async versionSummary(projectId: string, seq: number) {
@@ -758,10 +772,48 @@ export class Workspace {
 
     // -- builds and versions --------------------------------------------------
 
-    build(_user: User, projectId: string, summary: string, author: Author): Promise<BuildOutcome> {
+    // A working save is separate from a CAD build. Compare the whole revision
+    // before a move/delete, which touches paths outside the active buffer.
+    saveDraft(user: User, projectId: string, revision: number, edits: { path: string; content: string | null; base: string | null }[]) {
+        return this.withFiles(projectId, async () => {
+            await this.assertUnlocked(projectId);
+            await this.requireRevision(projectId, revision, "user");
+            const files = await this.files(projectId);
+            const changed = new Set<string>();
+            for (const edit of edits) {
+                const path = normalizePath(edit.path);
+                if (changed.has(path)) throw new UserFacingError("Duplicate file path.");
+                if ((files[path] ?? null) !== edit.base) throw new ConflictError(path + " changed since you opened it.", path, files[path] ?? "");
+                if (edit.content === null) {
+                    if (path === "model.py") throw new UserFacingError("The entry file model.py is required.");
+                    delete files[path];
+                } else files[path] = edit.content;
+                changed.add(path);
+            }
+            for (const path of Object.keys(files)) {
+                const dirs = path.split("/");
+                dirs.pop();
+                while (dirs.length) {
+                    if (Object.hasOwn(files, dirs.join("/"))) throw new UserFacingError("A file blocks the folder for " + path);
+                    dirs.pop();
+                }
+            }
+            await this.store.commitFiles(projectId, files, "user", user.id, true);
+            this.clearUndo(projectId);
+            await this.store.addChange(projectId, user.id, "code", "saved working files " + [...changed].join(", ") + ". Review them before building.");
+            events.emit({ type: "project.changed", projectId }, await this.audience(projectId));
+            return { revision: revision + 1 };
+        });
+    }
+
+    build(_user: User, projectId: string, summary: string, author: Author, expectedRevision?: number): Promise<BuildOutcome> {
         return this.withLock(projectId, async () => {
             const input = await this.withFiles(projectId, async () => {
                 if (!(await this.store.getProject(projectId))) throw new NotFoundError(`No project "${projectId}". It may have been deleted.`);
+                if (expectedRevision !== undefined) {
+                    await this.assertUnlocked(projectId);
+                    await this.requireRevision(projectId, expectedRevision, "user");
+                }
                 return this.capture(projectId);
             });
             return this.buildNow(input, summary, author);
@@ -817,9 +869,30 @@ export class Workspace {
 
         if (!result.geometryDigest) throw new UserFacingError("The geometry worker is out of date. Update it before building.");
         const latest = await this.latestVersion(projectId);
+        const hasChecks = Object.keys(files).some((p) => p === "checks.py" || (p.startsWith("checks/") && p.endsWith(".py")));
+        let declarations: Declaration[] = spec.items ?? [];
+        if (hasChecks) {
+            try {
+                declarations = await this.geometry.checks(projectId, files, profile, result.geometryDigest);
+                for (const row of declarations) if (row.check.kind !== "python") row.fingerprint = helperFingerprint(row);
+            } catch (error) {
+                declarations = [
+                    {
+                        id: "runner-error",
+                        title: "Checks could not finish",
+                        check: { kind: "python" },
+                        execution: { status: "error", detail: workerFailure(error).message.slice(0, 500) },
+                    },
+                ];
+            }
+        }
+        const report = assess(spec, (latest?.seq ?? 0) + 1, result, latest?.requirements, declarations);
         if (
             latest &&
-            isDeepStrictEqual(latest.requirements?.items.map(({ result: _result, ...item }) => item) ?? [], spec.items) &&
+            isDeepStrictEqual(
+                latest.requirements?.items.filter((i) => i.approval !== "removed").map((i) => [i.fingerprint, i.execution]) ?? [],
+                declarations.map((i) => [i.fingerprint, i.execution]),
+            ) &&
             sameFiles(latest.files, files) &&
             !latest.savedPlates &&
             latest.geometryDigest === result.geometryDigest &&
@@ -850,7 +923,7 @@ export class Workspace {
             plates: result.plates,
             profile,
             geometryDigest: result.geometryDigest,
-            requirements: assess(spec, (latest?.seq ?? 0) + 1, result, latest ? assess(spec, latest.seq, latest) : undefined),
+            requirements: report,
             mesh: result.mesh,
         });
 

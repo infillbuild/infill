@@ -6,7 +6,6 @@ import { PART_PALETTE, type DisplayOptions } from "@infill/scene";
 import {
     AlertCircle,
     Box,
-    CodeXml,
     History,
     Link2,
     MousePointer2,
@@ -22,6 +21,7 @@ import {
 import { toast } from "sonner";
 import { downloadUrl, versionQuery, meshQuery, projectQuery, useOpenInSlicer, useRevert } from "@/api/projects";
 import { FloatingBar, FloatingBarSeparator, ToolButton } from "@/components/floating-bar";
+import { CodeDock } from "./editor/CodeDock";
 import { Panel } from "@/components/panel";
 import { Placeholder } from "@/components/Placeholder";
 import { Segmented } from "@/components/segmented";
@@ -100,7 +100,7 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
     const panelsHidden = useWorkbench((s) => s.panelsHidden);
     const setPanelsHidden = useWorkbench((s) => s.setPanelsHidden);
     const codeOpen = useWorkbench((s) => s.codeOpen);
-    const setCodeOpen = useWorkbench((s) => s.setCodeOpen);
+    const side = useWorkbench((s) => s.codeSide);
     const params = usePreview(projectId);
     const revert = useRevert(projectId, project.revision);
     const openInSlicer = useOpenInSlicer(projectId);
@@ -204,32 +204,11 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
     ];
 
     return (
-        <div className="flex h-full flex-col">
-            <div className="flex min-h-0 flex-1">
-                {/* Hidden, not unmounted: the code editor keeps unsaved edits. */}
-                <Panel side="left" className={panelsHidden ? "hidden" : codeOpen ? "w-[min(560px,42vw)]" : "w-[272px]"}>
+        <div className={side ? "flex h-full" : "flex h-full flex-col"}>
+            <div className="flex min-h-0 min-w-0 flex-1">
+                <Panel side="left" className={panelsHidden ? "hidden" : "w-[272px]"}>
                     <ProjectHeader project={project} />
-                    {codeMounted && (
-                        <div className={codeOpen ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
-                            {viewingSeq && (
-                                <p className="px-4 py-6 text-sm text-muted-foreground">
-                                    The editor shows the current working files. Go back to the latest version to edit them.
-                                </p>
-                            )}
-                            <div className={viewingSeq ? "hidden" : "flex min-h-0 flex-1 flex-col"}>
-                                <Suspense fallback={<p className="px-4 py-6 text-xs text-muted-foreground">Loading editor…</p>}>
-                                    <CodeEditor
-                                        project={project}
-                                        theme={theme}
-                                        buildError={build.state === "failed" && build.revision === project.revision ? build.error : null}
-                                        now={now}
-                                        onClose={() => setCodeOpen(false)}
-                                    />
-                                </Suspense>
-                            </div>
-                        </div>
-                    )}
-                    {!codeOpen && shownVersion && (
+                    {shownVersion && (
                         <ModelTree
                             version={shownVersion}
                             mode={mode}
@@ -359,10 +338,11 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
                                 <AlertCircle />
                                 <AlertTitle>
                                     Build failed
-                                    {build.error?.line && <span className="ml-1.5 font-normal text-muted-foreground">line {build.error.line}</span>}
+                                    {codeOpen && build.error?.line && <span className="ml-1.5 font-normal text-muted-foreground">line {build.error.line}</span>}
                                 </AlertTitle>
                                 <AlertDescription className="text-xs">
-                                    {build.error && (
+                                    {!codeOpen && <p>Ask your agent to review the latest changes and rebuild.</p>}
+                                    {codeOpen && build.error && (
                                         <p className="font-mono text-[11px] leading-snug text-foreground/80">
                                             {build.error.type}: {build.error.message}
                                         </p>
@@ -396,9 +376,7 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
                                 <TriangleAlert />
                             </ToolButton>
                             <FloatingBarSeparator />
-                            <ToolButton label="Code" shortcut={`${MOD_KEY}E`} pressed={codeOpen && !panelsHidden} onPressedChange={setCodeOpen}>
-                                <CodeXml />
-                            </ToolButton>
+
                             <ToolButton
                                 label={panelsHidden ? "Show panels" : "Hide panels"}
                                 shortcut={`${MOD_KEY}\\`}
@@ -465,6 +443,20 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
                     )}
                 </Panel>
             </div>
+            {codeMounted && (
+                <CodeDock visible={codeOpen && !panelsHidden} historical={!!viewingSeq}>
+                    {" "}
+                    <Suspense fallback={<p className="px-4 py-6 text-xs text-muted-foreground">Loading editor…</p>}>
+                        <CodeEditor
+                            visible={codeOpen && !panelsHidden && !viewingSeq}
+                            project={project}
+                            theme={theme}
+                            buildError={build.state === "failed" && build.revision === project.revision ? build.error : null}
+                            now={now}
+                        />
+                    </Suspense>
+                </CodeDock>
+            )}
         </div>
     );
 }

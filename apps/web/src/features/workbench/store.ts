@@ -32,8 +32,12 @@ export type WorkbenchState = {
     overhangs: boolean;
     /** Both side panels hidden (⌘\), the stage alone. Remembered in this browser. */
     panelsHidden: boolean;
-    /** The code editor in place of the model tree. */
+    /** The optional dock opens only on request. */
     codeOpen: boolean;
+    codeSide: boolean;
+    setCodeSide: (side: boolean) => void;
+    jump: { file: string; line: number } | null;
+    goTo: (file: string, line: number) => void;
     setSelection: (seq: number, refs: EntityRef[]) => void;
     setSelectedPart: (part: string | null) => void;
     setPreview: (update: Preview | null | ((p: Preview | null) => Preview | null)) => void;
@@ -59,6 +63,13 @@ export function createWorkbenchStore(): StoreApi<WorkbenchState> {
         overhangs: readFlag(STORAGE_KEYS.overhangs),
         panelsHidden: readFlag(STORAGE_KEYS.panelsHidden),
         codeOpen: false,
+        codeSide: readFlag("infill.code.side"),
+        setCodeSide: (codeSide) => {
+            writeFlag("infill.code.side", codeSide);
+            set({ codeSide });
+        },
+        jump: null,
+        goTo: (file, line) => set({ codeOpen: true, panelsHidden: false, jump: { file, line } }),
         // Picking on the stage and picking in the tree are one selection: either one replaces the other.
         setSelection: (seq, refs) => set({ selection: { seq, refs }, selectedPart: null }),
         setSelectedPart: (part) => set((s) => ({ selectedPart: part, selection: part ? { seq: s.selection.seq, refs: [] } : s.selection })),

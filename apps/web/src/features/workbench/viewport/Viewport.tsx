@@ -237,11 +237,21 @@ export function Viewport({ mesh, theme, display, frameKey, reframe = true, targe
         // Debug handle for poking at the scene from devtools.
         (window as unknown as { __infill?: Ctx }).__infill = c;
 
+        let aspect = 0;
         const resize = () => {
             const { clientWidth: w, clientHeight: h } = el;
             if (!w || !h) return;
             renderer.setSize(w, h, false);
-            scene.camera.aspect = w / h;
+            // Keep the framing when the workspace takes horizontal space.
+            const next = w / h;
+            if (aspect > 0 && Math.min(1, aspect) !== Math.min(1, next)) {
+                scene.camera.position
+                    .sub(controls.target)
+                    .multiplyScalar(Math.min(1, aspect) / Math.min(1, next))
+                    .add(controls.target);
+            }
+            aspect = next;
+            scene.camera.aspect = next;
             scene.camera.updateProjectionMatrix();
         };
         const observer = new ResizeObserver(resize);

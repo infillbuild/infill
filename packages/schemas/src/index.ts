@@ -62,6 +62,7 @@ export type Layout = { kind: "assembled" } | { kind: "plate"; index: number };
 // ---------------------------------------------------------------------------
 
 export const PartSummarySchema = z.object({
+    source: z.object({ file: z.string(), line: z.number() }).optional(),
     name: z.string(),
     bboxMin: Vec3Schema,
     bboxMax: Vec3Schema,

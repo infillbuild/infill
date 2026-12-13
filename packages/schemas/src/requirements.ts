@@ -27,6 +27,7 @@ const comparison = z.discriminatedUnion("op", [
 // get their own validated payload. Never execute a string from a requirement title.
 export const CheckSchema = z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("manual") }),
+    z.strictObject({ kind: z.literal("python") }),
     z.strictObject({ kind: z.literal("measure"), metric: z.enum(["width", "depth", "height", "wall", "copies"]), part: name.optional(), target: comparison }),
     z.strictObject({ kind: z.literal("plates"), target: comparison }),
     z.strictObject({ kind: z.literal("rule"), rule: z.enum(["fits", "supports"]), part: name.optional() }),
@@ -39,10 +40,22 @@ const id = z.string().min(1).max(64);
 const seq = z.number().int().positive();
 const revision = z.number().int().nonnegative();
 const decision = z.enum(["pass", "fail"]);
+export const CheckResultSchema = z.object({
+    status: z.enum(["pass", "fail", "manual", "inconclusive", "pending", "stale", "error"]),
+    actual: z.number().optional(),
+    detail: z.string().optional(),
+    regressionFrom: seq.optional(),
+});
+export type CheckResult = z.infer<typeof CheckResultSchema>;
 export const RequirementSchema = RequirementInputSchema.extend({
     id,
     origin: z.enum(["user", "agent"]),
     confirmed: z.boolean(),
+    fingerprint: z.string().optional(),
+    source: z.object({ file: z.string(), line: z.number().int().positive(), expression: z.string().optional() }).optional(),
+    previousTarget: z.string().optional(),
+    approval: z.enum(["changed", "removed"]).optional(),
+    execution: CheckResultSchema.optional(),
 });
 export type Requirement = z.infer<typeof RequirementSchema>;
 export const RequirementActionSchema = z.discriminatedUnion("action", [
@@ -52,14 +65,7 @@ export const RequirementActionSchema = z.discriminatedUnion("action", [
     z.strictObject({ action: z.literal("review"), id, seq, verdict: decision.nullable() }),
 ]);
 export type RequirementAction = z.infer<typeof RequirementActionSchema>;
-export const RequirementEditSchema = z.object({ revision, change: RequirementActionSchema });
-export const CheckResultSchema = z.object({
-    status: z.enum(["pass", "fail", "manual", "inconclusive", "pending", "stale", "error"]),
-    actual: z.number().optional(),
-    detail: z.string().optional(),
-    regressionFrom: seq.optional(),
-});
-export type CheckResult = z.infer<typeof CheckResultSchema>;
+export const RequirementEditSchema = z.object({ revision, version: seq.nullable(), change: RequirementActionSchema });
 export const RequirementReportSchema = z.object({
     revision,
     seq: seq.nullable(),
@@ -70,6 +76,8 @@ export type RequirementReport = z.infer<typeof RequirementReportSchema>;
 export function checkLabel(check: RequirementCheck): string {
     const scope = "part" in check && check.part ? check.part + " · " : "";
     switch (check.kind) {
+        case "python":
+            return "Custom check";
         case "manual":
             return "Manual review";
         case "joints":

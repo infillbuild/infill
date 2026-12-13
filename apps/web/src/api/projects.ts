@@ -148,7 +148,8 @@ export function useEditRequirements(id: string) {
     const client = useQueryClient();
     return useMutation({
         meta: { silent: true },
-        mutationFn: (edit: { revision: number; change: RequirementAction }) => request<RequirementReport>("POST", `/api/projects/${id}/requirements`, edit),
+        mutationFn: (edit: { revision: number; version: number | null; change: RequirementAction }) =>
+            request<RequirementReport>("POST", `/api/projects/${id}/requirements`, edit),
         onSettled: () => client.invalidateQueries(projectQuery(id)),
     });
 }

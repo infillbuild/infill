@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import type { FastifyBaseLogger } from "fastify";
 import { z } from "zod";
 import {
+    RequirementSchema,
     EntityDescriptorSchema,
     EntityMatchSchema,
     WorkerBuildResultSchema,
@@ -86,6 +87,14 @@ export class GeometryWorker {
     ): Promise<WorkerBuildResult> {
         const raw = await this.run(key, "build", { files, overrides, profile, preview }, config.buildTimeoutMs);
         return WorkerBuildResultSchema.parse(raw);
+    }
+
+    async checks(key: string, files: Record<string, string>, profile: PrinterProfile, geometryDigest: string) {
+        const raw = await this.run(key, "checks", { files, profile, geometryDigest }, config.buildTimeoutMs);
+        return z
+            .array(RequirementSchema.omit({ confirmed: true, origin: true }))
+            .max(200)
+            .parse(raw);
     }
 
     /** Stable descriptions of picked entities. */

@@ -118,6 +118,11 @@ def run_build(files: dict[str, str], overrides: dict[str, Any], profile: dict[st
     meshes = []
     for p in design.parts:
         summary = summarize(p)
+        if p.where:
+            file, line = p.where
+            source = next((f for f in sorted(files, key=len, reverse=True) if file.endswith("/" + f)), None)
+            if source:
+                summary["source"] = {"file": source, "line": line}
         if not summary["valid"]:
             warnings.append(f"{p.name}: the shape is not a valid solid. Slicers may fail or print it wrong.")
         mesh, faces = tessellate_part(p.name, p.color, p.shape)

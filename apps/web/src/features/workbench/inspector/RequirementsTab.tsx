@@ -1,3 +1,5 @@
+import { toast } from "sonner";
+import { useWorkbench } from "../store";
 import { evaluateBuiltin } from "@infill/schemas/checks";
 import { useState } from "react";
 import { Check, CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleX, ClipboardCheck, Pencil, Plus, Trash2 } from "lucide-react";
@@ -16,7 +18,7 @@ import { useEditRequirements } from "@/api/projects";
 import { errorMessage } from "@/api/client";
 
 type Row = RequirementReport["items"][number];
-type Draft = { item?: Row; revision: number };
+type Draft = { item?: Row; revision: number; seq: number | null };
 const statuses = {
     pass: [CircleCheck, "Passed", "text-success"],
     fail: [CircleX, "Failed", "text-destructive"],
@@ -40,6 +42,8 @@ export function RequirementsTab({
     historical: boolean;
     selected?: string;
 }) {
+    const goTo = useWorkbench((s) => s.goTo);
+    const codeOpen = useWorkbench((s) => s.codeOpen);
     const edit = useEditRequirements(projectId);
     const [draft, setDraft] = useState<Draft | null>(null);
     const [removing, setRemoving] = useState<string | null>(null);
@@ -49,7 +53,7 @@ export function RequirementsTab({
     const busy = edit.isPending;
     function submit(change: RequirementAction) {
         edit.mutate(
-            { change, revision: draft?.revision ?? revision },
+            { change, version: draft ? draft.seq : (version?.seq ?? null), revision: draft?.revision ?? revision },
             {
                 onSuccess: () => {
                     setDraft(null);
@@ -66,9 +70,9 @@ export function RequirementsTab({
     return (
         <div className="text-xs">
             <div className="flex items-center justify-between gap-1 px-3 pt-3">
-                <h3 className="text-sm font-medium">{draft ? (draft.item ? "Edit requirement" : "New requirement") : "Requirements"}</h3>
+                <h3 className="text-sm font-medium">{draft ? (draft.item ? "Edit check" : "New check") : "Design checks"}</h3>
                 {!historical && !draft && (
-                    <Button size="xs" variant="outline" disabled={busy} onClick={() => open({ revision })}>
+                    <Button size="xs" variant="outline" disabled={busy} onClick={() => open({ revision, seq: version?.seq ?? null })}>
                         <Plus /> Add
                     </Button>
                 )}
@@ -88,6 +92,11 @@ export function RequirementsTab({
                         ))}
                     </div>
                 </div>
+            )}
+            {busy && (
+                <p role="status" className="px-3 py-1 text-muted-foreground">
+                    Updating checks…
+                </p>
             )}
             {edit.isError && (
                 <p className="p-3 text-destructive" role="alert">
@@ -136,15 +145,44 @@ export function RequirementsTab({
                             <div className="min-w-0 flex-1 space-y-1 wrap-anywhere">
                                 <div className="font-medium">{i.title}</div>
                                 <div className="text-muted-foreground">{checkLabel(c)}</div>
+                                {i.previousTarget && <p className="text-warning">Previously approved · {i.previousTarget}</p>}
                                 <div className={color}>
                                     {label}
                                     {r.actual != null && " · " + Number(r.actual.toPrecision(8)) + " " + unit}
-                                    {r.detail && " · " + r.detail}
+                                    {r.detail && " · " + (r.status === "error" && !codeOpen ? "Ask your agent to review this check." : r.detail)}
                                 </div>
+                                {(["fail", "error", "inconclusive"].includes(r.status) || i.approval) && (
+                                    <Button
+                                        size="xs"
+                                        variant="outline"
+                                        title="Copy a request to paste into your agent"
+                                        onClick={async () => {
+                                            const message = `Please investigate the check ${JSON.stringify(i.title)} in Infill project ${projectId} on v${version?.seq}. Use get_project and list_checks to compare with the latest version, preserve approved targets, and verify the result with a build.`;
+                                            try {
+                                                await navigator.clipboard.writeText(message);
+                                                toast.success("Copied. Paste this request into your agent.");
+                                            } catch {
+                                                toast.error("Could not copy the request.");
+                                            }
+                                        }}
+                                    >
+                                        Copy for agent
+                                    </Button>
+                                )}
                                 {r.regressionFrom && <p className="text-destructive">Passed on v{r.regressionFrom}</p>}
-                                {!i.confirmed && (
+                                {codeOpen && editable && i.source && (
+                                    <Button size="xs" variant="outline" onClick={() => goTo(i.source!.file, i.source!.line)}>
+                                        {i.source.file} · {i.source.line}
+                                    </Button>
+                                )}
+                                {i.approval === "removed" && editable && (
+                                    <Button size="xs" variant="outline" disabled={busy} onClick={() => submit({ action: "remove", id })}>
+                                        Accept removal
+                                    </Button>
+                                )}
+                                {!i.confirmed && i.approval !== "removed" && r.status !== "error" && (
                                     <div className="flex items-center gap-2 text-muted-foreground">
-                                        Agent proposal{" "}
+                                        {i.approval === "changed" ? "Approved check changed" : "Agent proposal"}
                                         {editable && (
                                             <Button size="xs" variant="outline" disabled={busy} onClick={() => submit({ action: "confirm", id })}>
                                                 <Check /> Confirm
@@ -188,14 +226,14 @@ export function RequirementsTab({
                                     </div>
                                 )}
                             </div>
-                            {editable && (
+                            {editable && c.kind !== "python" && (!i.source || i.source.expression) && (
                                 <div className="flex text-muted-foreground">
                                     <Button
                                         size="icon-xs"
                                         variant="ghost"
                                         aria-label={"Edit " + i.title}
                                         disabled={busy}
-                                        onClick={() => open({ revision, item: i })}
+                                        onClick={() => open({ revision, item: i, seq: version?.seq ?? null })}
                                     >
                                         <Pencil />
                                     </Button>
@@ -214,7 +252,7 @@ export function RequirementsTab({
 const field = "mt-1 block h-8 w-full min-w-0 border bg-background px-2 text-xs text-foreground focus-visible:outline-ring";
 type Metric = keyof typeof measurements | keyof typeof rules | "manual";
 function metricOf(check?: RequirementCheck): Metric {
-    if (!check) return "width";
+    if (!check || check.kind === "python") return "width";
     if (check.kind === "measure") return check.metric;
     if (check.kind === "rule") return check.rule;
     return check.kind;

@@ -1,3 +1,6 @@
+import { useWorkbench } from "./store";
+import { CodeXml } from "lucide-react";
+import { MOD_KEY } from "@/lib/platform";
 // What used to be the editor's top bar, now inside the side panels so the stage gets the window's full height:
 // the project on the left, sharing on top of the right, export at the bottom of the right.
 import { useRef, useState } from "react";
@@ -23,6 +26,7 @@ import { DeleteProjectDialog } from "@/features/projects/DeleteProjectDialog";
 
 /** The top of the left panel: the way back and the project. As tall as the bar atop the right panel, so the two line up. */
 export function ProjectHeader({ project }: { project: ProjectDetail }) {
+    const open = useWorkbench((s) => s.setCodeOpen);
     const { data: projects } = useSuspenseQuery(projectListQuery);
     const [deleting, setDeleting] = useState(false);
     const [renaming, setRenaming] = useState(false);
@@ -79,6 +83,11 @@ export function ProjectHeader({ project }: { project: ProjectDetail }) {
                         >
                             <Pencil /> Rename
                         </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => open(true)}>
+                            <CodeXml />
+                            Code workspace<span className="ml-auto text-xs text-muted-foreground">{MOD_KEY}E</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
                         <DropdownMenuItem variant="destructive" onClick={() => setDeleting(true)}>
                             <Trash2 /> Delete project
                         </DropdownMenuItem>

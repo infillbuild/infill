@@ -80,15 +80,20 @@ try {
         await historyTab(page).getByText("v2", { exact: true }).waitFor();
     });
 
-    await step("create a dimensional check without rebuilding and see the result in MCP", async () => {
+    await step("create checks visually and see Python source and results in MCP", async () => {
         await page.getByRole("tab", { name: /Checks/ }).click();
         await page.getByRole("button", { name: "Add", exact: true }).click();
         await page.getByLabel("Target mm").fill("1");
         await page.getByLabel("Name (optional)").fill("Fits shelf");
         await page.getByRole("button", { name: "Add check" }).click();
         await page.getByText("0 of 1 passed").waitFor({ timeout: 5000 });
-        const report = await callText("list_requirements", { project: projectId });
-        if (!report.includes("FAIL") || !report.includes("Fits shelf") || (await latestSeq()) !== 2) throw new Error(report);
+        const report = await callText("list_checks", { project: projectId });
+        if (
+            !report.includes("FAIL") ||
+            !report.includes("Fits shelf") ||
+            !(await callText("view", { project: projectId, path: "checks.py" })).includes("check.width")
+        )
+            throw new Error(report);
         await page.getByRole("button", { name: "Edit Fits shelf" }).click();
         await page.getByRole("button", { name: "Keep this value" }).click();
         await page.getByText("Passes on this version").waitFor({ timeout: 5000 });
@@ -97,7 +102,9 @@ try {
         await page.getByRole("button", { name: "Remove Fits shelf" }).click();
         await page.getByRole("button", { name: "Remove check" }).click();
         await page.getByRole("button", { name: "Print without supports" }).waitFor({ timeout: 5000 });
-        await callText("propose_requirements", { project: projectId, items: [{ title: "Try a real screw", check: { kind: "manual" } }] });
+        const revision = (await rest("GET", `/api/projects/${projectId}`)).revision;
+        await callText("create", { project: projectId, revision, path: "checks.py", file_text: "from infill import check\ncheck.manual('Try a real screw')" });
+        await callText("build", { project: projectId, render: false, summary: "Manual check" });
         await page.getByRole("button", { name: "Confirm", exact: true }).click({ timeout: 5000 });
         await page.getByText("Agent proposal").waitFor({ state: "hidden" });
         await page.getByRole("button", { name: "Pass", exact: true }).click();
@@ -167,9 +174,19 @@ try {
 
     await step("code panel: edit and save builds a version", async () => {
         const before = await latestSeq();
-        await page.getByRole("button", { name: "Code", exact: true }).click();
+        if (await page.getByRole("region", { name: "Code workspace" }).count()) throw new Error("Code opened without request");
+        await page.getByRole("button", { name: "Project menu" }).click();
+        await page.getByRole("menuitem", { name: /Code workspace/ }).click();
         const editor = page.locator('[data-testid="code-editor"] .monaco-editor');
         await editor.waitFor({ timeout: 20_000 });
+        await page.getByRole("button", { name: "Maximize workspace" }).click();
+        await page.getByRole("button", { name: "Restore workspace" }).click();
+        await page.getByRole("button", { name: "Dock right" }).click();
+        await page.getByRole("button", { name: "Dock below" }).click();
+        await page.getByRole("tab", { name: /Checks/ }).click();
+        await page.getByRole("button", { name: /checks\.py ·/ }).click();
+        await page.getByRole("tab", { name: "checks.py" }).waitFor({ timeout: 5000 });
+        await page.getByRole("tab", { name: "model.py" }).click();
         await editor.click();
         await page.keyboard.press(process.platform === "darwin" ? "Meta+End" : "Control+End");
         await page.keyboard.type("\n# edited by ui smoke\n");
@@ -183,11 +200,24 @@ try {
         await page.getByText("v1", { exact: true }).click();
         await page.getByText("Viewing v1").waitFor();
         await page.getByRole("button", { name: "Back to latest" }).click();
-        await page.getByRole("button", { name: "Save" }).click({ timeout: 5000 });
+        await page.getByRole("button", { name: "Save", exact: true }).click({ timeout: 5000 });
+        await page.getByText("Saved", { exact: true }).waitFor({ timeout: 5000 });
+        if ((await latestSeq()) !== before) throw new Error("Save ran a build");
+        await page.getByRole("button", { name: "Compare with last build" }).click();
+        await page.getByTestId("file-comparison").waitFor({ timeout: 5000 });
+        await page.getByRole("button", { name: "Compare with last build" }).click();
+        await page.getByRole("button", { name: "Build", exact: true }).click();
         await page.getByText(`Saved as v${before + 1}`).waitFor({ timeout: 60_000 });
         const detail = await rest("GET", `/api/projects/${projectId}`);
         if (!detail.files["components/sizes.py"]?.includes("width = 10")) throw new Error("New module was not saved");
         if (!detail.files["model.py"].includes("# edited by ui smoke")) throw new Error("History lost the draft");
+        await page.getByRole("button", { name: "Rename or move file" }).click();
+        await page.getByLabel("File path").fill("components/limits.py");
+        await page.getByRole("button", { name: "Move file", exact: true }).click();
+        await page.getByRole("tab", { name: "components/limits.py" }).waitFor({ timeout: 5000 });
+        page.once("dialog", (dialog) => void dialog.accept());
+        await page.getByRole("button", { name: "Delete file" }).click();
+        await page.getByRole("tab", { name: "components/limits.py" }).waitFor({ state: "detached", timeout: 5000 });
         await page.getByRole("button", { name: "Close the code" }).click();
     });
 

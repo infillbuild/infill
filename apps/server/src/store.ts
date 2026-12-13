@@ -266,17 +266,26 @@ export class Store {
 
     async spec(projectId: string): Promise<Spec> {
         const row = await this.db.selectFrom("projects").select("requirements").where("id", "=", projectId).executeTakeFirstOrThrow();
-        return row.requirements ? JSON.parse(row.requirements) : { revision: 0, items: [], reviews: {} };
+        return { revision: 0, reviews: {}, approvals: {}, ...(row.requirements ? JSON.parse(row.requirements) : {}) };
     }
 
-    async saveSpec(projectId: string, spec: Spec, change?: { userId: string; text: string }) {
+    async saveSpec(projectId: string, spec: Spec, change?: { userId: string; text: string }, update?: Record<string, string>) {
         await this.db.transaction().execute(async (trx) => {
             await trx
                 .updateTable("projects")
                 .set({ requirements: JSON.stringify(spec) })
                 .where("id", "=", projectId)
                 .execute();
-            if (change) await this.addChange(projectId, change.userId, "requirements", change.text, trx);
+            if (change && update) {
+                for (const [path, content] of Object.entries(update)) await this.putFile(projectId, path, content, trx);
+                await this.setLastEdit(projectId, "user", change.userId, trx);
+                await trx
+                    .updateTable("projects")
+                    .set({ revision: sql<number>`revision + 1` })
+                    .where("id", "=", projectId)
+                    .execute();
+            }
+            if (change) await this.addChange(projectId, change.userId, update ? "code" : "requirements", change.text, trx);
         });
     }
 

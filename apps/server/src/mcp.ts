@@ -2,15 +2,7 @@ import { formatRequirements } from "./requirements.ts";
 import type { FastifyBaseLogger } from "fastify";
 import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import {
-    RequirementInputSchema,
-    type RequirementReport,
-    bambuStudioLink,
-    describeProfile,
-    type EntityDescriptor,
-    type EntityMatch,
-    type ProjectSummary,
-} from "@infill/schemas";
+import { type RequirementReport, bambuStudioLink, describeProfile, type EntityDescriptor, type EntityMatch, type ProjectSummary } from "@infill/schemas";
 import type { DisplayOptions, RenderView, ViewName } from "@infill/scene";
 import { config } from "./config.ts";
 import { DOC_TOPICS, DOCS, docsIndex } from "./docs.ts";
@@ -23,7 +15,6 @@ import { numbered, UserFacingError, type BuildOutcome, type ResolvedLink, type W
 
 type Content = CallToolResult["content"][number];
 
-const proposalBatch = z.array(RequirementInputSchema).min(1).max(30);
 const revisionArg = z.number().int().nonnegative().describe("Working revision from view or your last edit. On conflict read the file again.");
 const viewArg = z.enum(["iso", "front", "back", "top", "bottom", "right", "left"]);
 
@@ -73,7 +64,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             let structuredContent: CallToolResult["structuredContent"];
             const call: Call = {
                 report: (requirements) => {
-                    structuredContent = { requirements };
+                    structuredContent = { checks: requirements };
                 },
                 project: async (ref) => {
                     const p = await ws.resolveProject(user, ref);
@@ -129,12 +120,11 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
         {
             name: z.string().describe("Human-readable project name, e.g. 'Pipe bracket 32 mm'."),
             model: z.string().optional().describe("Full contents of model.py."),
-            requirements: proposalBatch.optional().describe("Optional proposed constraints to check from the first build. Skip for quick sketches."),
+            checks: z.string().optional().describe("Optional checks.py source. See docs(inspection) for examples."),
         },
-        async ({ name, model, requirements }, call) => {
-            const project = await ws.createProject(user, name, model);
+        async ({ name, model, checks }, call) => {
+            const project = await ws.createProject(user, name, model, checks);
             call.touch(project.id);
-            if (requirements) call.report(await ws.proposeRequirements(project.id, requirements));
             await ws.activity(user, project.id, "create_project", name);
             const outcome = await ws.build(user, project.id, model ? "Initial model" : "Starter model", "agent");
             if (outcome.version?.requirements?.items.length) call.report(outcome.version.requirements);
@@ -150,7 +140,8 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
         async ({ project }, call) => {
             const p = await call.project(project);
             await ws.activity(user, p.id, "get_project", p.name);
-            const files = Object.keys(await ws.files(p.id));
+            const working = await ws.files(p.id);
+            const files = Object.keys(working);
             const latest = p.latestVersion ? await ws.version(p.id) : null;
             const profile = await ws.projectProfile(p.id);
             const lines = [
@@ -160,6 +151,11 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             ];
             if (latest) {
                 lines.push(`Latest version: v${latest.seq} "${latest.summary}"`);
+                const changed = [...new Set([...files, ...Object.keys(latest.files)])].filter((file) => working[file] !== latest.files[file]);
+                if (changed.length)
+                    lines.push(
+                        "Unbuilt changes in " + changed.join(", ") + ". The geometry and check results below describe the last build. Use view before editing.",
+                    );
                 lines.push(formatParts(latest.parts));
             } else lines.push("No successful build yet.");
             const report = await ws.requirements(p.id);
@@ -172,24 +168,12 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
     );
 
     tool(
-        "list_requirements",
+        "list_checks",
         "Current targets and results on the latest saved geometry, including proposals, manual reviews and regressions. Pass version to read the original build snapshot instead.",
         { project: projectArg, version: z.number().int().positive().optional() },
         async ({ project, version }, call) => {
             const p = await call.project(project);
             const report = await ws.requirements(p.id, version);
-            call.report(report);
-            return formatRequirements(report);
-        },
-    );
-
-    tool(
-        "propose_requirements",
-        'Add optional project constraints in one batch. Identical proposals are ignored. Example item: {"title":"Fits shelf","check":{"kind":"measure","metric":"width","target":{"op":"lte","value":120}}}. Dimensions in mm, assembly axes XYZ or a named part in model coordinates. Equality requires tolerance. Supports requires none. Use manual for physical checks. Users control confirmation, edits, removal and reviews.',
-        { project: projectArg, items: proposalBatch },
-        async ({ project, items }, call) => {
-            const p = await call.project(project);
-            const report = await ws.proposeRequirements(p.id, items);
             call.report(report);
             return formatRequirements(report);
         },
@@ -285,7 +269,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
 
     tool(
         "build",
-        "Run model.py, save a version if it succeeds, and update the browser. Returns errors with line numbers; a headline (OK, OK with N warnings, CHECKS INCOMPLETE, PROBLEMS); each part checked in its print orientation (size, fits build volume, supports, thinnest wall, locations in model coordinates); instances with position, rotation and bounds; a verdict per joint; the plates; parameters; and a 4-view render of the assembly (iso + orthographic front/top/right), plus plate 1 when it looks different. Call after each batch of edits.",
+        "Run model.py, save a version if it succeeds, run checks.py and checks/*.py, and update the browser. Inspect structuredContent.checks for failed, stale or changed approvals even when CAD succeeded. Returns errors with line numbers; a headline (OK, OK with N warnings, CHECKS INCOMPLETE, PROBLEMS); each part checked in its print orientation (size, fits build volume, supports, thinnest wall, locations in model coordinates); instances with position, rotation and bounds; a verdict per joint; the plates; parameters; and a 4-view render of the assembly (iso + orthographic front/top/right), plus plate 1 when it looks different. Call after each batch of edits.",
         {
             summary: z
                 .string()
@@ -719,6 +703,7 @@ function formatPart(p: BuildOutcome["result"]["parts"][number], showMaterial: bo
     }
     if (p.thinnestWall != null) facts.push(`thinnest wall ${p.thinnestWall.toFixed(2)} mm (min ${(p.minWall ?? 0.8).toFixed(2)})`);
     if (showMaterial) facts.push(p.material);
+    if (p.source) facts.push("defined at " + p.source.file + ":" + p.source.line);
     return `- ${p.name} ${count}: ${facts.join("; ")}`;
 }
 
