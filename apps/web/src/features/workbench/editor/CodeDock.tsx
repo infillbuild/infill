@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Maximize2, Minimize2, X } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { readStored, writeStored } from "@/lib/storage";
 import { Button } from "@infill/ui/components/button";
 import { useWorkbench } from "../store";
@@ -23,15 +24,16 @@ export function CodeDock({ children, visible, historical }: { children: ReactNod
         <section
             ref={dock}
             aria-label="Code workspace"
-            className={
+            className={cn(
+                "dark bg-card text-card-foreground scheme-dark",
                 !visible
                     ? "hidden"
                     : historical
-                      ? "relative h-11 shrink-0 border-t bg-card"
+                      ? "relative h-11 shrink-0 border-t"
                       : full
-                        ? "fixed inset-0 z-50 flex flex-col bg-card"
-                        : "relative flex h-[min(var(--dock),max(220px,100dvh_-_300px))] shrink-0 flex-col border-t bg-card"
-            }
+                        ? "fixed inset-0 z-50 flex flex-col"
+                        : "relative flex h-[min(var(--dock),max(220px,100dvh_-_300px))] shrink-0 flex-col border-t",
+            )}
             style={{ "--dock": size + "px" } as React.CSSProperties}
         >
             {!historical && !full && (

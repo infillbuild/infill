@@ -6,6 +6,7 @@ export function Comparison({ m, original, modified }: { m: typeof monaco; origin
     useEffect(() => {
         const before = m.editor.createModel(original, modified.getLanguageId());
         const diff = m.editor.createDiffEditor(host.current!, {
+            theme: "infill-dark",
             automaticLayout: true,
             readOnly: true,
             renderSideBySide: false,

@@ -1,7 +1,6 @@
 import { useBlocker } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { BuildError, ProjectDetail } from "@infill/schemas";
-import type { Theme } from "@infill/scene";
 import { AlertCircle, Check, GitCompareArrows, PanelLeft, ListChecks, Play, Save, TriangleAlert, X } from "lucide-react";
 import { ApiError, errorMessage } from "@/api/client";
 import { projectQuery } from "@/api/projects";
@@ -35,19 +34,7 @@ type Status = { kind: "saving" } | { kind: "saved"; text: string } | { kind: "er
  * the editor is read-only (and shows the agent's edits live) until the user takes over. Each file remembers the
  * server text it was loaded from, so an edit that would overwrite someone else's change is caught.
  */
-export function CodeEditor({
-    project,
-    theme,
-    buildError,
-    now,
-    visible,
-}: {
-    visible: boolean;
-    project: ProjectDetail;
-    theme: Theme;
-    buildError: BuildError | null;
-    now: number;
-}) {
+export function CodeEditor({ project, buildError, now, visible }: { visible: boolean; project: ProjectDetail; buildError: BuildError | null; now: number }) {
     const host = useRef<HTMLDivElement>(null);
     const [m, setMonaco] = useState<MonacoApi | null>(null);
     const editor = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
@@ -167,10 +154,11 @@ export function CodeEditor({
         };
     }, []);
 
-    // Create the editor once Monaco is loaded. (Its theme is set by the effect after this one.)
+    // Create the editor once Monaco is loaded.
     useEffect(() => {
         if (!m || !host.current) return;
         const ed = m.editor.create(host.current, {
+            theme: "infill-dark",
             automaticLayout: true,
             glyphMargin: true,
             fontSize: 13,
@@ -195,10 +183,6 @@ export function CodeEditor({
             baseMap.clear();
         };
     }, [m]);
-
-    useEffect(() => {
-        m?.editor.setTheme(theme === "dark" ? "infill-dark" : "infill-light");
-    }, [m, theme]);
 
     function addFile() {
         if (!m || locked || !newFile) return;

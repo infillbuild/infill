@@ -448,7 +448,6 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
                         <CodeEditor
                             visible={codeOpen && !panelsHidden && !viewingSeq}
                             project={project}
-                            theme={theme}
                             buildError={build.state === "failed" && build.revision === project.revision ? build.error : null}
                             now={now}
                         />
