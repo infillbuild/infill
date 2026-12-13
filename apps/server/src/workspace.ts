@@ -12,6 +12,8 @@ import {
     type EntityMatch,
     type EntityRef,
     type LinkRecord,
+    MeshPayloadSchema,
+    type MeshPayload,
     type PrinterProfile,
     type ProjectDetail,
     type ProjectListItem,
@@ -48,6 +50,7 @@ export class ConflictError extends UserFacingError {
 
 /** The agent is mid-change; the user has to take over first. */
 export class LockedError extends UserFacingError {}
+export class RevisionConflictError extends UserFacingError {}
 
 export type ResolvedLink = {
     link: LinkRecord;
@@ -72,11 +75,13 @@ const MAX_UNDO = 50;
  * Methods that act for someone take the user first. Methods that take only a project id expect a project the caller
  * has already resolved with resolveProject, which is the access check.
  *
- * A project has one mutation queue, including takeovers, printer changes and builds.
- * Reads remain available while CAD runs. No database transaction spans worker execution.
+ * Builds serialize per project. Acquire the file queue inside the build queue to apply
+ * edits and capture the inputs together. Release it before running CAD so an agent
+ * can read and edit the next revision. Never acquire the queues in reverse order.
  */
 export class Workspace {
     private undo = new Map<string, string[]>();
+    private fileLocks = new Map<string, Promise<unknown>>();
     private locks = new Map<string, Promise<unknown>>();
 
     readonly exports: Exports;
@@ -156,19 +161,20 @@ export class Workspace {
     }
 
     async versionSummary(projectId: string, seq: number) {
-        const { files: _files, overrides: _overrides, geometryDigest: _digest, ...summary } = await this.version(projectId, seq);
+        const { files: _files, overrides: _overrides, geometryDigest: _digest, savedPlates: _plates, ...summary } = await this.version(projectId, seq);
         return summary;
     }
 
-    private async requireRevision(projectId: string, expected: number) {
+    private async requireRevision(projectId: string, expected: number, author: Author = "agent") {
         const { revision } = await this.store.workingState(projectId);
-        if (revision !== expected)
-            throw new UserFacingError(`Stale revision ${expected}. Current revision is ${revision}. Use view and reapply your edit to the current files.`);
+        if (revision === expected) return;
+        if (author === "user") throw new RevisionConflictError("The project files changed. Review the latest files before trying again.");
+        throw new UserFacingError(`Stale revision ${expected}. Current revision is ${revision}. Use view and reapply your edit to the current files.`);
     }
 
     /** The revision and file must describe the same read. */
     snapshot(projectId: string, path: string) {
-        return this.withLock(projectId, async () => {
+        return this.withFiles(projectId, async () => {
             const { revision } = await this.store.workingState(projectId);
             const content = path === "/" || path === "." || !path ? Object.keys(await this.files(projectId)).join("\n") : await this.readFile(projectId, path);
             return { revision, content };
@@ -194,18 +200,20 @@ export class Workspace {
      */
     deleteProject(projectId: string): Promise<ProjectSummary> {
         // Wait for an in-flight build of this project, so it can't write a version after the delete.
-        return this.withLock(projectId, async () => {
-            const project = await this.store.getProject(projectId);
-            if (!project) throw new NotFoundError(`No project "${projectId}".`);
-            const to = await this.audience(projectId);
-            await this.store.deleteProject(projectId);
-            await this.exports.removeProject(projectId);
-            this.geometry.discard(projectId);
-            this.clearUndo(projectId);
-            events.emit({ type: "project.deleted", projectId }, to);
-            events.emit({ type: "projects.changed" }, to);
-            return project;
-        });
+        return this.withLock(projectId, () =>
+            this.withFiles(projectId, async () => {
+                const project = await this.store.getProject(projectId);
+                if (!project) throw new NotFoundError(`No project "${projectId}".`);
+                const to = await this.audience(projectId);
+                await this.store.deleteProject(projectId);
+                await this.exports.removeProject(projectId);
+                this.geometry.discard(projectId);
+                this.clearUndo(projectId);
+                events.emit({ type: "project.deleted", projectId }, to);
+                events.emit({ type: "projects.changed" }, to);
+                return project;
+            }),
+        );
     }
 
     // -- printer profile --------------------------------------------------------
@@ -237,7 +245,7 @@ export class Workspace {
      * whether it was a change, after which the caller rebuilds the project (rebuildForProfile).
      */
     async setProjectProfile(user: User, projectId: string, printerId: string, materialId: string): Promise<{ profile: PrinterProfile; changed: boolean }> {
-        return this.withLock(projectId, async () => {
+        return this.withFiles(projectId, async () => {
             assertKnown(printerId, materialId);
             const before = await this.projectProfile(projectId);
             const profile = makeProfile(printerId, materialId);
@@ -261,9 +269,13 @@ export class Workspace {
      */
     rebuildForProfile(user: User, projectId: string): Promise<BuildOutcome | null> {
         return this.withLock(projectId, async () => {
-            if (!(await this.store.getProject(projectId)) || !(await this.store.latestSeq(projectId)) || (await this.editLock(projectId))) return null;
-            const p = await this.projectProfile(projectId);
-            const outcome = await this.buildNow(user, projectId, `Rebuilt for ${p.printer.name} · ${p.material.name}`, "user");
+            const input = await this.withFiles(projectId, async () => {
+                if (!(await this.store.getProject(projectId)) || !(await this.store.latestSeq(projectId)) || (await this.editLock(projectId))) return null;
+                return this.capture(projectId);
+            });
+            if (!input) return null;
+            const p = input.profile;
+            const outcome = await this.buildNow(input, `Rebuilt for ${p.printer.name} · ${p.material.name}`, "user");
             // The agent doesn't see this build's result, so it hears what the new printer broke (a part too big for its bed).
             const problems = outcome.version ? outcome.result.problems : [];
             const detail = problems.length ? `PROBLEMS:\n${problems.map((x) => `- ${x}`).join("\n")}` : "";
@@ -287,7 +299,7 @@ export class Workspace {
     }
 
     writeFile(user: User, projectId: string, filePath: string, content: string, by: Author, revision: number): Promise<void> {
-        return this.withLock(projectId, async () => {
+        return this.withFiles(projectId, async () => {
             await this.requireRevision(projectId, revision);
             await this.writeFileNow(user, projectId, filePath, content, by);
         });
@@ -312,7 +324,7 @@ export class Workspace {
         by: Author,
         revision: number,
     ): Promise<{ content: string; line: number }> {
-        return this.withLock(projectId, async () => {
+        return this.withFiles(projectId, async () => {
             await this.requireRevision(projectId, revision);
             const p = normalizePath(filePath);
             const content = await this.readFile(projectId, p);
@@ -345,7 +357,7 @@ export class Workspace {
         by: Author,
         revision: number,
     ): Promise<{ content: string; line: number }> {
-        return this.withLock(projectId, async () => {
+        return this.withFiles(projectId, async () => {
             await this.requireRevision(projectId, revision);
             const p = normalizePath(filePath);
             const content = await this.readFile(projectId, p);
@@ -361,7 +373,7 @@ export class Workspace {
     }
 
     undoEdit(user: User, projectId: string, filePath: string, by: Author, revision: number): Promise<string> {
-        return this.withLock(projectId, async () => {
+        return this.withFiles(projectId, async () => {
             await this.requireRevision(projectId, revision);
             const p = normalizePath(filePath);
             const stack = this.undo.get(`${projectId}:${p}`);
@@ -394,7 +406,7 @@ export class Workspace {
 
     /** The user takes over editing from the agent. Its unbuilt edits stay in the files. */
     async takeOver(user: User, projectId: string): Promise<void> {
-        return this.withLock(projectId, async () => {
+        return this.withFiles(projectId, async () => {
             if (!(await this.editLock(projectId))) return;
             const changed = await this.unbuiltPaths(projectId);
             await this.store.setLastEdit(projectId, "user", user.id);
@@ -443,9 +455,11 @@ export class Workspace {
     /** Slider release: rewrite the param() default in the code and build a version authored by the user. */
     setParam(user: User, projectId: string, name: string, value: unknown): Promise<BuildOutcome & { old: unknown }> {
         return this.withLock(projectId, async () => {
-            await this.assertUnlocked(projectId);
+            const { files, revision } = await this.withFiles(projectId, async () => {
+                await this.assertUnlocked(projectId);
+                return this.capture(projectId);
+            });
 
-            const files = await this.store.getFiles(projectId);
             let edit;
             try {
                 edit = await this.geometry.setParamDefault(projectId, files, name, value);
@@ -453,10 +467,15 @@ export class Workspace {
                 throw new UserFacingError(err instanceof Error ? err.message : String(err));
             }
             const changed = edit.content !== files[edit.path];
-            if (changed) await this.writeFileNow(user, projectId, edit.path, edit.content, "user");
-            if (!changed) return { ...(await this.buildNow(user, projectId, `Set ${name} to ${edit.newText}`, "user")), old: edit.old };
+            const input = await this.withFiles(projectId, async () => {
+                await this.requireRevision(projectId, revision, "user");
+                await this.assertUnlocked(projectId);
+                if (changed) await this.writeFileNow(user, projectId, edit.path, edit.content, "user");
+                return this.capture(projectId);
+            });
+            if (!changed) return { ...(await this.buildNow(input, `Set ${name} to ${edit.newText}`, "user")), old: edit.old };
             const change = `${name} ${edit.oldText} → ${edit.newText}${await this.paramUnit(projectId, name)}`;
-            const outcome = await this.buildNow(user, projectId, `Set ${change}`, "user");
+            const outcome = await this.buildNow(input, `Set ${change}`, "user");
             await this.recordHumanBuild(user, projectId, "param", `set param ${change} (${edit.path} line ${edit.line})`, outcome);
             return { ...outcome, old: edit.old };
         });
@@ -468,36 +487,43 @@ export class Workspace {
      */
     saveFiles(user: User, projectId: string, edits: { path: string; content: string; base: string | null }[], force = false): Promise<BuildOutcome> {
         return this.withLock(projectId, async () => {
-            await this.assertUnlocked(projectId);
-            const normalized = edits.map((e) => ({ ...e, path: normalizePath(e.path) }));
-            if (new Set(normalized.map((e) => e.path)).size !== normalized.length) throw new UserFacingError("Each file may appear only once per save.");
-            const changes: string[] = [];
-            const diffs: string[] = [];
-            const pending: Record<string, string> = {};
-            const current = await this.store.getFiles(projectId);
-            // Check every file before writing any, so a conflict never leaves a half-applied save.
-            for (const e of normalized) {
-                const now = current[e.path] ?? null;
-                if (!force && now !== e.base) throw new ConflictError(`${e.path} changed while you were editing it.`, e.path, now ?? "");
-            }
-            for (const e of normalized) {
-                const p = e.path;
-                const now = current[p] ?? null;
-                if (now === e.content) continue;
-                const hunks = diffLines(now ?? "", e.content);
-                changes.push(now === null ? `created ${p}` : `edited ${p} ${changedRanges(hunks)}`);
-                const d = now === null ? null : compactDiff(hunks);
-                if (d) diffs.push(edits.length > 1 ? `${p}\n${d}` : d);
-                pending[p] = e.content;
-            }
-            if (changes.length) {
-                await this.store.commitFiles(projectId, pending, "user", user.id);
-                this.clearUndo(projectId);
-                events.emit({ type: "project.changed", projectId }, await this.audience(projectId));
-            }
-            const summary = changes.length ? capitalize(changes.join(", ")) : "Rebuilt";
-            const outcome = await this.buildNow(user, projectId, summary, "user");
-            if (changes.length) await this.recordHumanBuild(user, projectId, "code", changes.join(", "), outcome, diffs.join("\n"));
+            const {
+                input,
+                changes: editsMade,
+                diffs: editDiffs,
+            } = await this.withFiles(projectId, async () => {
+                await this.assertUnlocked(projectId);
+                const normalized = edits.map((e) => ({ ...e, path: normalizePath(e.path) }));
+                if (new Set(normalized.map((e) => e.path)).size !== normalized.length) throw new UserFacingError("Each file may appear only once per save.");
+                const changes: string[] = [];
+                const diffs: string[] = [];
+                const pending: Record<string, string> = {};
+                const current = await this.store.getFiles(projectId);
+                // Check every file before writing any, so a conflict never leaves a half-applied save.
+                for (const e of normalized) {
+                    const now = current[e.path] ?? null;
+                    if (!force && now !== e.base) throw new ConflictError(`${e.path} changed while you were editing it.`, e.path, now ?? "");
+                }
+                for (const e of normalized) {
+                    const p = e.path;
+                    const now = current[p] ?? null;
+                    if (now === e.content) continue;
+                    const hunks = diffLines(now ?? "", e.content);
+                    changes.push(now === null ? `created ${p}` : `edited ${p} ${changedRanges(hunks)}`);
+                    const d = now === null ? null : compactDiff(hunks);
+                    if (d) diffs.push(edits.length > 1 ? `${p}\n${d}` : d);
+                    pending[p] = e.content;
+                }
+                if (changes.length) {
+                    await this.store.commitFiles(projectId, pending, "user", user.id);
+                    this.clearUndo(projectId);
+                    events.emit({ type: "project.changed", projectId }, await this.audience(projectId));
+                }
+                return { input: await this.capture(projectId), changes, diffs };
+            });
+            const summary = editsMade.length ? capitalize(editsMade.join(", ")) : "Rebuilt";
+            const outcome = await this.buildNow(input, summary, "user");
+            if (editsMade.length) await this.recordHumanBuild(user, projectId, "code", editsMade.join(", "), outcome, editDiffs.join("\n"));
             return outcome;
         });
     }
@@ -532,15 +558,39 @@ export class Workspace {
         return changes;
     }
 
-    /** Pre-fingerprint versions have only the original mesh to compare against.
-     * Never silently substitute a different solid when reproducing a historical build. */
-    private async verifiedDigest(v: VersionRecord): Promise<string> {
-        if (v.geometryDigest) return v.geometryDigest;
+    /** Retry only when the worker rejected the digest before executing the requested operation.
+     * A changed packer may rearrange identical solids. Keep the original placement for full exports. */
+    private async verified<T>(v: VersionRecord, run: (digest: string, plates?: MeshPayload["plates"]) => Promise<T>): Promise<T> {
+        if (v.geometryDigest) {
+            try {
+                return await run(v.geometryDigest, v.savedPlates);
+            } catch (err) {
+                if (!(
+                    err instanceof WorkerError &&
+                    err.detail &&
+                    typeof err.detail === "object" &&
+                    "verifyMesh" in err.detail &&
+                    err.detail.verifyMesh === true
+                ))
+                    throw err;
+            }
+        }
         const mesh = await this.store.getMesh(v.projectId, v.seq);
+        const saved = mesh ? MeshPayloadSchema.parse(JSON.parse(mesh)) : null;
         const rebuilt = await this.geometry.build(v.projectId, v.files, v.overrides, v.profile);
-        if (!mesh || !rebuilt.ok || !rebuilt.geometryDigest || !isDeepStrictEqual(JSON.parse(mesh), rebuilt.mesh))
+        if (
+            !saved ||
+            !rebuilt.ok ||
+            !rebuilt.geometryDigest ||
+            !rebuilt.mesh ||
+            !isDeepStrictEqual(saved.parts, rebuilt.mesh.parts) ||
+            !isDeepStrictEqual(saved.instances, rebuilt.mesh.instances) ||
+            !isDeepStrictEqual(saved.bbox, rebuilt.mesh.bbox)
+        )
             throw new UserFacingError(`Cannot reproduce the saved mesh for v${v.seq}. Build a new version and review it first.`);
-        return rebuilt.geometryDigest;
+        const plates = isDeepStrictEqual(saved.plates, rebuilt.mesh.plates) ? undefined : saved.plates;
+        await this.store.rememberGeometry(v.projectId, v.seq, rebuilt.geometryDigest, plates);
+        return run(rebuilt.geometryDigest, plates);
     }
 
     // -- links ----------------------------------------------------------------------
@@ -548,7 +598,7 @@ export class Workspace {
     async describe(user: User, projectId: string, seq: number, entities: EntityRef[]): Promise<EntityDescriptor[]> {
         const v = await this.version(projectId, seq);
         try {
-            return await this.geometry.describe(projectId, v.files, v.overrides, v.profile, entities, await this.verifiedDigest(v));
+            return await this.verified(v, (digest) => this.geometry.describe(projectId, v.files, v.overrides, v.profile, entities, digest));
         } catch (err) {
             const e = workerFailure(err);
             throw new UserFacingError(`Could not describe the selection: ${e.message}`);
@@ -588,30 +638,25 @@ export class Workspace {
         const latest = await this.version(link.projectId);
         if (latest.seq === link.seq) return { link, latest, matches: null };
         try {
-            const matches = await this.geometry.match(
-                link.projectId,
-                latest.files,
-                latest.overrides,
-                latest.profile,
-                link.entities,
-                await this.verifiedDigest(latest),
+            const matches = await this.verified(latest, (digest) =>
+                this.geometry.match(link.projectId, latest.files, latest.overrides, latest.profile, link.entities, digest),
             );
-            // Positional names (Leg #2) can silently switch to a different copy on reorder.
-            // Only stable, explicitly named copies may move without reconfirmation.
-            const numberedCopies = link.entities.some((e) => e.instance?.startsWith(e.part + " #"));
-            if (numberedCopies) {
+            // A numbered copy may move normally as parameters change. Flag possible
+            // renumbering only if another copy now occupies its previous pose.
+            if (link.entities.some((e) => e.instance?.startsWith(e.part + " #"))) {
                 const original = await this.version(link.projectId, link.seq);
                 for (const [index, entity] of link.entities.entries()) {
-                    if (!entity.instance?.startsWith(entity.part + " #")) continue;
+                    const match = matches[index];
+                    if (!match?.current || !entity.instance?.startsWith(entity.part + " #")) continue;
                     const before = original.instances.find((i) => i.part === entity.part && i.name === entity.instance);
-                    const after = latest.instances.find((i) => i.part === entity.part && i.name === entity.instance);
-                    if (before && after && (!isDeepStrictEqual(before.position, after.position) || !isDeepStrictEqual(before.rotation, after.rotation))) {
-                        matches[index] = {
-                            status: "missing",
-                            current: null,
-                            ambiguous: true,
-                            note: `${entity.instance} moved or was renumbered. Confirm the copy with the user.`,
-                        };
+                    if (!before) continue;
+                    const samePose = (i: typeof before) =>
+                        i.part === entity.part &&
+                        i.position.every((x, k) => Math.abs(x - before.position[k]!) < 0.001) &&
+                        i.rotation.every((x, k) => Math.abs(x - before.rotation[k]!) < 0.01);
+                    if (!latest.instances.some((i) => i.name === entity.instance && samePose(i)) && latest.instances.some(samePose)) {
+                        match.ambiguous = true;
+                        match.note += ". Another copy occupies the original position. Confirm the copy before editing.";
                     }
                 }
             }
@@ -629,18 +674,25 @@ export class Workspace {
 
     // -- builds and versions --------------------------------------------------
 
-    build(user: User, projectId: string, summary: string, author: Author): Promise<BuildOutcome> {
+    build(_user: User, projectId: string, summary: string, author: Author): Promise<BuildOutcome> {
         return this.withLock(projectId, async () => {
-            // A build queued behind a delete must not recreate the project's data.
-            if (!(await this.store.getProject(projectId))) throw new NotFoundError(`No project "${projectId}". It may have been deleted.`);
-            return this.buildNow(user, projectId, summary, author);
+            const input = await this.withFiles(projectId, async () => {
+                if (!(await this.store.getProject(projectId))) throw new NotFoundError(`No project "${projectId}". It may have been deleted.`);
+                return this.capture(projectId);
+            });
+            return this.buildNow(input, summary, author);
         });
     }
 
-    /** Build the working files for the project's printer and material. Callers hold the project lock. */
-    private async buildNow(user: User, projectId: string, summary: string, author: Author): Promise<BuildOutcome> {
-        const [files, profile, to] = await Promise.all([this.store.getFiles(projectId), this.projectProfile(projectId), this.audience(projectId)]);
-        const { revision } = await this.store.workingState(projectId);
+    /** Call with the file queue held. All inputs are detached from the working files. */
+    private async capture(projectId: string) {
+        const [files, profile, { revision }] = await Promise.all([this.files(projectId), this.projectProfile(projectId), this.store.workingState(projectId)]);
+        return { projectId, files, profile, revision };
+    }
+
+    private async buildNow(input: Awaited<ReturnType<Workspace["capture"]>>, summary: string, author: Author): Promise<BuildOutcome> {
+        const { projectId, files, profile, revision } = input;
+        const to = await this.audience(projectId);
         await this.store.setBuildStatus(projectId, { state: "building", revision, startedAt: new Date().toISOString() });
         events.emit({ type: "build.started", projectId }, to);
         let outcome: BuildOutcome;
@@ -683,6 +735,7 @@ export class Workspace {
         if (
             latest &&
             sameFiles(latest.files, files) &&
+            !latest.savedPlates &&
             latest.geometryDigest === result.geometryDigest &&
             isDeepStrictEqual(latest.profile, profile) &&
             isDeepStrictEqual(latest.warnings, result.warnings) &&
@@ -735,18 +788,22 @@ export class Workspace {
 
     revert(user: User, projectId: string, seq: number, author: Author, revision: number): Promise<BuildOutcome> {
         return this.withLock(projectId, async () => {
-            if (author === "user") await this.assertUnlocked(projectId);
-            const v = await this.version(projectId, seq);
-            await this.requireRevision(projectId, revision);
-            const current = await this.files(projectId);
-            await this.store.commitFiles(projectId, v.files, author, user.id, true);
-            this.clearUndo(projectId);
-            if (author === "agent") for (const [p, c] of Object.entries(current)) this.pushUndo(projectId, p, c);
-            const to = await this.audience(projectId);
-            for (const p of new Set([...Object.keys(current), ...Object.keys(v.files)])) {
-                events.emit({ type: "files.changed", projectId, path: p, by: author }, to);
-            }
-            const outcome = await this.buildNow(user, projectId, `Reverted to v${seq}`, author);
+            const input = await this.withFiles(projectId, async () => {
+                await this.requireRevision(projectId, revision, author);
+                if (author === "user") await this.assertUnlocked(projectId);
+                const v = await this.version(projectId, seq);
+
+                const current = await this.files(projectId);
+                await this.store.commitFiles(projectId, v.files, author, user.id, true);
+                this.clearUndo(projectId);
+                if (author === "agent") for (const [p, c] of Object.entries(current)) this.pushUndo(projectId, p, c);
+                const to = await this.audience(projectId);
+                for (const p of new Set([...Object.keys(current), ...Object.keys(v.files)])) {
+                    events.emit({ type: "files.changed", projectId, path: p, by: author }, to);
+                }
+                return this.capture(projectId);
+            });
+            const outcome = await this.buildNow(input, `Reverted to v${seq}`, author);
             if (author === "user") await this.recordHumanBuild(user, projectId, "revert", `reverted the files to v${seq}`, outcome);
             return outcome;
         });
@@ -767,7 +824,9 @@ export class Workspace {
         if (onPlate && !parts?.length && plateCount > 1) suffix += `-plate${plate ?? 1}`;
         const name = `${slugify(project.name)}-v${v.seq}${suffix}.${format}`;
         try {
-            const out = await this.geometry.export(projectId, v.files, v.overrides, v.profile, format, parts, plate, await this.verifiedDigest(v));
+            const out = await this.verified(v, (digest, plates) =>
+                this.geometry.export(projectId, v.files, v.overrides, v.profile, format, parts, plate, digest, plates),
+            );
             const link = await this.exports.save(projectId, name, out.data);
             const tooBig = onPlate ? v.parts.filter((x) => !x.fitsBuildVolume && (!parts?.length || parts.includes(x.name))).map((x) => x.name) : [];
             return { ...out, name, url: link.url, version: v.seq, tooBig, printer: v.profile.printer.name };
@@ -781,7 +840,7 @@ export class Workspace {
     async query(user: User, projectId: string, code: string, seq?: number): Promise<string> {
         const [v, working] = await Promise.all([this.version(projectId, seq), this.store.getFiles(projectId)]);
         try {
-            const out = await this.geometry.query(projectId, v.files, v.overrides, v.profile, code, await this.verifiedDigest(v));
+            const out = await this.verified(v, (digest) => this.geometry.query(projectId, v.files, v.overrides, v.profile, code, digest));
             const lines: string[] = [];
             if (!seq && !sameFiles(working, v.files))
                 lines.push(`(Ran against v${v.seq}. The working files have unbuilt edits; call build first to query them.)`);
@@ -801,6 +860,10 @@ export class Workspace {
 
     meshJson(projectId: string, seq: number): Promise<string | null> {
         return this.store.getMesh(projectId, seq);
+    }
+
+    private withFiles<T>(projectId: string, fn: () => Promise<T>): Promise<T> {
+        return serially(this.fileLocks, projectId, fn);
     }
 
     /** Builds, and the changes that end in one, run one at a time per project. */

@@ -1,3 +1,4 @@
+import { JointVerdict } from "@/features/workbench/JointVerdict";
 import type { VersionSummary } from "@infill/schemas";
 import { AlertTriangle, LayoutGrid } from "lucide-react";
 import { PanelSection } from "@/components/panel";
@@ -114,11 +115,7 @@ export function ModelTree({
                                         involved && "bg-muted",
                                     )}
                                 >
-                                    {j.ok ? (
-                                        <span className="mx-1 mt-[5px] size-1.5 shrink-0 bg-brand" role="img" aria-label="OK" />
-                                    ) : (
-                                        <AlertTriangle className="size-3.5 shrink-0 text-warning" aria-label="Check this joint" />
-                                    )}
+                                    <JointVerdict joint={j} />
                                     <span className="min-w-0 flex-1">
                                         {j.a} <span className="text-muted-foreground">·</span> {j.b}
                                     </span>

@@ -29,6 +29,7 @@ def export(
     fmt: str,
     part_names: list[str] | None = None,
     plate: int | None = None,
+    saved_plates: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """3MF and STL hold one plate (default: plate 1) laid out for printing. STEP holds the assembly as placed,
     or one plate when plate is given. part_names limits the export to one copy of each named part."""
@@ -46,7 +47,8 @@ def export(
         design = Design(design.name, chosen, [_first(design, p) for p in chosen], [])
 
     target = Path(tempfile.mkdtemp(prefix="infill-export-")) / f"export.{fmt}"
-    plates = layout(design, _profile(profile), spares=not part_names)
+    # A filtered parts export intentionally packs a new subset. Full exports retain the saved plate identities.
+    plates = saved_plates if saved_plates is not None and not part_names else layout(design, _profile(profile), spares=not part_names)
     chosen_plate: dict[str, Any] | None = None
 
     if fmt == "step" and plate is None:

@@ -8,6 +8,7 @@ import {
     type EntityDescriptor,
     type EntityMatch,
     type EntityRef,
+    type MeshPayload,
     type PrinterProfile,
     type WorkerBuildResult,
 } from "@infill/schemas";
@@ -128,11 +129,12 @@ export class GeometryWorker {
         parts?: string[],
         plate?: number,
         geometryDigest?: string,
+        savedPlates?: MeshPayload["plates"],
     ): Promise<ExportResult> {
         const { data, ...out } = (await this.run(
             key,
             "export",
-            { files, overrides, profile, format, parts, plate, geometryDigest },
+            { files, overrides, profile, format, parts, plate, geometryDigest, savedPlates },
             config.buildTimeoutMs,
         )) as Omit<ExportResult, "data" | "bytes"> & { data: string };
         const bytes = Buffer.from(data, "base64");
@@ -147,7 +149,7 @@ export class GeometryWorker {
         code: string,
         geometryDigest?: string,
     ): Promise<{ stdout: string; result: string | null; durationMs: number }> {
-        return this.run(key, "query", { files, overrides, profile, code, geometryDigest }, 60_000) as Promise<{
+        return this.run(key, "query", { files, overrides, profile, code, geometryDigest }, config.buildTimeoutMs + 60_000) as Promise<{
             stdout: string;
             result: string | null;
             durationMs: number;
@@ -225,7 +227,7 @@ class WorkerProcess {
                 this.pending.delete(id);
                 reject(
                     new WorkerError(
-                        `The build took longer than ${Math.round(timeoutMs / 1000)} s and was stopped. Simplify the model or check for very slow operations.`,
+                        `The ${method === "query" ? "query" : "build"} took longer than ${Math.round(timeoutMs / 1000)} s and was stopped. Simplify the model or check for very slow operations.`,
                     ),
                 );
                 this.kill();

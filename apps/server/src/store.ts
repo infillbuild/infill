@@ -2,6 +2,7 @@ import {
     profileKey,
     type BuildChecks,
     type BuildStatus,
+    type MeshPayload,
     type TimelineEntry,
     type CameraSpec,
     type EntityDescriptor,
@@ -19,6 +20,7 @@ import { newId } from "./ids.ts";
 
 export type VersionRecord = VersionSummary & {
     geometryDigest?: string;
+    savedPlates?: MeshPayload["plates"];
     files: Record<string, string>;
     overrides: Record<string, unknown>;
 };
@@ -138,11 +140,7 @@ export class Store {
     }
 
     async setProjectPrinter(id: string, printer: PrinterChoice): Promise<void> {
-        await this.db
-            .updateTable("projects")
-            .set({ ...printer, revision: sql<number>`revision + 1` })
-            .where("id", "=", id)
-            .execute();
+        await this.db.updateTable("projects").set(printer).where("id", "=", id).execute();
     }
 
     async renameProject(id: string, name: string): Promise<void> {
@@ -213,7 +211,7 @@ export class Store {
     async setLastEdit(projectId: string, by: Author, userId: string, db: Db = this.db): Promise<void> {
         await db
             .updateTable("projects")
-            .set({ revision: sql<number>`revision + 1`, last_edit_by: by, last_edit_user_id: userId, last_edit_at: new Date().toISOString() })
+            .set({ last_edit_by: by, last_edit_user_id: userId, last_edit_at: new Date().toISOString() })
             .where("id", "=", projectId)
             .execute();
     }
@@ -255,6 +253,11 @@ export class Store {
             if (replace) await trx.deleteFrom("files").where("project_id", "=", projectId).execute();
             for (const [p, c] of Object.entries(files)) await this.putFile(projectId, p, c, trx);
             await this.setLastEdit(projectId, by, userId, trx);
+            await trx
+                .updateTable("projects")
+                .set({ revision: sql<number>`revision + 1` })
+                .where("id", "=", projectId)
+                .execute();
         });
     }
 
@@ -312,6 +315,15 @@ export class Store {
     async getVersion(projectId: string, seq: number): Promise<VersionRecord | null> {
         const row = await this.db.selectFrom("versions").selectAll().where("project_id", "=", projectId).where("seq", "=", seq).executeTakeFirst();
         return row ? toVersion(row) : null;
+    }
+
+    /** Only verification metadata changes. Keep the original checks and working snapshot. */
+    async rememberGeometry(projectId: string, seq: number, geometryDigest: string, savedPlates?: MeshPayload["plates"]) {
+        await this.db.transaction().execute(async (trx) => {
+            const row = await trx.selectFrom("versions").select("result").where("project_id", "=", projectId).where("seq", "=", seq).executeTakeFirstOrThrow();
+            const result = JSON.stringify({ ...JSON.parse(row.result), geometryDigest, savedPlates });
+            await trx.updateTable("versions").set({ result }).where("project_id", "=", projectId).where("seq", "=", seq).execute();
+        });
     }
 
     async listVersions(projectId: string, before?: number): Promise<TimelineEntry[]> {
@@ -462,6 +474,7 @@ function toProject(r: { id: string; name: string; created_at: string; updated_at
 function toVersion(r: Selectable<Database["versions"]>): VersionRecord {
     const result = JSON.parse(r.result) as {
         geometryDigest?: string;
+        savedPlates?: MeshPayload["plates"];
         parts: PartSummary[];
         params: Param[];
         warnings: string[];
@@ -476,6 +489,7 @@ function toVersion(r: Selectable<Database["versions"]>): VersionRecord {
         }
     return {
         geometryDigest: result.geometryDigest,
+        savedPlates: result.savedPlates,
         problems: result.problems,
         assembly: result.assembly,
         instances: result.instances,

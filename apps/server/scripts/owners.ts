@@ -519,12 +519,97 @@ check(
     update.run(JSON.stringify(legacy), project.id);
     const query = await workspace.query(aliceUser, project.id, "len(parts)");
     check("a matching legacy mesh can still be inspected", query === "1");
-    update.run(JSON.stringify({ ...legacy, geometryDigest: "mismatch" }), project.id);
+    const storedDigest = (await workspace.version(project.id)).geometryDigest;
+    check("legacy verification persists a versioned digest", !!storedDigest?.startsWith("v2:"));
+    const originalBuild = infill.geometry.build.bind(infill.geometry);
+    infill.geometry.build = async () => {
+        throw new Error("Unexpected verification rebuild");
+    };
+    try {
+        check("subsequent queries skip mesh verification", (await workspace.query(aliceUser, project.id, "len(parts)")) === "1");
+    } finally {
+        infill.geometry.build = originalBuild;
+    }
+    update.run(JSON.stringify({ ...legacy, geometryDigest: storedDigest!.replace("v2:", "v1:") }), project.id);
+    await workspace.query(aliceUser, project.id, "len(parts)");
+    check("serializer upgrades reverify and persist", (await workspace.version(project.id)).geometryDigest === storedDigest);
+    const changed = storedDigest!.split(":");
+    changed[3] = "0".repeat(64);
+    update.run(JSON.stringify({ ...legacy, geometryDigest: changed.join(":") }), project.id);
     const blocked = await as(alice.cookie, { method: "GET", url: `${p}/download?format=step&version=1` });
     check("a different regenerated solid cannot be exported", blocked.statusCode === 400 && blocked.body.includes("Geometry differs"), blocked.statusCode);
     update.run(original, project.id);
     db.close();
 }
+// Hold CAD at a barrier, then verify that the original snapshot is immutable and
+// the next edit completes without having to wait for the worker.
+{
+    const { id } = await workspace.createProject(aliceUser, "Concurrent build");
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const originalBuild = infill.geometry.build.bind(infill.geometry);
+    infill.geometry.build = async () => {
+        started.resolve();
+        await release.promise;
+        return built.result;
+    };
+    const pending = workspace.build(aliceUser, id, "Concurrent", "agent");
+    await started.promise;
+    const edit = (async () => {
+        const snapshot = await workspace.snapshot(id, "model.py");
+        await workspace.strReplace(aliceUser, id, "model.py", snapshot.content, snapshot.content + "\n# next", "agent", snapshot.revision);
+        return true;
+    })();
+    try {
+        check(
+            "view and str_replace finish during CAD",
+            await Promise.race([edit, new Promise<false>((resolve) => setTimeout(() => resolve(false), 2000).unref())]),
+        );
+    } finally {
+        release.resolve();
+        infill.geometry.build = originalBuild;
+    }
+    const saved = await pending;
+    await edit;
+    check(
+        "build publishes only its captured files",
+        !saved.version?.files["model.py"]?.includes("# next") &&
+            (await workspace.readFile(id, "model.py")).includes("# next") &&
+            !!(await workspace.editLock(id)),
+    );
+    await workspace.takeOver(aliceUser, id);
+    await workspace.setProjectProfile(aliceUser, id, "bambu-a1-mini", "pla");
+    check("takeover and printer choice keep the file revision", (await workspace.snapshot(id, "model.py")).revision === 1);
+    const staleRestore = await as(alice.cookie, { method: "POST", url: `/api/projects/${id}/revert`, payload: { version: 1, revision: 0 } });
+    check(
+        "browser restore conflict is actionable",
+        staleRestore.statusCode === 409 && staleRestore.json().code === "conflict" && !staleRestore.body.includes("Use view"),
+        staleRestore.body,
+    );
+    await workspace.deleteProject(id);
+}
+
+{
+    const { id } = await workspace.createProject(
+        aliceUser,
+        "Moving copies",
+        `from build123d import *
+import infill
+
+def model():
+    leg = infill.Part("Leg", Box(5,5,5))
+    return infill.Assembly("Legs", [leg.at(Pos(0,0,0)), leg.at(Pos(20,0,0))])
+`,
+    );
+    await workspace.build(aliceUser, id, "Two legs", "agent");
+    const linked = await workspace.createLink(aliceUser, id, 1, [{ part: "Leg", instance: "Leg #2", kind: "face", id: 0 }], null);
+    await workspace.strReplace(aliceUser, id, "model.py", "Pos(20", "Pos(30", "agent", 0);
+    await workspace.build(aliceUser, id, "Move second leg", "agent");
+    const moved = (await workspace.resolveLink(aliceUser, linked.id)).matches?.[0];
+    check("link follows moved numbered copy", moved?.current?.instance === "Leg #2", JSON.stringify(moved));
+    await workspace.deleteProject(id);
+}
+
 const shortLived = await workspace.createProject(aliceUser, "Short-lived");
 await aliceMcp.callTool({ name: "view", arguments: { project: shortLived.id } });
 // One working revision admits exactly one writer, even when both calls arrive together.

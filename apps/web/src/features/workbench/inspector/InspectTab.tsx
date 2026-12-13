@@ -1,7 +1,8 @@
+import { JointVerdict } from "@/features/workbench/JointVerdict";
 import { profileKey } from "@infill/schemas";
 import { useState } from "react";
 import type { EntityRef, PartSummary, ProjectDetail, VersionSummary } from "@infill/schemas";
-import { AlertTriangle, Check, CircleX, X } from "lucide-react";
+import { AlertTriangle, CircleX, X } from "lucide-react";
 import type { ParamValue } from "@/api/projects";
 import { NumberField } from "@/components/number-field";
 import { PanelRow, PanelSection } from "@/components/panel";
@@ -165,11 +166,7 @@ function PartSection({
                     <ul className="space-y-1.5 text-xs">
                         {joints.map((j, i) => (
                             <li key={`${j.a}:${j.b}:${j.kind}:${i}`} className="flex gap-2">
-                                {j.ok ? (
-                                    <Check className="mt-px size-3.5 shrink-0 text-success" />
-                                ) : (
-                                    <AlertTriangle className="mt-px size-3.5 shrink-0 text-warning" />
-                                )}
+                                <JointVerdict joint={j} />
                                 <span className="min-w-0">
                                     {copies.has(j.a) ? j.b : j.a} <span className="text-muted-foreground">· {j.kind}</span>
                                     <span className="block text-muted-foreground">{j.state}</span>
