@@ -130,7 +130,15 @@ A long-lived Python process per project, sandboxed and running one job at a time
 | `set_param_default(name, value)`             | Rewrites the `param()` default in `model.py` with Python's own parser, so it's safe; returns the new file text                                                       |
 | `export(format, parts?, plate?)`             | Writes a 3MF / STEP / STL file in the worker's scratch folder and sends it back (base64); the server stores it                                                       |
 
-Requirements aren't checked yet (M4), so there is no `check` method; printability checks run as part of `build`.
+#### Requirements
+
+Migration `0006_requirements` stores a small, independently revisioned specification on each project. Each requirement has a stable ID, intent, origin, confirmation and a typed check. MCP proposals append to the list. Only the browser can approve, change, remove or review them. Spec edits use the short file queue, never advance the file revision and appear in the human change feed. A build captures the specification with its input files. Restoring old code keeps current constraints.
+
+Built-in checks consume the completed part, instance, joint and plate summaries. The browser previews the same pure evaluator as the server in `@infill/schemas/checks`. Assembly bounds have 0.001 mm precision and part sizes have 0.0001 mm precision. Wall and support estimates are heuristic. A missing part, incomplete measurement or unverified joint yields an inconclusive result. Failed checks leave geometry available for inspection.
+
+The server stores a report with the version result. History shows that immutable snapshot, including the definitions used then. The live report evaluates the current specification against the latest saved version. It includes subsequent manual reviews, scoped to a version and stale after the next version. The human change feed records review decisions. A regression compares the same check on successive builds, even if it was added after the previous build. Spec changes during CAD take effect in the live report and the next build snapshot.
+
+For future Python and spatial checks, extend the check union with a project test path and function, or versioned entity descriptors. Run those evaluators in the isolated worker during a build. Keep evidence keyed by requirement ID and implementation identity in the report, so reads can reuse it without executing project code. Changed test sources need renewed approval. Ambiguous spatial matches need reassociation. These evaluators are not implemented yet.
 
 - **Locally,** a worker is the uv-managed Python started in macOS's sandbox (`INFILL_SANDBOX=macos`, the default on a Mac): no network, no other programs, writes only in its scratch folder, and memory and time limits per job. It runs model scripts and `query` code with `exec`.
 - **Hosted,** a worker runs in an E2B sandbox (`INFILL_SANDBOX=e2b`): a VM per project with the internet blocked, started from a template that holds it running, paused when idle. See [hosting.md](hosting.md), step 3.
@@ -230,7 +238,7 @@ Each requirement is text plus an optional check expression evaluated against the
 | Edit (text editor semantics) | `view(path, range?)`, `str_replace(path, old, new)`, `insert(path, line, text)`, `create(path, content)`, `undo_edit(path)` | Mirrors Anthropic's text editor tool. Edits only change text; nothing runs until `build`.                                                                          |
 | Build and inspect            | `build(summary)`, `render(views?, highlight?, section?, labels?, link?)`, `query(code)`                                     | Renders come from the shared scene package, so they look like your viewport. `render(link=…)` shows the view a link was made from.                                 |
 | Context                      | `resolve_link(url)`, `list_references()`, `view_reference(name)`                                                            | `resolve_link` turns a link you pasted into its project, version, entity descriptions and a highlighted render. There is no implicit "current selection" (see §6). |
-| Spec                         | `set_requirements(items)`                                                                                                   |                                                                                                                                                                    |
+| Spec                         | `propose_requirements(project, items)`, `list_requirements(project, version?)`                                              |                                                                                                                                                                    |
 | Versions                     | `list_versions()`, `revert(version)`                                                                                        |                                                                                                                                                                    |
 | Output                       | `export(format, parts?)`, `open_in_slicer(parts?)`                                                                          |                                                                                                                                                                    |
 | Knowledge                    | `get_printer_profile(project)`, `docs(topic)`                                                                               | build123d cheat sheet, `infill` helpers, printing design rules.                                                                                                    |
@@ -258,7 +266,7 @@ version:       v17                       (on success)
 errors:        [{line, kernel_message, likely_cause}]
 parts:         [{name, bbox, volume, valid_solid, face_count}]
 printability:  [overhang > 45° on 3 faces (Body), wall 0.9 mm < 1.2 mm near (x,y,z), fits plate ✓]
-requirements:  [✓ inner width 42.0 mm, ✗ total height 31.2 > 30]
+requirements:  [✓ width 42.0 mm, ✗ total height 31.2 > 30]
 since_last:    [user set wall 2.4 → 2.8, user edited model.py lines 12–18]
 image:         4-view composite PNG (iso, front, top, right)
 ```
@@ -364,7 +372,7 @@ Ticked as of 2026-11-07.
 - **Projects and versions:**
     - [x] Projects, workspace store, linear version timeline with revert
 - **Agent loop:**
-    - [x] MCP tools from §4, including `since_last` and server instructions. Missing: `list_references`, `view_reference`, `set_requirements` (M4)
+    - [x] MCP tools from §4, including `since_last` and server instructions. Missing: `list_references`, `view_reference` (M4)
     - [x] Python workers: a sandboxed worker per project, timeouts, restart, kernel error explanations
     - [x] Shared scene package; agent renders via headless Chromium: multi-view, highlight, face labels, section
     - [x] `docs` tool with build123d cheat sheet and printing design rules
@@ -375,7 +383,7 @@ Ticked as of 2026-11-07.
     - [x] Printer profile: one Bambu printer, PLA + PETG clearances (five printers and four materials)
 - **Browser:**
     - [x] Viewport: orbit, pick face/edge/vertex, copy link (⌘L), section plane, measure, overhang overlay
-    - [ ] Panels: parameters (live preview), code (Monaco, take-over lock), requirements, printability, timeline, activity feed. All but requirements
+    - [x] Panels: parameters (live preview), code (Monaco, take-over lock), requirements, printability, timeline, activity feed.
 - **Imports and output:**
     - [ ] Imports: STEP, STL/3MF as reference geometry, photos as references
     - [x] Export 3MF/STEP/STL, open in Bambu Studio

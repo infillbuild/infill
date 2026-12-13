@@ -42,7 +42,7 @@ const { app, workspace, auth, localUser } = infill;
     const applied = (db.prepare(`SELECT name FROM kysely_migration ORDER BY name`).all() as { name: string }[]).map((r) => r.name);
     check(
         "a new database gets every migration",
-        applied.join() === "0001_initial,0002_project_printer,0003_tool_calls,0004_mesh_blobs,0005_working_state",
+        applied.join() === "0001_initial,0002_project_printer,0003_tool_calls,0004_mesh_blobs,0005_working_state,0006_requirements",
         applied,
     );
     db.close();
@@ -201,6 +201,7 @@ const forBob: Inject[] = [
     { method: "POST", url: `${p}/preview`, payload: { overrides: {} } },
     { method: "POST", url: `${p}/params`, payload: { name: "wall", value: 3 } },
     { method: "PUT", url: `${p}/files`, payload: { files: [{ path: "model.py", content: "x", base: null }], force: true } },
+    { method: "POST", url: `${p}/requirements`, payload: {} },
     { method: "POST", url: `${p}/takeover`, payload: {} },
     { method: "POST", url: `${p}/revert`, payload: { version: 1 } },
     { method: "POST", url: `${p}/describe`, payload: { version: 1, entities: [{ part, kind: "face", id: 0 }] } },
@@ -265,6 +266,7 @@ const expected = [
     "/api/projects/{id}/params",
     "/api/projects/{id}/preview",
     "/api/projects/{id}/profile",
+    "/api/projects/{id}/requirements",
     "/api/projects/{id}/revert",
     "/api/projects/{id}/takeover",
     "/api/projects/{id}/versions",
@@ -470,6 +472,7 @@ const text = (res: Awaited<ReturnType<Client["callTool"]>>) => (res.content as {
 const bobMcp = await mcpAs(bobUser);
 check("MCP, Bob: list_projects is empty", text(await bobMcp.callTool({ name: "list_projects", arguments: {} })).includes("No projects yet"));
 for (const [name, args] of [
+    ["list_requirements", { project: project.id }],
     ["get_project", { project: project.id }],
     ["get_project", { project: "Alice bracket" }],
     ["view", { project: project.id }],
@@ -607,6 +610,81 @@ def model():
     await workspace.build(aliceUser, id, "Move second leg", "agent");
     const moved = (await workspace.resolveLink(aliceUser, linked.id)).matches?.[0];
     check("link follows moved numbered copy", moved?.current?.instance === "Leg #2", JSON.stringify(moved));
+    await workspace.deleteProject(id);
+}
+
+// Optional requirements are independent of files, work through MCP and the
+// browser, and never prevent an inspectable version from being saved.
+{
+    const { id } = await workspace.createProject(
+        aliceUser,
+        "Spec",
+        `from build123d import *
+import infill
+from components.sizes import width
+def model():
+    return infill.Part("Block",Box(width,12,5))
+`,
+    );
+    const propose = () =>
+        aliceMcp.callTool({
+            name: "propose_requirements",
+            arguments: {
+                project: id,
+                items: [
+                    { title: "Fits shelf", check: { kind: "measure", metric: "width", target: { op: "eq", value: 20, tolerance: 0.1 } } },
+                    { title: "Try in drawer", check: { kind: "manual" } },
+                    { title: "Missing handle", check: { kind: "measure", metric: "height", part: "Handle", target: { op: "gte", value: 1 } } },
+                    { title: "Single plate", check: { kind: "plates", target: { op: "lte", value: 1 } } },
+                    { title: "Fits printer", check: { kind: "rule", rule: "fits" } },
+                    { title: "Joints", check: { kind: "joints" } },
+                ],
+            },
+        });
+    const first = await propose();
+    check("MCP proposals are structured before the first build", !!first.structuredContent && text(first).includes("PENDING"), text(first));
+    await propose();
+    const spec = await workspace.requirements(id);
+    check("proposal retries are idempotent", spec.items.length === 6 && spec.revision === 1, spec);
+    const post = (revision: number, change: unknown) =>
+        as(alice.cookie, { method: "POST", url: `/api/projects/${id}/requirements`, payload: { revision, change } });
+    const confirm = { action: "confirm", id: spec.items.at(0)?.id };
+    const confirmed = await post(1, confirm);
+    check("browser can confirm a proposal", confirmed.statusCode === 200 && confirmed.json().items[0].confirmed, confirmed.body);
+    const context = await aliceMcp.callTool({ name: "get_project", arguments: { project: id } });
+    check(
+        "confirming a requirement updates the agent without invalidating files",
+        text(context).includes("Confirmed Fits shelf") && !text(context).includes("project files changed"),
+        text(context),
+    );
+    check("stale requirement edit conflicts", (await post(1, confirm)).statusCode === 409);
+    await workspace.writeFile(aliceUser, id, "components/sizes.py", "width=20.1", "agent", 0);
+    const v1 = await workspace.build(aliceUser, id, "Multiple files", "agent");
+    const statuses = v1.version?.requirements?.items.map((i) => i.result.status).join();
+    check(
+        "checks run on a multi-file model, including a tolerance boundary",
+        statuses === "pass,manual,inconclusive,pass,pass,inconclusive",
+        v1.result.error ?? statuses,
+    );
+    const review = { action: "review", id: spec.items.at(1)?.id, seq: 1, verdict: "pass" };
+    check("manual review is recorded on the displayed version", (await post(2, review)).json().items[1].result.status === "pass");
+    check("manual review cannot override measured geometry", (await post(3, { ...review, id: confirm.id })).statusCode === 400);
+    await workspace.strReplace(aliceUser, id, "components/sizes.py", "20.1", "22", "agent", 1);
+    const next = await aliceMcp.callTool({ name: "build", arguments: { project: id, summary: "Wider", render: false } });
+    check(
+        "agent sees regression and stale manual check",
+        text(next).includes("regression from v1") && text(next).includes("STALE") && !!next.structuredContent,
+        text(next),
+    );
+    check("manual review rejects an outdated version", (await post(3, review)).statusCode === 409);
+    const live = await workspace.requirements(id);
+    check("failed checks save v2 and measure the changed module", live.seq === 2 && live.items[0]?.result.actual === 22, live);
+    await post(3, { action: "remove", id: confirm.id });
+    const frozen = await workspace.requirements(id, 2);
+    check(
+        "changing current targets preserves historical failures",
+        frozen.items[0]?.result.status === "fail" && (await workspace.requirements(id)).items.length === 5,
+    );
     await workspace.deleteProject(id);
 }
 

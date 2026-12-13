@@ -254,6 +254,15 @@ Assembly
 
     inspection: `# Checking your work
 
+Keep durable constraints with the project. Pass requirements to create_project, or call propose_requirements(project, items). Items are proposals until confirmed in Checks. Example items:
+- {"title":"Shelf clearance","check":{"kind":"measure","metric":"height","target":{"op":"lte","value":100}}}
+- {"title":"Lid width","check":{"kind":"measure","metric":"width","part":"Lid","target":{"op":"eq","value":63,"tolerance":0.2}}}
+- {"title":"Single plate","check":{"kind":"plates","target":{"op":"lte","value":1}}}
+- {"title":"Test with actual phone","check":{"kind":"manual"}}
+
+Use width/depth/height for X/Y/Z in mm, in assembly axes or part-local axes. The wall metric uses sampled thickness. Copies exclude spares. The supports rule requires none. Use list_requirements for current results or pass version for the original snapshot. Missing data is inconclusive. Report failures and manual checks separately from geometry success.
+
+
 - build(summary) returns the checks (per part in print orientation, instances, joints, plates) and a 4-view render of the assembly, plus plate 1 when it looks different.
 - render(layout="plates", plate=1, overhangs=true) shows a plate as it prints, with unsupported overhangs in red. render(layout="assembled") (the default) shows the assembly. zoom=2 renders twice as close around the middle (plates are packed around their center).
 - render(views=["front"], section={"axis": "y", "offset": 0}) cuts the model to show the inside; the cut faces the matching standard view (x → right, y → front, z → top).

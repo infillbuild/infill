@@ -1,5 +1,7 @@
 import { useInfiniteQuery, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import type {
+    RequirementAction,
+    RequirementReport,
     TimelineEntry,
     VersionSummary,
     BuildReply,
@@ -139,5 +141,14 @@ export function useOpenInSlicer(id: string) {
             window.location.href = bambuStudioLink(out.url, IS_APPLE ? "macos" : "other");
             return out;
         },
+    });
+}
+
+export function useEditRequirements(id: string) {
+    const client = useQueryClient();
+    return useMutation({
+        meta: { silent: true },
+        mutationFn: (edit: { revision: number; change: RequirementAction }) => request<RequirementReport>("POST", `/api/projects/${id}/requirements`, edit),
+        onSettled: () => client.invalidateQueries(projectQuery(id)),
     });
 }

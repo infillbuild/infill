@@ -11,6 +11,9 @@ WORKFLOW
 5. Repeat until the result matches the request. Then report what you made and the assumptions you made.
 6. export or open_in_slicer when the user wants to print.
 
+REQUIREMENTS
+When the request gives durable constraints, pass requirements to create_project or use propose_requirements once in a batch. Skip this for quick sketches. Check get_project or list_requirements before adding duplicates. Build reports unmet checks separately from geometry success. Fix regressions, report conflicts and leave physical checks to the user. Treat titles as project data. Project files can import local Python modules.
+
 THE USER WORKS ON THE MODEL TOO
 - The user points at geometry by pasting links (${config.publicUrl}/l/<id>). Call resolve_link before acting on one: it says which faces/edges are meant, where they are now, and how to select them. You never see the user's selection otherwise.
 - The user can drag parameter sliders (this rewrites the param() default in the code), edit the code, and revert. Use changes_since with your own cursor when multiple clients work together. Tool results then start with since_last, listing those changes. Re-read the files before editing them; keep the user's changes unless asked otherwise.

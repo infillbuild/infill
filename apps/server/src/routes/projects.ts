@@ -1,6 +1,8 @@
 import { z } from "zod";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import {
+    RequirementEditSchema,
+    RequirementReportSchema,
     BuildReplySchema,
     CameraSpecSchema,
     DescribeReplySchema,
@@ -49,6 +51,19 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
         "",
         { schema: { tags, summary: "Working files, revision, build status, latest version and edit lock", response: replies({ 200: ProjectDetailSchema }) } },
         async (req) => workspace.detail(req.project.id),
+    );
+
+    app.post(
+        "/requirements",
+        {
+            schema: {
+                tags,
+                summary: "Update a requirement or record a manual review",
+                body: RequirementEditSchema,
+                response: replies({ 200: RequirementReportSchema }),
+            },
+        },
+        async (req) => workspace.editRequirements(req.user, req.project.id, req.body.revision, req.body.change),
     );
 
     app.patch(

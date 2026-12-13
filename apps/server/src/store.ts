@@ -1,3 +1,4 @@
+import type { Spec } from "./requirements.ts";
 import {
     profileKey,
     type BuildChecks,
@@ -263,6 +264,22 @@ export class Store {
 
     // -- versions -------------------------------------------------------------
 
+    async spec(projectId: string): Promise<Spec> {
+        const row = await this.db.selectFrom("projects").select("requirements").where("id", "=", projectId).executeTakeFirstOrThrow();
+        return row.requirements ? JSON.parse(row.requirements) : { revision: 0, items: [], reviews: {} };
+    }
+
+    async saveSpec(projectId: string, spec: Spec, change?: { userId: string; text: string }) {
+        await this.db.transaction().execute(async (trx) => {
+            await trx
+                .updateTable("projects")
+                .set({ requirements: JSON.stringify(spec) })
+                .where("id", "=", projectId)
+                .execute();
+            if (change) await this.addChange(projectId, change.userId, "requirements", change.text, trx);
+        });
+    }
+
     /**
      * The mesh goes first, then the version that points at it: if the version fails, the mesh is left for the next one
      * to replace. The caller makes the project's versions one at a time (Workspace's build lock), so the next number is
@@ -271,6 +288,7 @@ export class Store {
     async addVersion(v: Omit<VersionRecord, "seq" | "createdAt" | "profileKey"> & { mesh: unknown }): Promise<VersionRecord> {
         const result = JSON.stringify({
             geometryDigest: v.geometryDigest,
+            requirements: v.requirements,
             parts: v.parts,
             params: v.params,
             warnings: v.warnings,
@@ -419,9 +437,9 @@ export class Store {
     // -- human changes (since_last) ---------------------------------------------
 
     /** A change the user made in a project. */
-    async addChange(projectId: string, userId: string, kind: ChangeKind, text: string): Promise<ChangeRecord> {
+    async addChange(projectId: string, userId: string, kind: ChangeKind, text: string, db: Db = this.db): Promise<ChangeRecord> {
         const change = { id: newId(), projectId, at: new Date().toISOString(), kind, text };
-        await this.db.insertInto("changes").values({ id: change.id, project_id: projectId, user_id: userId, at: change.at, kind, text }).execute();
+        await db.insertInto("changes").values({ id: change.id, project_id: projectId, user_id: userId, at: change.at, kind, text }).execute();
         return change;
     }
 
@@ -474,6 +492,7 @@ function toProject(r: { id: string; name: string; created_at: string; updated_at
 function toVersion(r: Selectable<Database["versions"]>): VersionRecord {
     const result = JSON.parse(r.result) as {
         geometryDigest?: string;
+        requirements?: VersionSummary["requirements"];
         savedPlates?: MeshPayload["plates"];
         parts: PartSummary[];
         params: Param[];
@@ -489,6 +508,7 @@ function toVersion(r: Selectable<Database["versions"]>): VersionRecord {
         }
     return {
         geometryDigest: result.geometryDigest,
+        requirements: result.requirements,
         savedPlates: result.savedPlates,
         problems: result.problems,
         assembly: result.assembly,

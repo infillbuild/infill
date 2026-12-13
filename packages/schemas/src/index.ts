@@ -1,5 +1,7 @@
 // Shared types and schemas for the Infill server, web app and scene package.
 import { z } from "zod";
+import { RequirementReportSchema } from "./requirements.ts";
+export * from "./requirements.ts";
 
 // ---------------------------------------------------------------------------
 // Geometry payloads (produced by the Python worker, rendered by @infill/scene)
@@ -303,6 +305,7 @@ export const ProjectListItemSchema = ProjectSummarySchema.extend({ latest: Lates
 export type ProjectListItem = z.infer<typeof ProjectListItemSchema>;
 
 export const VersionSummarySchema = BuildChecksSchema.extend({
+    requirements: RequirementReportSchema.optional(),
     projectId: z.string(),
     seq: z.number().int(),
     author: AuthorSchema,
@@ -328,6 +331,7 @@ export const BuildStatusSchema = z.discriminatedUnion("state", [
     z.object({ state: z.literal("failed"), error: BuildErrorSchema.nullable(), at: z.string(), revision: z.number() }),
 ]);
 export const ProjectDetailSchema = ProjectSummarySchema.extend({
+    requirements: RequirementReportSchema,
     files: z.record(z.string(), z.string()),
     versions: z.array(VersionSummarySchema),
     revision: z.number(),

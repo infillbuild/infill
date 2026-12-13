@@ -1,7 +1,16 @@
+import { formatRequirements } from "./requirements.ts";
 import type { FastifyBaseLogger } from "fastify";
 import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { bambuStudioLink, describeProfile, type EntityDescriptor, type EntityMatch, type ProjectSummary } from "@infill/schemas";
+import {
+    RequirementInputSchema,
+    type RequirementReport,
+    bambuStudioLink,
+    describeProfile,
+    type EntityDescriptor,
+    type EntityMatch,
+    type ProjectSummary,
+} from "@infill/schemas";
 import type { DisplayOptions, RenderView, ViewName } from "@infill/scene";
 import { config } from "./config.ts";
 import { DOC_TOPICS, DOCS, docsIndex } from "./docs.ts";
@@ -14,6 +23,7 @@ import { numbered, UserFacingError, type BuildOutcome, type ResolvedLink, type W
 
 type Content = CallToolResult["content"][number];
 
+const proposalBatch = z.array(RequirementInputSchema).min(1).max(30);
 const revisionArg = z.number().int().nonnegative().describe("Working revision from view or your last edit. On conflict read the file again.");
 const viewArg = z.enum(["iso", "front", "back", "top", "bottom", "right", "left"]);
 
@@ -21,7 +31,7 @@ const viewArg = z.enum(["iso", "front", "back", "top", "bottom", "right", "left"
 const projectArg = z.string().describe("Project id (or name), from list_projects, create_project or resolve_link.");
 
 /** What a tool call works on. Resolving the project through it is what puts since_last in front of the result. */
-type Call = { project: (ref: string) => Promise<ProjectSummary>; touch: (projectId: string) => void };
+type Call = { report: (requirements: RequirementReport) => void; project: (ref: string) => Promise<ProjectSummary>; touch: (projectId: string) => void };
 
 /** How much of one call's input, or one piece of its result, is recorded: a script's output can be any size. */
 const MAX_RECORDED_CHARS = 32 * 1024;
@@ -60,7 +70,11 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
     ) => {
         server.registerTool(name, { description, inputSchema: z.object(shape) }, async (args): Promise<CallToolResult> => {
             let projectId = null as string | null;
+            let structuredContent: CallToolResult["structuredContent"];
             const call: Call = {
+                report: (requirements) => {
+                    structuredContent = { requirements };
+                },
                 project: async (ref) => {
                     const p = await ws.resolveProject(user, ref);
                     projectId = p.id;
@@ -74,7 +88,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             let result: CallToolResult;
             try {
                 const out = await run(args, call);
-                result = { content: typeof out === "string" ? [{ type: "text", text: out }] : out };
+                result = { structuredContent, content: typeof out === "string" ? [{ type: "text", text: out }] : out };
             } catch (err) {
                 const message = err instanceof UserFacingError ? err.message : `Internal error: ${err instanceof Error ? err.message : String(err)}`;
                 if (!(err instanceof UserFacingError)) log.error({ err }, `[mcp] ${name} failed`);
@@ -115,12 +129,15 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
         {
             name: z.string().describe("Human-readable project name, e.g. 'Pipe bracket 32 mm'."),
             model: z.string().optional().describe("Full contents of model.py."),
+            requirements: proposalBatch.optional().describe("Optional proposed constraints to check from the first build. Skip for quick sketches."),
         },
-        async ({ name, model }, call) => {
+        async ({ name, model, requirements }, call) => {
             const project = await ws.createProject(user, name, model);
             call.touch(project.id);
+            if (requirements) call.report(await ws.proposeRequirements(project.id, requirements));
             await ws.activity(user, project.id, "create_project", name);
             const outcome = await ws.build(user, project.id, model ? "Initial model" : "Starter model", "agent");
+            if (outcome.version?.requirements?.items.length) call.report(outcome.version.requirements);
             const text = `Created project "${project.name}" (id: ${project.id}). Viewer: ${viewerUrl(project.id)}\nRevision: 0\n\n${formatBuild(outcome)}`;
             return withRender(text, project.id, outcome);
         },
@@ -145,7 +162,36 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
                 lines.push(`Latest version: v${latest.seq} "${latest.summary}"`);
                 lines.push(formatParts(latest.parts));
             } else lines.push("No successful build yet.");
+            const report = await ws.requirements(p.id);
+            if (report.items.length) {
+                lines.push(formatRequirements(report));
+                call.report(report);
+            }
             return lines.join("\n");
+        },
+    );
+
+    tool(
+        "list_requirements",
+        "Current targets and results on the latest saved geometry, including proposals, manual reviews and regressions. Pass version to read the original build snapshot instead.",
+        { project: projectArg, version: z.number().int().positive().optional() },
+        async ({ project, version }, call) => {
+            const p = await call.project(project);
+            const report = await ws.requirements(p.id, version);
+            call.report(report);
+            return formatRequirements(report);
+        },
+    );
+
+    tool(
+        "propose_requirements",
+        'Add optional project constraints in one batch. Identical proposals are ignored. Example item: {"title":"Fits shelf","check":{"kind":"measure","metric":"width","target":{"op":"lte","value":120}}}. Dimensions in mm, assembly axes XYZ or a named part in model coordinates. Equality requires tolerance. Supports requires none. Use manual for physical checks. Users control confirmation, edits, removal and reviews.',
+        { project: projectArg, items: proposalBatch },
+        async ({ project, items }, call) => {
+            const p = await call.project(project);
+            const report = await ws.proposeRequirements(p.id, items);
+            call.report(report);
+            return formatRequirements(report);
         },
     );
 
@@ -251,6 +297,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             const p = await call.project(project);
             await ws.activity(user, p.id, "build", summary);
             const outcome = await ws.build(user, p.id, summary, "agent");
+            if (outcome.version?.requirements?.items.length) call.report(outcome.version.requirements);
             return render ? withRender(formatBuild(outcome), p.id, outcome) : formatBuild(outcome);
         },
     );
@@ -535,8 +582,7 @@ function formatSinceLast(changes: ChangeRecord[]): string {
         const [first, ...rest] = c.text.split("\n");
         return [`- user ${first}`, ...rest.map((l) => `    ${l}`)].join("\n");
     });
-    // A printer switch or a rename leaves the files alone.
-    const edits = changes.some((c) => c.kind !== "profile" && c.kind !== "rename");
+    const edits = changes.some((c) => c.kind === "param" || c.kind === "code" || c.kind === "revert");
     return `since_last: the user changed things since your previous call${edits ? " (the project files changed; view them again before editing)" : ""}:\n${lines.join("\n")}`;
 }
 
@@ -617,6 +663,7 @@ export function formatBuild(outcome: BuildOutcome): string {
     }
     if (result.ok) {
         lines.push(headline(result));
+        if (version?.requirements?.items.length) lines.push(formatRequirements(version.requirements, true));
         if (version?.profile) lines.push(`Printer: ${version.profile.printer.name} · ${version.profile.material.name} · ${version.profile.nozzle} mm nozzle`);
         lines.push(formatParts(result.parts));
         lines.push(...formatAssembly(result));

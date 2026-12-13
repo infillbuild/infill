@@ -1,5 +1,8 @@
+import { assess, type Spec } from "./requirements.ts";
 import { isDeepStrictEqual } from "node:util";
 import {
+    type RequirementAction,
+    type RequirementInput,
     DEFAULT_PROFILE,
     MATERIALS,
     PRINTERS,
@@ -148,16 +151,97 @@ export class Workspace {
     }
 
     async detail(projectId: string): Promise<ProjectDetail> {
-        const [project, files, editLock, printer, state] = await Promise.all([
+        const [project, files, editLock, printer, state, spec] = await Promise.all([
             this.store.getProject(projectId),
             this.files(projectId),
             this.editLock(projectId),
             this.store.projectPrinter(projectId),
             this.store.workingState(projectId),
+            this.store.spec(projectId),
         ]);
         if (!project || !printer) throw new NotFoundError(`No project "${projectId}".`);
         const versions = project.latestVersion ? [await this.versionSummary(projectId, project.latestVersion)] : [];
-        return { ...project, ...state, files, versions, editLock, profile: makeProfile(printer.printer, printer.material) };
+        return {
+            ...project,
+            ...state,
+            files,
+            versions,
+            requirements: assess(spec, project.latestVersion, versions[0], versions[0]?.requirements),
+            editLock,
+            profile: makeProfile(printer.printer, printer.material),
+        };
+    }
+
+    async requirements(projectId: string, seq?: number) {
+        if (seq !== undefined) {
+            const v = await this.version(projectId, seq);
+            return v.requirements ?? { revision: 0, seq, items: [] };
+        }
+        const [spec, version] = await Promise.all([this.store.spec(projectId), this.latestVersion(projectId)]);
+        return assess(spec, version?.seq ?? null, version ?? undefined, version?.requirements);
+    }
+
+    // Agent proposals are append-only. Retrying the same batch cannot duplicate
+    // checks, weaken a target, confirm a proposal or overwrite manual evidence.
+    proposeRequirements(projectId: string, items: RequirementInput[]) {
+        return this.withFiles(projectId, async () => {
+            const spec = await this.store.spec(projectId);
+            const count = spec.items.length;
+            for (const input of items) {
+                if (spec.items.some((i) => i.title === input.title && isDeepStrictEqual(i.check, input.check))) continue;
+                spec.items.push({ ...input, id: newId(), origin: "agent", confirmed: false });
+            }
+            if (count !== spec.items.length) await this.publishSpec(projectId, spec);
+            return this.requirements(projectId);
+        });
+    }
+
+    editRequirements(user: User, projectId: string, revision: number, change: RequirementAction) {
+        return this.withFiles(projectId, async () => {
+            const spec = await this.store.spec(projectId);
+            if (spec.revision !== revision) throw new RevisionConflictError("Requirements changed. Review the latest list before saving.");
+            const item = spec.items.find((i) => i.id === change.id);
+            let text: string;
+            if (change.action === "save" && !change.id) {
+                spec.items.push({ ...change.item, id: newId(), confirmed: true, origin: "user" });
+                text = "Added " + change.item.title;
+            } else {
+                if (!item) throw new NotFoundError("Requirement no longer exists.");
+                switch (change.action) {
+                    case "save":
+                        Object.assign(item, change.item, { confirmed: true });
+                        delete spec.reviews[item.id];
+                        text = "Updated " + item.title;
+                        break;
+                    case "confirm":
+                        item.confirmed = true;
+                        text = "Confirmed " + item.title;
+                        break;
+                    case "remove":
+                        spec.items = spec.items.filter((i) => i !== item);
+                        delete spec.reviews[item.id];
+                        text = "Removed " + item.title;
+                        break;
+                    case "review":
+                        if (item.check.kind !== "manual") throw new UserFacingError("Only manual checks can be marked by hand.");
+                        if (change.seq !== (await this.store.latestSeq(projectId)))
+                            throw new RevisionConflictError("A new version is available. Review it before recording a result.");
+                        if (change.verdict) spec.reviews[item.id] = { seq: change.seq, verdict: change.verdict };
+                        else delete spec.reviews[item.id];
+                        text = item.title + " · v" + change.seq + " · " + (change.verdict ?? "review cleared");
+                        break;
+                }
+            }
+            await this.publishSpec(projectId, spec, { userId: user.id, text: text + ". See list_requirements for current targets." });
+            return this.requirements(projectId);
+        });
+    }
+
+    private async publishSpec(projectId: string, spec: Spec, change?: { userId: string; text: string }) {
+        if (spec.items.length > 100) throw new UserFacingError("A project can have up to 100 requirements.");
+        spec.revision++;
+        await this.store.saveSpec(projectId, spec, change);
+        events.emit({ type: "project.changed", projectId }, await this.audience(projectId));
     }
 
     async versionSummary(projectId: string, seq: number) {
@@ -687,7 +771,7 @@ export class Workspace {
     /** Call with the file queue held. All inputs are detached from the working files. */
     private async capture(projectId: string) {
         const [files, profile, { revision }] = await Promise.all([this.files(projectId), this.projectProfile(projectId), this.store.workingState(projectId)]);
-        return { projectId, files, profile, revision };
+        return { projectId, files, profile, revision, spec: await this.store.spec(projectId) };
     }
 
     private async buildNow(input: Awaited<ReturnType<Workspace["capture"]>>, summary: string, author: Author): Promise<BuildOutcome> {
@@ -698,7 +782,7 @@ export class Workspace {
         let outcome: BuildOutcome;
         try {
             const result = await this.geometry.build(projectId, files, {}, profile);
-            outcome = await this.saveBuild(projectId, summary, author, files, profile, result);
+            outcome = await this.saveBuild(projectId, summary, author, files, profile, result, input.spec);
             if (!outcome.version || outcome.unchanged)
                 await this.store.setBuildStatus(
                     projectId,
@@ -725,6 +809,7 @@ export class Workspace {
         files: Record<string, string>,
         profile: PrinterProfile,
         result: WorkerBuildResult,
+        spec: Spec,
     ): Promise<BuildOutcome> {
         if (!result.ok || !result.mesh) {
             return { result, version: null, unchanged: false };
@@ -734,6 +819,7 @@ export class Workspace {
         const latest = await this.latestVersion(projectId);
         if (
             latest &&
+            isDeepStrictEqual(latest.requirements?.items.map(({ result: _result, ...item }) => item) ?? [], spec.items) &&
             sameFiles(latest.files, files) &&
             !latest.savedPlates &&
             latest.geometryDigest === result.geometryDigest &&
@@ -745,7 +831,7 @@ export class Workspace {
             isDeepStrictEqual(latest.params, result.params) &&
             isDeepStrictEqual(latest.assembly, result.assembly)
         ) {
-            return { result, version: latest, unchanged: true };
+            return { result, version: { ...latest, requirements: assess(spec, latest.seq, latest, latest.requirements) }, unchanged: true };
         }
 
         const version = await this.store.addVersion({
@@ -764,6 +850,7 @@ export class Workspace {
             plates: result.plates,
             profile,
             geometryDigest: result.geometryDigest,
+            requirements: assess(spec, (latest?.seq ?? 0) + 1, result, latest ? assess(spec, latest.seq, latest) : undefined),
             mesh: result.mesh,
         });
 

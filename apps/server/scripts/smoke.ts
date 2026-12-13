@@ -212,7 +212,11 @@ const reverted = await rest("POST", `/api/projects/${projectId}/revert`, { versi
 check("user revert", reverted.status === 200 && reverted.json?.version === 6, reverted.json);
 await call("view", { view_range: [13, 13] }, { includes: ["since_last", "reverted the files to v2 → v6", 'param("height", 18.0'] });
 
-const boxed = await call("create_project", { name: "Smoke test box", model: box }, { images: 1, includes: ["Box", "Lid"] });
+const boxed = await call(
+    "create_project",
+    { name: "Smoke test box", model: box, requirements: [{ title: "Try the lid", check: { kind: "manual" } }] },
+    { images: 1, includes: ["Box", "Lid", "Try the lid"] },
+);
 project = boxed.match(/\(id: ([^)]+)\)/)?.[1] ?? "";
 await call(
     "query",

@@ -1,3 +1,4 @@
+import { RequirementsTab } from "./RequirementsTab";
 import type { ComponentProps } from "react";
 import { Spinner } from "@infill/ui/components/spinner";
 import { Tabs, TabsList, TabsTrigger } from "@infill/ui/components/tabs";
@@ -5,7 +6,7 @@ import { HistoryTab } from "@/features/workbench/inspector/HistoryTab";
 import { InspectTab } from "@/features/workbench/inspector/InspectTab";
 import { cn } from "@/lib/utils";
 
-export type InspectorTab = "inspect" | "history";
+export type InspectorTab = "inspect" | "requirements" | "history";
 
 /**
  * The right panel. Inspect shows what is selected, or with nothing selected the project: parameters, the print check,
@@ -28,12 +29,25 @@ export function Inspector({
     inspect: ComponentProps<typeof InspectTab>;
     history: ComponentProps<typeof HistoryTab>;
 }) {
+    const report = inspect.viewingSeq ? inspect.version?.requirements : inspect.project.requirements;
+    const failed = report?.items.filter((i) => i.result.status === "fail").length ?? 0;
+    const proposed = report?.items.some((i) => !i.confirmed);
     return (
         <>
             <div className="border-b p-2">
                 <Tabs value={tab} onValueChange={(v) => onTabChange(v as InspectorTab)}>
                     <TabsList size="sm" className="w-full">
                         <TabsTrigger value="inspect">Inspect</TabsTrigger>
+                        <TabsTrigger value="requirements" title="Design requirements">
+                            Checks
+                            {failed > 0 ? (
+                                <span className="text-destructive" aria-label={failed + " failed"}>
+                                    {failed}
+                                </span>
+                            ) : proposed ? (
+                                <span className="size-1.5 rounded-full bg-brand" aria-label="New proposals" />
+                            ) : null}
+                        </TabsTrigger>
                         {/* The version on screen lives on the tab that shows and changes versions. */}
                         <TabsTrigger value="history">
                             History
@@ -50,7 +64,22 @@ export function Inspector({
                     </TabsList>
                 </Tabs>
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto">{tab === "history" ? <HistoryTab {...history} /> : <InspectTab {...inspect} />}</div>
+            <div className="min-h-0 flex-1 overflow-y-auto">
+                {tab === "requirements" ? (
+                    <RequirementsTab
+                        key={inspect.viewingSeq ?? "latest"}
+                        projectId={inspect.project.id}
+                        report={report}
+                        version={inspect.version}
+                        historical={!!inspect.viewingSeq}
+                        selected={inspect.part?.name}
+                    />
+                ) : tab === "history" ? (
+                    <HistoryTab {...history} />
+                ) : (
+                    <InspectTab {...inspect} />
+                )}
+            </div>
         </>
     );
 }

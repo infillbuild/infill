@@ -2,7 +2,7 @@ import { useBlocker } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { BuildError, ProjectDetail } from "@infill/schemas";
 import type { Theme } from "@infill/scene";
-import { AlertCircle, Check, Save, TriangleAlert, X } from "lucide-react";
+import { AlertCircle, Check, FilePlus, Save, TriangleAlert, X } from "lucide-react";
 import { ApiError, errorMessage } from "@/api/client";
 import { useSaveFiles } from "@/api/projects";
 import { WithTooltip } from "@/components/WithTooltip";
@@ -14,6 +14,10 @@ import type { monaco as Monaco } from "@/features/workbench/editor/monaco";
 import { LockBanner } from "@/features/workbench/LockBanner";
 import { MOD_KEY } from "@/lib/platform";
 import { cn } from "@/lib/utils";
+
+function focusFileName(input: HTMLInputElement | null) {
+    input?.focus();
+}
 
 type MonacoApi = typeof Monaco;
 type Status = { kind: "saving" } | { kind: "saved"; text: string } | { kind: "error"; text: string } | null;
@@ -49,7 +53,8 @@ export function CodeEditor({
     const [status, setStatus] = useState<Status>(null);
     const saveFiles = useSaveFiles(project.id);
     const locked = Boolean(project.editLock);
-    const paths = Object.keys(project.files);
+    const [newFile, setNewFile] = useState<string | null>(null);
+    const paths = [...Object.keys(project.files), ...dirty.filter((p) => !Object.hasOwn(project.files, p))];
     const path = paths.includes(selected) ? selected : (paths[0] ?? "model.py");
 
     const recomputeDirty = () => setDirty([...models.current].filter(([p, model]) => model.getValue() !== base.current.get(p)).map(([p]) => p));
@@ -96,10 +101,40 @@ export function CodeEditor({
         m?.editor.setTheme(theme === "dark" ? "infill-dark" : "infill-light");
     }, [m, theme]);
 
+    function addFile() {
+        if (!m || locked || !newFile) return;
+        const p = newFile.trim();
+        if (!/^(?:[a-zA-Z_]\w*\/)*[a-zA-Z_]\w*\.(py|txt|md|json)$/.test(p)) {
+            setStatus({ kind: "error", text: "Use a path such as components/base.py, notes.md, notes.txt or data.json." });
+            return;
+        }
+        if (models.current.has(p) || paths.includes(p)) {
+            setStatus({ kind: "error", text: "That file already exists." });
+            return;
+        }
+        // No base until the first successful save. A concurrent create is a conflict.
+        const model = m.editor.createModel("", p.endsWith(".py") ? "python" : "plaintext", m.Uri.parse(`file:///${project.id}/${p}`));
+        model.onDidChangeContent(recomputeDirty);
+        models.current.set(p, model);
+        recomputeDirty();
+        setSelected(p);
+        setStatus(null);
+        setNewFile(null);
+        editor.current?.focus();
+    }
+
     // Bring models in line with the server's files: live updates where the user has no unsaved edits, conflicts where they do.
     useEffect(() => {
         if (!m) return;
         const found: Record<string, string> = {};
+        // Restoring a version can remove files. Retain unsaved buffers.
+        for (const [p, model] of models.current) {
+            if (!Object.hasOwn(project.files, p) && model.getValue() === base.current.get(p)) {
+                models.current.delete(p);
+                base.current.delete(p);
+                model.dispose();
+            }
+        }
         for (const [p, text] of Object.entries(project.files)) {
             let model = models.current.get(p);
             if (!model) {
@@ -208,6 +243,11 @@ export function CodeEditor({
             if (model && text !== undefined) {
                 base.current.set(p, text);
                 model.setValue(text);
+            } else if (model) {
+                models.current.delete(p);
+                base.current.delete(p);
+                model.dispose();
+                if (selected === p) setSelected("model.py");
             }
         }
         setConflicts({});
@@ -219,7 +259,7 @@ export function CodeEditor({
     return (
         <div className="flex h-full flex-col">
             <div className="flex items-center gap-1 border-b px-3 py-1.5">
-                <Tabs value={path} onValueChange={(v) => setSelected(v as string)}>
+                <Tabs className="min-w-0 overflow-x-auto" value={path} onValueChange={(v) => setSelected(v as string)}>
                     <TabsList variant="line" size="sm" aria-label="Files">
                         {paths.map((p) => (
                             <TabsTrigger key={p} value={p} className="font-mono">
@@ -229,6 +269,17 @@ export function CodeEditor({
                         ))}
                     </TabsList>
                 </Tabs>
+                <WithTooltip label="New file">
+                    <Button
+                        size="icon-sm"
+                        variant="ghost"
+                        aria-label="New file"
+                        disabled={!m || locked || status?.kind === "saving"}
+                        onClick={() => setNewFile("")}
+                    >
+                        <FilePlus />
+                    </Button>
+                </WithTooltip>
                 <div className="ml-auto flex items-center gap-1.5">
                     <StatusText status={status} />
                     {dirty.length > 0 && !locked && (
@@ -251,6 +302,33 @@ export function CodeEditor({
                     )}
                 </div>
             </div>
+            {newFile !== null && !locked && (
+                <form
+                    className="flex items-center gap-2 border-b p-2"
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        addFile();
+                    }}
+                >
+                    <input
+                        ref={focusFileName}
+                        aria-label="File path"
+                        placeholder="components/base.py"
+                        className="h-8 min-w-0 flex-1 border bg-background px-2 font-mono text-xs"
+                        value={newFile}
+                        onChange={(e) => setNewFile(e.target.value)}
+                        onKeyDown={(e) => {
+                            if (e.key === "Escape") setNewFile(null);
+                        }}
+                    />
+                    <Button type="submit" size="sm" disabled={!newFile.trim()}>
+                        Create file
+                    </Button>
+                    <Button type="button" variant="ghost" size="sm" onClick={() => setNewFile(null)}>
+                        Cancel
+                    </Button>
+                </form>
+            )}
             {project.editLock && <LockBanner projectId={project.id} lock={project.editLock} now={now} className="mx-3 mt-2" />}
             {conflictPaths.map((p) => (
                 <Alert key={p} variant="warning" className="mx-3 mt-2 w-auto px-3 py-2 text-xs">
