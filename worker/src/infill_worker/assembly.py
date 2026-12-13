@@ -44,18 +44,24 @@ def check_assembly(design: Design, profile: Any, *, preview: bool) -> AssemblyRe
             }
         )
     if preview:
-        report.joints = [{"a": j.a.name, "b": j.b.name, "kind": j.kind, "ok": True, "state": "not checked in a preview"} for j in design.joints]
+        report.joints = [{"a": j.a.name, "b": j.b.name, "kind": j.kind, "ok": False, "verdict": "skipped", "state": "not checked in a preview"} for j in design.joints]
         return report
 
     # Overlaps between any two instances.
     insts = design.instances
+    uncertain: set[frozenset[int]] = set()
     overlap: dict[frozenset[int], float] = {}
     for x in range(len(insts)):
         for y in range(x + 1, len(insts)):
             a, b = insts[x], insts[y]
             if not _boxes_near(boxes[id(a)], boxes[id(b)], CONTACT):
                 continue
-            vol, where = _common(shapes[id(a)], shapes[id(b)])
+            try:
+                vol, where = _common(shapes[id(a)], shapes[id(b)])
+            except Exception:
+                uncertain.add(frozenset((id(a), id(b))))
+                report.warnings.append(f"{a.name} and {b.name}: overlap check inconclusive (intersection failed)")
+                continue
             if vol <= MIN_OVERLAP:
                 continue
             overlap[frozenset((id(a), id(b)))] = vol
@@ -66,7 +72,14 @@ def check_assembly(design: Design, profile: Any, *, preview: bool) -> AssemblyRe
     # Joints.
     joined = {frozenset((id(j.a), id(j.b))) for j in design.joints}
     for j in design.joints:
-        info = _joint(j, design, shapes, boxes, overlap, profile)
+        try:
+            if frozenset((id(j.a), id(j.b))) in uncertain:
+                raise ValueError("overlap check failed")
+            info = _joint(j, design, shapes, boxes, overlap, profile)
+        except Exception as exc:
+            info = {"a": j.a.name, "b": j.b.name, "kind": j.kind, "ok": False,
+                    "verdict": "inconclusive", "state": f"check inconclusive ({exc})"}
+        info.setdefault("verdict", "pass" if info["ok"] else "fail")
         report.joints.append(info)
         label = f"Joint {j.a.name} ↔ {j.b.name} ({j.kind})"
         if info.pop("_problem", False):
@@ -81,7 +94,7 @@ def check_assembly(design: Design, profile: Any, *, preview: bool) -> AssemblyRe
         for y in range(x + 1, len(insts)):
             a, b = insts[x], insts[y]
             pair = frozenset((id(a), id(b)))
-            if pair in joined or pair in overlap or not _boxes_near(boxes[id(a)], boxes[id(b)], NEAR):
+            if pair in uncertain or pair in joined or pair in overlap or not _boxes_near(boxes[id(a)], boxes[id(b)], NEAR):
                 continue
             d, pa, pb = shapes[id(a)].distance_to_with_closest_points(shapes[id(b)])
             if d < NEAR:
@@ -131,7 +144,8 @@ def _joint(j: BuiltJoint, design: Design, shapes: dict[int, Any], boxes: dict[in
                 else f'flat gap {shown} mm{rest}, but {j.kind} expects {expected:.2f}. Size the slot with infill.clearance("{j.kind}").'
             )
             return info
-        info["state"] = ("touching" if gap < CONTACT else f"gap {gap} mm") + " (no round or flat fit found to judge)"
+        info.update(ok=False, verdict="inconclusive")
+        info["state"] = ("touching" if gap < CONTACT else f"gap {gap} mm") + " (inconclusive: no round or flat fit found to judge)"
         return info
 
     if j.kind in ("rest", "glue"):
@@ -335,11 +349,8 @@ def _facing_planes(sa: Any, sb: Any) -> list[tuple[float, float]]:
             g = (cb - ca).dot(na)
             if g < -CONTACT or g > MAX_FIT_GAP or not _boxes_near(bba, bbb, MAX_FIT_GAP):
                 continue
-            try:
-                common = fa & fb.translate(na * -g)
-                area = float(common.area) if common is not None else 0.0
-            except Exception:  # noqa: BLE001
-                area = 0.0
+            common = fa & fb.translate(na * -g)
+            area = float(common.area) if common is not None else 0.0
             if area > 0.5:
                 out.append((max(g, 0.0), area))
     return out
@@ -361,17 +372,14 @@ def _contact_area(sa: Any, sb: Any) -> float:
 
 
 def _common(a: Any, b: Any) -> tuple[float, str]:
-    try:
-        c = a & b
-        if c is None:
-            return 0.0, ""
-        vol = float(c.volume)
-        if vol <= MIN_OVERLAP:
-            return vol, ""
-        bb = c.bounding_box()
-        return vol, f"x {_n(bb.min.X)}..{_n(bb.max.X)}, y {_n(bb.min.Y)}..{_n(bb.max.Y)}, z {_n(bb.min.Z)}..{_n(bb.max.Z)}"
-    except Exception:  # noqa: BLE001
+    c = a & b
+    if c is None:
         return 0.0, ""
+    vol = float(c.volume)
+    if vol <= MIN_OVERLAP:
+        return vol, ""
+    bb = c.bounding_box()
+    return vol, f"x {_n(bb.min.X)}..{_n(bb.max.X)}, y {_n(bb.min.Y)}..{_n(bb.max.Y)}, z {_n(bb.min.Z)}..{_n(bb.max.Z)}"
 
 
 def _boxes_near(a: Any, b: Any, tol: float) -> bool:

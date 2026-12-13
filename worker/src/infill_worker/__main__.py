@@ -72,6 +72,14 @@ def main() -> None:
         method = req.get("method")
         params = req.get("params") or {}
         try:
+            if method in ("describe", "match", "query", "export") and params.get("geometryDigest"):
+                build = builder.cached_or_build(params["files"], params["overrides"], params["profile"])
+                if build.digest != params["geometryDigest"]:
+                    verify = builder.needs_mesh_check(params["geometryDigest"], build.digest)
+                    del build
+                    send({"id": rid, "error": {"message": "Geometry differs from the saved version. Review a new build before continuing.", "verifyMesh": verify}})
+                    continue
+                del build
             if method == "ping":
                 result: Any = {"pong": True}
             elif method == "build":
@@ -100,6 +108,7 @@ def main() -> None:
                     params["format"],
                     params.get("parts"),
                     params.get("plate"),
+                    params.get("savedPlates"),
                 )
             else:
                 raise ValueError(f"unknown method {method!r}")

@@ -1,3 +1,4 @@
+import { useBlocker } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { BuildError, ProjectDetail } from "@infill/schemas";
 import type { Theme } from "@infill/scene";
@@ -159,13 +160,12 @@ export function CodeEditor({
         }
     }, [m, buildError, project.files]);
 
-    // Unsaved edits: ask before the page goes away.
-    useEffect(() => {
-        if (dirty.length === 0) return;
-        const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-        addEventListener("beforeunload", warn);
-        return () => removeEventListener("beforeunload", warn);
-    }, [dirty.length]);
+    // URL-only history changes keep this component mounted. Other routes dispose the models.
+    useBlocker({
+        disabled: dirty.length === 0,
+        enableBeforeUnload: dirty.length > 0,
+        shouldBlockFn: ({ current, next }) => current.pathname !== next.pathname && !window.confirm("Leave this project and discard unsaved edits?"),
+    });
 
     async function save(force = false) {
         const pending = dirty.filter((p) => models.current.has(p));

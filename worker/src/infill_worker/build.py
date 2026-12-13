@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import copy
 import hashlib
 import io
 import json
@@ -19,6 +20,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import build123d
+import OCP
 import infill
 from infill_worker import guard
 from infill_worker.assembly import check_assembly
@@ -39,10 +42,37 @@ class Build:
     warnings: list[str]
     stdout: str
     module_globals: dict[str, Any]
+    digest: str
 
     @property
     def parts(self) -> list[BuiltPart]:
         return self.design.parts
+
+
+def geometry_digest(design: Design, profile: Any) -> str:
+    """Check exact geometry, instance transforms and print placement when recreating a saved build."""
+    from OCP.BRepTools import BRepTools
+    from OCP.TopTools import TopTools_FormatVersion
+
+    digest = hashlib.sha256()
+    for part in design.parts:
+        stream = io.BytesIO()
+        BRepTools.Write_s(part.shape.wrapped, stream, False, False, TopTools_FormatVersion.TopTools_FormatVersion_VERSION_3)
+        digest.update(stream.getbuffer())
+    placements = [(i.name, i.part.name, matrix(i.location)) for i in design.instances]
+    digest.update(json.dumps(placements, sort_keys=True).encode())
+    plates = hashlib.sha256(json.dumps(layout(design, profile), sort_keys=True).encode()).hexdigest()
+    return f"v2:{OCP.__version__}:{build123d.__version__}:{digest.hexdigest()}:{plates}"
+
+
+def needs_mesh_check(saved: str, current: str) -> bool:
+    """A different serializer or plate packer needs verification against the original mesh.
+    Geometry drift under the same serializer is a hard failure.
+    """
+    if re.fullmatch(r"[0-9a-f]{64}", saved):  # original unversioned digest
+        return True
+    old, new = saved.split(":"), current.split(":")
+    return len(old) == len(new) == 5 and (old[:3] != new[:3] or old[3] == new[3])
 
 
 _last: Build | None = None
@@ -106,6 +136,7 @@ def run_build(files: dict[str, str], overrides: dict[str, Any], profile: dict[st
     instances = [{"name": i.name, "part": i.part.name, "matrix": matrix(i.location)} for i in design.instances]
     return {
         "ok": True,
+        "geometryDigest": build.digest,
         "parts": summaries,
         "params": build.params,
         "warnings": warnings,
@@ -207,7 +238,7 @@ def execute(files: dict[str, str], overrides: dict[str, Any], profile: dict[str,
             _params(ctx),
         )
     warnings = design.notes + warnings
-    return Build(build_key(files, overrides, profile), design, _params(ctx), warnings, captured.getvalue(), module_globals)
+    return Build(build_key(files, overrides, profile), design, _params(ctx), warnings, captured.getvalue(), module_globals, geometry_digest(design, _profile(profile)))
 
 
 def summarize(p: BuiltPart) -> dict[str, Any]:
@@ -363,13 +394,24 @@ def _ms(started: float) -> float:
 def run_describe(files: dict[str, str], overrides: dict[str, Any], profile: dict[str, Any] | None, entities: list[dict[str, Any]]) -> dict[str, Any]:
     """Stable descriptions of picked entities (for links and the selection panel)."""
     build = cached_or_build(files, overrides, profile)
+    copies = _copies(build, profile)
+    for ref in entities:
+        if ref.get("instance") and (ref["part"], ref["instance"]) not in copies:
+            raise ValueError(f"Unknown copy {ref['instance']!r} of {ref['part']!r}")
     return {"entities": describe({p.name: p.shape for p in build.parts}, entities)}
 
 
 def run_match(files: dict[str, str], overrides: dict[str, Any], profile: dict[str, Any] | None, descriptors: list[dict[str, Any]]) -> dict[str, Any]:
     """Find described entities again in this build."""
     build = cached_or_build(files, overrides, profile)
-    return {"matches": match({p.name: p.shape for p in build.parts}, descriptors)}
+    return {"matches": match({p.name: p.shape for p in build.parts}, descriptors, _copies(build, profile))}
+
+
+def _copies(build: Build, profile: dict[str, Any] | None) -> set[tuple[str, str]]:
+    copies = {(i.part.name, i.name) for i in build.design.instances}
+    for plate in layout(build.design, _profile(profile)):
+        copies.update((item["part"], item["name"]) for item in plate["items"])
+    return copies
 
 
 # ---------------------------------------------------------------------------
@@ -392,14 +434,35 @@ def run_query(files: dict[str, str], overrides: dict[str, Any], profile: dict[st
     import ast
 
     started = time.perf_counter()
+    try:
+        tree = ast.parse(code, "<query>", "exec")
+    except SyntaxError as exc:
+        raise QueryError(f"SyntaxError: {exc.msg} (line {exc.lineno})", "", "") from None
+    global _last
     build = cached_or_build(files, overrides, profile)
-    infill._reset(overrides, _profile(profile))  # so clearance() / profile() reflect the active profile
-
-    design = build.design
-    ns: dict[str, Any] = {"__name__": "__query__"}
+    infill._reset(overrides, _profile(profile))
+    ns: dict[str, Any] = {"__name__": "__query__", "infill": infill}
     exec("from build123d import *", ns)
-    # The model's own names (helper functions, constants, infill), then the build's results on top.
-    ns.update({k: v for k, v in build.module_globals.items() if not k.startswith("__")})
+
+    # Most measurements only need the shapes. Give them a private copy, including
+    # assembly aliases. A model helper can close over the original shapes, so use
+    # the detached build for those queries and for objects that cannot be copied.
+    names = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
+    dynamic = bool(names & {"globals", "locals", "vars", "eval", "exec"})
+    custom = {k: v for k, v in build.module_globals.items() if not k.startswith("__") and (k not in ns or ns[k] is not v)}
+    detached = dynamic or any(k in names and type(v) not in (str, int, float, complex, bool, type(None)) for k, v in custom.items())
+    if not detached:
+        try:
+            with guard.user_code():
+                design = copy.deepcopy(build.design)
+        except Exception:
+            detached = True
+    if detached:
+        _last = None
+        design = build.design
+        ns.update(custom)
+    else:
+        ns.update({k: v for k, v in custom.items() if k in names})
     ns.update(
         parts={p.name: p.shape for p in design.parts},
         instances={i.name: i.shape for i in design.instances},
@@ -411,10 +474,6 @@ def run_query(files: dict[str, str], overrides: dict[str, Any], profile: dict[st
         profile=infill.profile,
     )
 
-    try:
-        tree = ast.parse(code, "<query>", "exec")
-    except SyntaxError as exc:
-        raise QueryError(f"SyntaxError: {exc.msg} (line {exc.lineno})", "", "") from None
     trailing = None
     if tree.body and isinstance(tree.body[-1], ast.Expr):
         trailing = ast.Expression(tree.body.pop().value)

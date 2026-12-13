@@ -167,7 +167,7 @@ export function ShareBar({ project, viewingSeq }: { project: ProjectDetail; view
     );
 }
 
-/** The bottom of the right panel: what leaves Infill. Bambu Studio and the 3MF take the plate on screen. */
+/** The bottom of the right panel: what leaves Infill. Bambu Studio, 3MF and STL take the displayed plate. STEP takes the assembly. */
 export function ExportFooter({
     plateLabel,
     onOpenInSlicer,
@@ -204,7 +204,13 @@ export function ExportFooter({
             </Button>
             <div className="mt-1.5 grid grid-cols-3 gap-1.5">
                 {downloads.map((d) => (
-                    <Button key={d.label} variant="outline" size="sm" nativeButton={false} render={<a href={d.href} />}>
+                    <Button
+                        key={d.label}
+                        variant="outline"
+                        size="sm"
+                        nativeButton={false}
+                        render={<a href={d.href} title={d.label === "STEP" ? "Entire assembly" : (plateLabel ?? undefined)} />}
+                    >
                         <Download /> {d.label}
                     </Button>
                 ))}

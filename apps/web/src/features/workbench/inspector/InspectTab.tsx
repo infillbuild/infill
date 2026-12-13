@@ -1,6 +1,8 @@
+import { JointVerdict } from "@/features/workbench/JointVerdict";
+import { profileKey } from "@infill/schemas";
 import { useState } from "react";
 import type { EntityRef, PartSummary, ProjectDetail, VersionSummary } from "@infill/schemas";
-import { AlertTriangle, Check, CircleX, X } from "lucide-react";
+import { AlertTriangle, CircleX, X } from "lucide-react";
 import type { ParamValue } from "@/api/projects";
 import { NumberField } from "@/components/number-field";
 import { PanelRow, PanelSection } from "@/components/panel";
@@ -54,6 +56,11 @@ export function InspectTab(props: Props) {
             )}
             <PrintCheck version={version} />
             <PanelSection title="Printer">
+                {(viewingSeq || version.profileKey !== profileKey(project.profile)) && (
+                    <p className="mb-2 text-xs text-warning">
+                        v{version.seq} exports for {version.profile.printer.name} · {version.profile.material.name}. The project setting applies to new builds.
+                    </p>
+                )}
                 <ProjectPrinterPicker project={project} />
             </PanelSection>
             {mode === "model" && !part && (
@@ -88,7 +95,8 @@ function PartSection({
     onOverhangs,
 }: Props & { part: PartSummary; version: VersionSummary }) {
     const size = part.printSize;
-    const joints = version.joints.filter((j) => j.a === part.name || j.b === part.name);
+    const copies = new Set(version.instances.filter((i) => i.part === part.name).map((i) => i.name));
+    const joints = version.joints.filter((j) => copies.has(j.a) || copies.has(j.b));
     const facing = part.printDown === "-Z" ? "As modeled" : part.printDown === "+Z" ? "Upside down" : `On ${part.printDown}`;
     const thin = part.thinnestWall != null && part.minWall != null && part.thinnestWall < part.minWall;
     return (
@@ -158,13 +166,9 @@ function PartSection({
                     <ul className="space-y-1.5 text-xs">
                         {joints.map((j, i) => (
                             <li key={`${j.a}:${j.b}:${j.kind}:${i}`} className="flex gap-2">
-                                {j.ok ? (
-                                    <Check className="mt-px size-3.5 shrink-0 text-success" />
-                                ) : (
-                                    <AlertTriangle className="mt-px size-3.5 shrink-0 text-warning" />
-                                )}
+                                <JointVerdict joint={j} />
                                 <span className="min-w-0">
-                                    {j.a === part.name ? j.b : j.a} <span className="text-muted-foreground">· {j.kind}</span>
+                                    {copies.has(j.a) ? j.b : j.a} <span className="text-muted-foreground">· {j.kind}</span>
                                     <span className="block text-muted-foreground">{j.state}</span>
                                 </span>
                             </li>

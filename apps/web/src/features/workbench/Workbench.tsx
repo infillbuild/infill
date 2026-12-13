@@ -20,7 +20,7 @@ import {
     X,
 } from "lucide-react";
 import { toast } from "sonner";
-import { downloadUrl, meshQuery, projectQuery, useOpenInSlicer, useRevert } from "@/api/projects";
+import { downloadUrl, versionQuery, meshQuery, projectQuery, useOpenInSlicer, useRevert } from "@/api/projects";
 import { FloatingBar, FloatingBarSeparator, ToolButton } from "@/components/floating-bar";
 import { Panel } from "@/components/panel";
 import { Placeholder } from "@/components/Placeholder";
@@ -39,7 +39,7 @@ import { Viewport, type ViewportApi } from "@/features/workbench/viewport/Viewpo
 import { ViewGizmo } from "@/features/workbench/viewport/ViewGizmo";
 import { useNow, useSystemTheme } from "@/lib/hooks";
 import { MOD_KEY } from "@/lib/platform";
-import { useActivity, useBuildState, useLive } from "@/stores/live";
+import { useActivity, useLive } from "@/stores/live";
 
 // Monaco is large: load it when the code panel first opens.
 const CodeEditor = lazy(() => import("@/features/workbench/editor/CodeEditor").then((m) => ({ default: m.CodeEditor })));
@@ -82,7 +82,7 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
     const theme = useSystemTheme();
     const now = useNow();
     const { data: project } = useSuspenseQuery(projectQuery(projectId));
-    const build = useBuildState(projectId);
+    const build = project.build;
     const activity = useActivity(projectId);
     const preview = useWorkbench((s) => s.preview);
     const setPreview = useWorkbench((s) => s.setPreview);
@@ -102,7 +102,7 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
     const codeOpen = useWorkbench((s) => s.codeOpen);
     const setCodeOpen = useWorkbench((s) => s.setCodeOpen);
     const params = usePreview(projectId);
-    const revert = useRevert(projectId);
+    const revert = useRevert(projectId, project.revision);
     const openInSlicer = useOpenInSlicer(projectId);
     const stage = useRef<ViewportApi>(null);
     const [orientation, setOrientation] = useState(() => new THREE.Quaternion());
@@ -113,7 +113,9 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
     // A link or URL on the latest version is just the latest version.
     const viewingSeq = seq !== null && seq !== project.latestVersion ? seq : null;
     const shownSeq = viewingSeq ?? project.latestVersion ?? null;
-    const shownVersion = project.versions.find((v) => v.seq === shownSeq) ?? null;
+    const historical = useQuery(versionQuery(projectId, viewingSeq));
+    const shownVersion = (viewingSeq ? historical.data : project.versions[0]) ?? null;
+    const shownProfile = shownVersion?.profile ?? project.profile;
 
     // This tab shows this project: events about it count as "on screen".
     useEffect(() => {
@@ -126,7 +128,7 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
         if (link)
             setSelection(
                 link.seq,
-                link.entities.map(({ part, kind, id }) => ({ part, kind, id })),
+                link.entities.map(({ part, instance, kind, id }) => ({ part, instance, kind, id })),
             );
     }, [link, setSelection]);
 
@@ -145,11 +147,11 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
         () => ({
             // Print mode is about printing: overhangs always show there.
             overhangs: overhangs || mode === "print",
-            overhangDeg: project.profile.maxOverhangDeg,
+            overhangDeg: shownProfile.maxOverhangDeg,
             dimensions: mode === "model",
             highlight: selectedPart ? [{ part: selectedPart }] : undefined,
         }),
-        [overhangs, mode, project.profile.maxOverhangDeg, selectedPart],
+        [overhangs, mode, shownProfile.maxOverhangDeg, selectedPart],
     );
     const partColors = useMemo(
         () => Object.fromEntries((mesh?.parts ?? []).map((p, i) => [p.name, p.color ?? PART_PALETTE[i % PART_PALETTE.length]!])),
@@ -169,7 +171,7 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
         [layout, plateCount],
     );
     const plate = shownLayout.kind === "plate" ? shownLayout.index : 1;
-    const version = viewingSeq ?? undefined;
+    const version = loadedSeq ?? undefined;
 
     // The part the inspector shows: picked in the tree, or the part of the faces and edges picked on the stage.
     const picks = pickTarget && selection.seq === pickTarget.seq ? selection.refs : [];
@@ -197,7 +199,7 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
 
     const downloads = [
         { label: "3MF", href: downloadUrl(projectId, "3mf", version, plate) },
-        { label: "STL", href: downloadUrl(projectId, "stl", version) },
+        { label: "STL", href: downloadUrl(projectId, "stl", version, plate) },
         { label: "STEP", href: downloadUrl(projectId, "step", version) },
     ];
 
@@ -209,21 +211,22 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
                     <ProjectHeader project={project} />
                     {codeMounted && (
                         <div className={codeOpen ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
-                            {viewingSeq ? (
+                            {viewingSeq && (
                                 <p className="px-4 py-6 text-sm text-muted-foreground">
                                     The editor shows the current working files. Go back to the latest version to edit them.
                                 </p>
-                            ) : (
+                            )}
+                            <div className={viewingSeq ? "hidden" : "flex min-h-0 flex-1 flex-col"}>
                                 <Suspense fallback={<p className="px-4 py-6 text-xs text-muted-foreground">Loading editor…</p>}>
                                     <CodeEditor
                                         project={project}
                                         theme={theme}
-                                        buildError={build.state === "failed" ? build.error : null}
+                                        buildError={build.state === "failed" && build.revision === project.revision ? build.error : null}
                                         now={now}
                                         onClose={() => setCodeOpen(false)}
                                     />
                                 </Suspense>
-                            )}
+                            </div>
                         </div>
                     )}
                     {!codeOpen && shownVersion && (
@@ -350,7 +353,7 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
                         </div>
                     </div>
 
-                    {build.state === "failed" && (
+                    {!viewingSeq && build.state === "failed" && build.revision === project.revision && (
                         <div className="pointer-events-none absolute inset-x-0 top-16 flex justify-center px-3">
                             <Alert variant="destructive" className="pointer-events-auto w-auto max-w-lg border-destructive/30 px-3 py-2 text-xs shadow-sm">
                                 <AlertCircle />
@@ -364,7 +367,7 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
                                             {build.error.type}: {build.error.message}
                                         </p>
                                     )}
-                                    <p className="mt-1 text-muted-foreground">Showing the last good version.</p>
+                                    {project.latestVersion && <p className="mt-1 text-muted-foreground">Showing the last good version.</p>}
                                 </AlertDescription>
                             </Alert>
                         </div>
@@ -441,7 +444,7 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
                             now,
                         }}
                         history={{
-                            versions: project.versions,
+                            projectId,
                             viewingSeq,
                             onViewVersion,
                             onRestore: restore,
@@ -451,9 +454,9 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
                             now,
                         }}
                     />
-                    {shownSeq && (
+                    {pickTarget && shownVersion && (
                         <ExportFooter
-                            plateLabel={plateCount > 1 ? `Plate ${plate} of ${plateCount}` : null}
+                            plateLabel={`v${version} · ${plateCount ? "Plate " + plate + " of " + plateCount : "Assembly"}`}
                             onOpenInSlicer={sendToSlicer}
                             opening={openInSlicer.isPending}
                             downloads={downloads}

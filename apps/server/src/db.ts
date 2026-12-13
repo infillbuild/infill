@@ -3,7 +3,7 @@
 // queries stay database-agnostic (docs/architecture.md, under Store, has the rules).
 import { DatabaseSync } from "node:sqlite";
 import { NodeSqliteDialect } from "@better-auth/kysely-adapter/node-sqlite-dialect";
-import { Kysely, sql } from "kysely";
+import { Kysely, sql, type Generated } from "kysely";
 import { Migrator, type Migration } from "kysely/migration";
 import type { BlobStore } from "./blobs.ts";
 
@@ -20,6 +20,8 @@ export interface Database {
         created_at: string;
         updated_at: string;
         /** Who changed the files last, as which user and when: the edit lock. */
+        revision: Generated<number>;
+        build_status: string | null;
         last_edit_by: Author | null;
         last_edit_user_id: string | null;
         last_edit_at: string | null;
@@ -44,6 +46,7 @@ export interface Database {
         project_id: string | null;
         at: string;
         tool: string;
+        payload_expires_at: string | null;
         arguments: string;
         result: string;
         outcome: "ok" | "error";
@@ -216,6 +219,20 @@ export const migrations = (blobs: BlobStore): Record<string, Migration> => ({
                 await blobs.put(`meshes/${project_id}/${seq}.json`, row.data as string);
             }
             await db.schema.dropTable("meshes").execute();
+        },
+    },
+    "0005_working_state": {
+        async up(db: Kysely<any>) {
+            await db.transaction().execute(async (trx) => {
+                await trx.schema
+                    .alterTable("projects")
+                    .addColumn("revision", "integer", (c) => c.notNull().defaultTo(0))
+                    .execute();
+                await trx.schema.alterTable("projects").addColumn("build_status", "text").execute();
+                await trx.schema.createIndex("changes_project_id").on("changes").columns(["project_id", "id"]).execute();
+                await trx.schema.alterTable("tool_calls").addColumn("payload_expires_at", "text").execute();
+                await trx.schema.createIndex("tool_calls_expiry").on("tool_calls").column("payload_expires_at").execute();
+            });
         },
     },
 });

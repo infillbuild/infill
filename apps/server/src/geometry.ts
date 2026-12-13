@@ -8,6 +8,7 @@ import {
     type EntityDescriptor,
     type EntityMatch,
     type EntityRef,
+    type MeshPayload,
     type PrinterProfile,
     type WorkerBuildResult,
 } from "@infill/schemas";
@@ -94,8 +95,9 @@ export class GeometryWorker {
         overrides: Record<string, unknown>,
         profile: PrinterProfile,
         entities: EntityRef[],
+        geometryDigest?: string,
     ): Promise<EntityDescriptor[]> {
-        const raw = (await this.run(key, "describe", { files, overrides, profile, entities }, config.buildTimeoutMs)) as { entities: unknown };
+        const raw = (await this.run(key, "describe", { files, overrides, profile, entities, geometryDigest }, config.buildTimeoutMs)) as { entities: unknown };
         return z.array(EntityDescriptorSchema).parse(raw.entities);
     }
 
@@ -106,8 +108,9 @@ export class GeometryWorker {
         overrides: Record<string, unknown>,
         profile: PrinterProfile,
         descriptors: EntityDescriptor[],
+        geometryDigest?: string,
     ): Promise<EntityMatch[]> {
-        const raw = (await this.run(key, "match", { files, overrides, profile, descriptors }, config.buildTimeoutMs)) as { matches: unknown };
+        const raw = (await this.run(key, "match", { files, overrides, profile, descriptors, geometryDigest }, config.buildTimeoutMs)) as { matches: unknown };
         return z.array(EntityMatchSchema).parse(raw.matches);
     }
 
@@ -125,11 +128,15 @@ export class GeometryWorker {
         format: "3mf" | "stl" | "step",
         parts?: string[],
         plate?: number,
+        geometryDigest?: string,
+        savedPlates?: MeshPayload["plates"],
     ): Promise<ExportResult> {
-        const { data, ...out } = (await this.run(key, "export", { files, overrides, profile, format, parts, plate }, config.buildTimeoutMs)) as Omit<
-            ExportResult,
-            "data" | "bytes"
-        > & { data: string };
+        const { data, ...out } = (await this.run(
+            key,
+            "export",
+            { files, overrides, profile, format, parts, plate, geometryDigest, savedPlates },
+            config.buildTimeoutMs,
+        )) as Omit<ExportResult, "data" | "bytes"> & { data: string };
         const bytes = Buffer.from(data, "base64");
         return { ...out, data: bytes, bytes: bytes.length };
     }
@@ -140,8 +147,13 @@ export class GeometryWorker {
         overrides: Record<string, unknown>,
         profile: PrinterProfile,
         code: string,
+        geometryDigest?: string,
     ): Promise<{ stdout: string; result: string | null; durationMs: number }> {
-        return this.run(key, "query", { files, overrides, profile, code }, 60_000) as Promise<{ stdout: string; result: string | null; durationMs: number }>;
+        return this.run(key, "query", { files, overrides, profile, code, geometryDigest }, config.buildTimeoutMs + 60_000) as Promise<{
+            stdout: string;
+            result: string | null;
+            durationMs: number;
+        }>;
     }
 
     stop(): void {
@@ -192,7 +204,10 @@ class WorkerProcess {
     run(method: string, params: unknown, timeoutMs: number): Promise<unknown> {
         const job = () => this.call(method, params, timeoutMs);
         const result = this.queue.then(job, job);
-        this.queue = result.catch(() => undefined);
+        this.queue = result.then(
+            () => undefined,
+            () => undefined,
+        );
         return result;
     }
 
@@ -212,7 +227,7 @@ class WorkerProcess {
                 this.pending.delete(id);
                 reject(
                     new WorkerError(
-                        `The build took longer than ${Math.round(timeoutMs / 1000)} s and was stopped. Simplify the model or check for very slow operations.`,
+                        `The ${method === "query" ? "query" : "build"} took longer than ${Math.round(timeoutMs / 1000)} s and was stopped. Simplify the model or check for very slow operations.`,
                     ),
                 );
                 this.kill();

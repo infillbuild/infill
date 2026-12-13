@@ -1,5 +1,16 @@
-import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
-import type { BuildReply, ExportReply, MeshPayload, PreviewReply, ProfileReply, ProjectDetail, ProjectListItem, ProjectSummary } from "@infill/schemas";
+import { useInfiniteQuery, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
+import type {
+    TimelineEntry,
+    VersionSummary,
+    BuildReply,
+    ExportReply,
+    MeshPayload,
+    PreviewReply,
+    ProfileReply,
+    ProjectDetail,
+    ProjectListItem,
+    ProjectSummary,
+} from "@infill/schemas";
 import { apiUrl, request } from "@/api/client";
 import { IS_APPLE } from "@/lib/platform";
 
@@ -21,6 +32,23 @@ export const projectQuery = (id: string) =>
     queryOptions({
         queryKey: projectKeys.detail(id),
         queryFn: () => request<ProjectDetail>("GET", `/api/projects/${id}`),
+    });
+
+export function useTimeline(id: string) {
+    return useInfiniteQuery({
+        queryKey: [...projectKeys.detail(id), "versions"],
+        initialPageParam: 0,
+        queryFn: ({ pageParam }) => request<TimelineEntry[]>("GET", `/api/projects/${id}/versions${pageParam ? "?before=" + pageParam : ""}`),
+        getNextPageParam: (page) => (page.length === 50 ? page.at(-1)?.seq : undefined),
+    });
+}
+
+export const versionQuery = (id: string, seq: number | null) =>
+    queryOptions({
+        queryKey: ["version", id, seq],
+        enabled: seq !== null,
+        staleTime: "static",
+        queryFn: () => request<VersionSummary>("GET", `/api/projects/${id}/versions/${seq}`),
     });
 
 /** Meshes never change for a version: fetched once, kept a while after they go off screen. */
@@ -97,8 +125,8 @@ export function useTakeOver(id: string) {
     return useMutation({ mutationFn: () => request<void>("POST", `/api/projects/${id}/takeover`, {}) });
 }
 
-export function useRevert(id: string) {
-    return useMutation({ mutationFn: (version: number) => request<BuildReply>("POST", `/api/projects/${id}/revert`, { version }) });
+export function useRevert(id: string, revision: number) {
+    return useMutation({ mutationFn: (version: number) => request<BuildReply>("POST", `/api/projects/${id}/revert`, { version, revision }) });
 }
 
 /** Opens a plate in Bambu Studio: the browser opens Bambu Studio's link to an export, and Bambu Studio downloads it. */

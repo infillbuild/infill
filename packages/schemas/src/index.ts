@@ -139,6 +139,7 @@ export const JointSummarySchema = z.object({
     b: z.string(),
     kind: z.string(),
     ok: z.boolean(),
+    verdict: z.enum(["pass", "fail", "inconclusive", "skipped"]).optional(),
     /** The verdict in words, e.g. "radial gap 0.20 mm at ⌀3.0 (sliding expects 0.20 ✓)". */
     state: z.string(),
     gap: z.number().optional(),
@@ -171,6 +172,7 @@ export const BuildChecksSchema = z.object({
 export type BuildChecks = z.infer<typeof BuildChecksSchema>;
 
 export const WorkerBuildResultSchema = BuildChecksSchema.extend({
+    geometryDigest: z.string().optional(),
     ok: z.boolean(),
     parts: z.array(PartSummarySchema),
     params: z.array(ParamSchema),
@@ -311,15 +313,25 @@ export const VersionSummarySchema = BuildChecksSchema.extend({
     warnings: z.array(z.string()),
     /** "printer/material" the version was built for, e.g. "bambu-p1s/pla". */
     profileKey: z.string(),
+    profile: PrinterProfileSchema,
 });
 export type VersionSummary = z.infer<typeof VersionSummarySchema>;
 
 export const EditLockSchema = z.object({ by: z.literal("agent"), since: z.string() });
 export type EditLock = z.infer<typeof EditLockSchema>;
 
+export const TimelineEntrySchema = VersionSummarySchema.pick({ seq: true, author: true, summary: true, createdAt: true });
+export type TimelineEntry = z.infer<typeof TimelineEntrySchema>;
+export const BuildStatusSchema = z.discriminatedUnion("state", [
+    z.object({ state: z.literal("idle") }),
+    z.object({ state: z.literal("building"), startedAt: z.string(), revision: z.number() }),
+    z.object({ state: z.literal("failed"), error: BuildErrorSchema.nullable(), at: z.string(), revision: z.number() }),
+]);
 export const ProjectDetailSchema = ProjectSummarySchema.extend({
     files: z.record(z.string(), z.string()),
     versions: z.array(VersionSummarySchema),
+    revision: z.number(),
+    build: BuildStatusSchema,
     /** Set while the agent has unbuilt edits: the browser editor and sliders are read-only until it builds or the user takes over. */
     editLock: EditLockSchema.nullable(),
     /** The printer and material the project builds for. */
@@ -405,7 +417,7 @@ export const LinkRecordSchema = z.object({
 });
 export type LinkRecord = z.infer<typeof LinkRecordSchema>;
 
-export type BuildStatus = { state: "idle" } | { state: "building"; startedAt: string } | { state: "failed"; error: BuildError; at: string };
+export type BuildStatus = z.infer<typeof BuildStatusSchema>;
 
 // ---------------------------------------------------------------------------
 // Live events (server -> browser over WebSocket)

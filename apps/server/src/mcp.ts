@@ -14,6 +14,7 @@ import { numbered, UserFacingError, type BuildOutcome, type ResolvedLink, type W
 
 type Content = CallToolResult["content"][number];
 
+const revisionArg = z.number().int().nonnegative().describe("Working revision from view or your last edit. On conflict read the file again.");
 const viewArg = z.enum(["iso", "front", "back", "top", "bottom", "right", "left"]);
 
 /** The project is an explicit argument on every call: the server keeps no per-connection state (MCP is stateless). */
@@ -23,7 +24,7 @@ const projectArg = z.string().describe("Project id (or name), from list_projects
 type Call = { project: (ref: string) => Promise<ProjectSummary>; touch: (projectId: string) => void };
 
 /** How much of one call's input, or one piece of its result, is recorded: a script's output can be any size. */
-const MAX_RECORDED_CHARS = 1024 * 1024;
+const MAX_RECORDED_CHARS = 32 * 1024;
 
 function recordedArguments(args: unknown): string {
     const text = JSON.stringify(args);
@@ -32,9 +33,14 @@ function recordedArguments(args: unknown): string {
 
 /** A result as recorded: text as it was, and images (renders, which can be drawn again from the version) only by their size. */
 export function recordedResult(content: Content[]): string {
+    let remaining = MAX_RECORDED_CHARS;
     return JSON.stringify(
         content.map((c) => {
-            if (c.type === "text") return c.text.length > MAX_RECORDED_CHARS ? { type: "text", truncated: true, text: c.text.slice(0, MAX_RECORDED_CHARS) } : c;
+            if (c.type === "text") {
+                const text = c.text.slice(0, remaining);
+                remaining -= text.length;
+                return c.text.length > text.length ? { type: "text", truncated: true, text } : c;
+            }
             if (c.type === "image") return { type: "image", mimeType: c.mimeType, base64Chars: c.data.length };
             return { type: c.type };
         }),
@@ -75,7 +81,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
                 result = { content: [{ type: "text", text: message }], isError: true };
             }
             // A result about a project carries what the human changed there since the agent's previous call on it.
-            const since = projectId ? await ws.catchUp(user, projectId) : [];
+            const since = projectId && name !== "changes_since" ? await ws.catchUp(user, projectId) : [];
             if (since.length) result.content.unshift({ type: "text", text: formatSinceLast(since) });
             // The agent has its answer either way: a call that can't be recorded shows in the log, and doesn't fail.
             await ws.store
@@ -115,7 +121,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             call.touch(project.id);
             await ws.activity(user, project.id, "create_project", name);
             const outcome = await ws.build(user, project.id, model ? "Initial model" : "Starter model", "agent");
-            const text = `Created project "${project.name}" (id: ${project.id}). Viewer: ${viewerUrl(project.id)}\n\n${formatBuild(outcome)}`;
+            const text = `Created project "${project.name}" (id: ${project.id}). Viewer: ${viewerUrl(project.id)}\nRevision: 0\n\n${formatBuild(outcome)}`;
             return withRender(text, project.id, outcome);
         },
     );
@@ -155,11 +161,10 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
         },
         async ({ path, view_range, project }, call) => {
             const p = await call.project(project);
-            if (path === "/" || path === "." || path === "") return Object.keys(await ws.files(p.id)).join("\n") || "(no files)";
-            const content = await ws.readFile(p.id, path);
-            if (!view_range) return numbered(content);
-            const [start, end] = view_range;
-            return numbered(content, start, end === -1 ? undefined : end);
+            const { revision, content } = await ws.snapshot(p.id, path);
+            const [start, end] = view_range ?? [1, -1];
+            const shown = path === "/" || path === "." || !path ? content || "(no files)" : numbered(content, start, end === -1 ? undefined : end);
+            return `Revision: ${revision}\n${shown}`;
         },
     );
 
@@ -170,14 +175,15 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             path: z.string().default("model.py"),
             old_str: z.string(),
             new_str: z.string(),
+            revision: revisionArg,
             project: projectArg,
         },
-        async ({ path, old_str, new_str, project }, call) => {
+        async ({ revision, path, old_str, new_str, project }, call) => {
             const p = await call.project(project);
-            const { content, line } = await ws.strReplace(user, p.id, path, old_str, new_str, "agent");
+            const { content, line } = await ws.strReplace(user, p.id, path, old_str, new_str, "agent", revision);
             await ws.activity(user, p.id, "str_replace", `${path}:${line}`);
             const end = line + new_str.split("\n").length - 1;
-            return `Edited ${path}. Snippet:\n${numbered(content, Math.max(1, line - 3), end + 3)}`;
+            return `Revision: ${revision + 1}\nEdited ${path}. Snippet:\n${numbered(content, Math.max(1, line - 3), end + 3)}`;
         },
     );
 
@@ -188,14 +194,15 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             path: z.string().default("model.py"),
             insert_line: z.number().int(),
             new_str: z.string(),
+            revision: revisionArg,
             project: projectArg,
         },
-        async ({ path, insert_line, new_str, project }, call) => {
+        async ({ revision, path, insert_line, new_str, project }, call) => {
             const p = await call.project(project);
-            const { content, line } = await ws.insert(user, p.id, path, insert_line, new_str, "agent");
+            const { content, line } = await ws.insert(user, p.id, path, insert_line, new_str, "agent", revision);
             await ws.activity(user, p.id, "insert", `${path}:${line}`);
             const end = line + new_str.split("\n").length - 1;
-            return `Inserted into ${path}. Snippet:\n${numbered(content, Math.max(1, line - 3), end + 3)}`;
+            return `Revision: ${revision + 1}\nInserted into ${path}. Snippet:\n${numbered(content, Math.max(1, line - 3), end + 3)}`;
         },
     );
 
@@ -205,25 +212,26 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
         {
             path: z.string().default("model.py"),
             file_text: z.string(),
+            revision: revisionArg,
             project: projectArg,
         },
-        async ({ path, file_text, project }, call) => {
+        async ({ revision, path, file_text, project }, call) => {
             const p = await call.project(project);
-            await ws.writeFile(user, p.id, path, file_text, "agent");
+            await ws.writeFile(user, p.id, path, file_text, "agent", revision);
             await ws.activity(user, p.id, "create", path);
-            return `Wrote ${path} (${file_text.split("\n").length} lines).`;
+            return `Revision: ${revision + 1}\nWrote ${path} (${file_text.split("\n").length} lines).`;
         },
     );
 
     tool(
         "undo_edit",
         "Revert the last edit to a project file.",
-        { path: z.string().default("model.py"), project: projectArg },
-        async ({ path, project }, call) => {
+        { path: z.string().default("model.py"), revision: revisionArg, project: projectArg },
+        async ({ revision, path, project }, call) => {
             const p = await call.project(project);
-            await ws.undoEdit(user, p.id, path, "agent");
+            await ws.undoEdit(user, p.id, path, "agent", revision);
             await ws.activity(user, p.id, "undo_edit", path);
-            return `Reverted the last edit to ${path}.`;
+            return `Revision: ${revision + 1}\nReverted the last edit to ${path}.`;
         },
     );
 
@@ -231,7 +239,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
 
     tool(
         "build",
-        "Run model.py, save a version if it succeeds, and update the browser. Returns errors with line numbers; a headline (OK, OK with N warnings, PROBLEMS); each part checked in its print orientation (size, fits build volume, supports, thinnest wall, locations in model coordinates); instances with position, rotation and bounds; a verdict per joint; the plates; parameters; and a 4-view render of the assembly (iso + orthographic front/top/right), plus plate 1 when it looks different. Call after each batch of edits.",
+        "Run model.py, save a version if it succeeds, and update the browser. Returns errors with line numbers; a headline (OK, OK with N warnings, CHECKS INCOMPLETE, PROBLEMS); each part checked in its print orientation (size, fits build volume, supports, thinnest wall, locations in model coordinates); instances with position, rotation and bounds; a verdict per joint; the plates; parameters; and a 4-view render of the assembly (iso + orthographic front/top/right), plus plate 1 when it looks different. Call after each batch of edits.",
         {
             summary: z
                 .string()
@@ -346,21 +354,36 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
         },
     );
 
-    tool("list_versions", "List saved versions of the project, newest first.", { project: projectArg }, async ({ project }, call) => {
-        const p = await call.project(project);
-        const versions = await ws.versions(p.id);
-        if (versions.length === 0) return "No versions yet. Call build.";
-        return versions.map((v) => `v${v.seq} · ${v.author} · ${v.createdAt} · ${v.summary}`).join("\n");
-    });
+    tool(
+        "changes_since",
+        "Replay human edits independently per client. Omit after to start at the beginning. Up to 100 edits. Pass the returned cursor as after to continue.",
+        { project: projectArg, after: z.string().optional() },
+        async ({ project, after }, call) => {
+            const p = await call.project(project);
+            const changes = await ws.store.changesSince(after ?? "", p.id);
+            return JSON.stringify({ cursor: changes.at(-1)?.id ?? after ?? "", changes });
+        },
+    );
+    tool(
+        "list_versions",
+        "List 50 saved versions, newest first. For older entries pass the last sequence as before.",
+        { project: projectArg, before: z.number().int().positive().optional() },
+        async ({ project, before }, call) => {
+            const p = await call.project(project);
+            const versions = await ws.versions(p.id, before);
+            if (versions.length === 0) return before ? "No earlier versions." : "No versions yet. Call build.";
+            return versions.map((v) => `v${v.seq} · ${v.author} · ${v.createdAt} · ${v.summary}`).join("\n");
+        },
+    );
 
     tool(
         "revert",
         "Restore the files of an earlier version and build them as a new version.",
-        { version: z.number().int().describe("Version number, e.g. 3 for v3."), project: projectArg },
-        async ({ version, project }, call) => {
+        { version: z.number().int().describe("Version number, e.g. 3 for v3."), revision: revisionArg, project: projectArg },
+        async ({ revision, version, project }, call) => {
             const p = await call.project(project);
             await ws.activity(user, p.id, "revert", `v${version}`);
-            return formatBuild(await ws.revert(user, p.id, version, "agent"));
+            return `Revision: ${revision + 1}\n${formatBuild(await ws.revert(user, p.id, version, "agent", revision))}`;
         },
     );
 
@@ -610,11 +633,15 @@ export function formatBuild(outcome: BuildOutcome): string {
 /** "OK", "OK with 2 warnings" or "PROBLEMS: 1 problem, 2 warnings", then what the build contains. */
 function headline(r: BuildOutcome["result"]): string {
     const n = (k: number, word: string) => `${k} ${word}${k === 1 ? "" : "s"}`;
+    const incomplete =
+        r.joints.some((j) => j.verdict === "inconclusive" || j.verdict === "skipped") || r.warnings.some((w) => w.includes("check inconclusive"));
     const status = r.problems.length
         ? `PROBLEMS: ${n(r.problems.length, "problem")}${r.warnings.length ? `, ${n(r.warnings.length, "warning")}` : ""}`
-        : r.warnings.length
-          ? `OK with ${n(r.warnings.length, "warning")}`
-          : "OK";
+        : incomplete
+          ? "CHECKS INCOMPLETE"
+          : r.warnings.length
+            ? `OK with ${n(r.warnings.length, "warning")}`
+            : "OK";
     const contents = [n(r.parts.length, "part")];
     if (r.instances.length) contents.push(n(r.instances.length, "instance"));
     if (r.joints.length) contents.push(n(r.joints.length, "joint"));

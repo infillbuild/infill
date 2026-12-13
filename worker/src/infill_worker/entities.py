@@ -44,13 +44,16 @@ def describe(parts: dict[str, Any], refs: list[dict[str, Any]]) -> list[dict[str
     return out
 
 
-def match(parts: dict[str, Any], descriptors: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def match(parts: dict[str, Any], descriptors: list[dict[str, Any]], copies: set[tuple[str, str]]) -> list[dict[str, Any]]:
     """For each descriptor, the best matching entity in this build (or a 'missing' result)."""
     results = []
     for d in descriptors:
         shape = parts.get(d["part"])
         if shape is None:
             results.append(_missing(f"part {d['part']!r} no longer exists (parts: {', '.join(parts) or 'none'})"))
+            continue
+        if d.get("instance") and (d["part"], d["instance"]) not in copies:
+            results.append(_missing(f"copy {d['instance']!r} of {d['part']!r} no longer exists"))
             continue
         items = items_of(shape, d["kind"])
         frame = _frame(shape)

@@ -11,6 +11,8 @@ import {
     PreviewReplySchema,
     ProfileReplySchema,
     ProjectDetailSchema,
+    TimelineEntrySchema,
+    VersionSummarySchema,
     ProjectSummarySchema,
     type ProjectSummary,
 } from "@infill/schemas";
@@ -43,8 +45,10 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
     });
 
     // "" rather than "/": the project itself is /api/projects/:id, without a trailing slash.
-    app.get("", { schema: { tags, summary: "The project: files, versions and the edit lock", response: replies({ 200: ProjectDetailSchema }) } }, async (req) =>
-        workspace.detail(req.project.id),
+    app.get(
+        "",
+        { schema: { tags, summary: "Working files, revision, build status, latest version and edit lock", response: replies({ 200: ProjectDetailSchema }) } },
+        async (req) => workspace.detail(req.project.id),
     );
 
     app.patch(
@@ -85,6 +89,31 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
             await workspace.deleteProject(req.project.id);
             return reply.code(204).send();
         },
+    );
+
+    app.get(
+        "/versions",
+        {
+            schema: {
+                tags,
+                summary: "Up to 50 timeline entries, newest first",
+                querystring: z.object({ before: Seq.optional() }),
+                response: replies({ 200: z.array(TimelineEntrySchema) }),
+            },
+        },
+        async (req) => workspace.versions(req.project.id, req.query.before),
+    );
+    app.get(
+        "/versions/:seq",
+        {
+            schema: {
+                tags,
+                summary: "Checks and profile for a saved version",
+                params: z.object({ id: z.string(), seq: Seq }),
+                response: replies({ 200: VersionSummarySchema }),
+            },
+        },
+        async (req) => workspace.versionSummary(req.project.id, req.params.seq),
     );
 
     // The mesh is stored as JSON and sent as that string, which the serializer leaves alone: the schema only describes it,
@@ -222,12 +251,12 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
             schema: {
                 tags,
                 summary: "Restore an earlier version's files and build them as a new version",
-                body: z.object({ version: z.number().int().positive() }),
+                body: z.object({ version: z.number().int().positive(), revision: z.number().int().nonnegative() }),
                 response: replies({ 200: BuildReplySchema }),
             },
         },
         async (req) => {
-            const outcome = await workspace.revert(req.user, req.project.id, req.body.version, "user");
+            const outcome = await workspace.revert(req.user, req.project.id, req.body.version, "user", req.body.revision);
             return { ok: outcome.result.ok, version: outcome.version?.seq ?? null, error: outcome.result.error };
         },
     );

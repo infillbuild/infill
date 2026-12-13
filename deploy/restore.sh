@@ -83,26 +83,69 @@ case "${1:-}" in
                 exit 1
             }
         fi
-        aside="before-restore-$(date -u +%Y%m%dT%H%M%SZ)"
+        aside="before-restore-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+        stage="staging-$aside"
+        # Stage on the target filesystem. Only renames are left once the app stops.
+        volume_run() {
+            docker run --rm -v "$volume":/data "$node_image" sh -euc "$1" sh "$aside" "$stage"
+        }
+        finish() {
+            volume_run 'cd /data; rm -rf "$2"'
+            docker volume rm "$scratch" > /dev/null
+        }
+        trap finish EXIT
+        docker run --rm -v "$scratch":/restore:ro -v "$volume":/data "$node_image" sh -euc '
+            mkdir "/data/$1"
+            cd "/data/$1"
+            cp /restore/backup/infill.db .
+            cp -r /restore/data/blobs/meshes .
+            diff -r /restore/data/blobs/meshes meshes
+            cmp /restore/backup/infill.db infill.db
+            chown -R 1000:1000 .
+        ' sh "$stage"
+        rollback() {
+            trap - EXIT
+            echo "Restore failed. Rolling back from $aside." >&2
+            docker stop "$container" > /dev/null
+            # Before the marker only some originals may have moved. After it
+            # every live file belongs to the replacement, including new WALs.
+            volume_run '
+                cd /data
+                if [ -e "$1/ready" ]; then
+                    for f in infill.db infill.db-wal infill.db-shm blobs/meshes; do
+                        [ ! -e "$f" ] || mv "$f" "$2/failed-${f##*/}"
+                    done
+                fi
+                for f in infill.db infill.db-wal infill.db-shm blobs/meshes; do
+                    [ ! -e "$1/$f" ] || mv "$1/$f" "$f"
+                done
+            '
+            docker start "$container" > /dev/null
+            finish
+            exit 1
+        }
         docker stop "$container" > /dev/null
-        # Started again whatever happens below, with whichever data is in place by then.
-        trap 'docker start "$container" > /dev/null; docker volume rm "$scratch" > /dev/null' EXIT
-        docker run --rm -v "$scratch":/restore:ro -v "$volume":/data "$node_image" sh -euc "
-            mkdir /data/$aside /data/$aside/blobs
-            for f in infill.db infill.db-wal infill.db-shm; do [ ! -e /data/\$f ] || mv /data/\$f /data/$aside/; done
-            [ ! -e /data/blobs/meshes ] || mv /data/blobs/meshes /data/$aside/blobs/
-            mkdir -p /data/blobs
-            cp /restore/backup/infill.db /data/infill.db
-            cp -r /restore/data/blobs/meshes /data/blobs/meshes
-            chown -R 1000:1000 /data/infill.db /data/blobs
-        "
+        trap rollback EXIT
+        volume_run '
+            cd /data
+            mkdir "$1" "$1/blobs"
+            mkdir -p blobs
+            for f in infill.db infill.db-wal infill.db-shm blobs/meshes; do
+                [ ! -e "$f" ] || mv "$f" "$1/$f"
+            done
+            touch "$1/ready"
+            mv "$2/infill.db" .
+            mv "$2/meshes" blobs/
+            chown 1000:1000 blobs
+        '
         docker start "$container" > /dev/null
-        trap 'docker volume rm "$scratch" > /dev/null' EXIT
         for _ in $(seq 1 60); do
             state="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container")"
             [[ "$state" == healthy || "$state" == running ]] && break
             sleep 2
         done
+        [[ "$state" == healthy || "$state" == running ]] || exit 1
+        trap finish EXIT
         echo "restored snapshot $snapshot; the app is $state"
         echo "what it replaced is in $volume under $aside/: remove it once all is well:"
         echo "  docker run --rm -v $volume:/data $node_image rm -rf /data/$aside"

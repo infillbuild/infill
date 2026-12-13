@@ -26,13 +26,10 @@ export function useServerEvents(): void {
                 break;
             case "files.changed":
             case "project.changed":
-                void queryClient.invalidateQueries({ queryKey: projectKeys.detail(e.projectId) });
-                break;
             case "build.started":
-                live.setBuild(e.projectId, { state: "building" });
+                void queryClient.invalidateQueries({ queryKey: projectKeys.detail(e.projectId), exact: true });
                 break;
             case "build.finished":
-                live.setBuild(e.projectId, e.ok ? { state: "idle" } : { state: "failed", error: e.error });
                 void queryClient.invalidateQueries({ queryKey: projectKeys.detail(e.projectId) });
                 void queryClient.invalidateQueries(projectListQuery);
                 break;
