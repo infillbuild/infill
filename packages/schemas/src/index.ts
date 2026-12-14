@@ -555,3 +555,4 @@ function base64ToBytes(b64: string): Uint8Array {
     for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
     return out;
 }
+export * from "./comparison.ts";

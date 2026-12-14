@@ -1,5 +1,5 @@
 import { JointVerdict } from "@/features/workbench/JointVerdict";
-import type { VersionSummary } from "@infill/schemas";
+import type { VersionSummary, Comparison } from "@infill/schemas";
 import { AlertTriangle, LayoutGrid } from "lucide-react";
 import { PanelSection } from "@/components/panel";
 import { WithTooltip } from "@/components/WithTooltip";
@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
  */
 export function ModelTree({
     version,
+    comparison,
     mode,
     partColors,
     selectedPart,
@@ -19,6 +20,7 @@ export function ModelTree({
     onPlate,
 }: {
     version: VersionSummary;
+    comparison?: Comparison;
     mode: "model" | "print";
     partColors: Record<string, string>;
     selectedPart: string | null;
@@ -36,6 +38,7 @@ export function ModelTree({
         return undefined;
     };
 
+    const removed = comparison?.parts.filter((p) => p.kind === "removed") ?? [];
     if (mode === "print") {
         const plates = version.plates;
         return (
@@ -85,17 +88,28 @@ export function ModelTree({
 
     return (
         <div className="min-h-0 flex-1 overflow-y-auto">
-            <PanelSection title="Parts" count={version.parts.length}>
+            <PanelSection title="Parts" count={version.parts.length + removed.length}>
                 <ul>
                     {version.parts.map((p) => (
                         <TreeRow
                             key={p.name}
+                            change={comparison?.parts.find((c) => c.name === p.name)?.kind}
                             name={p.name}
                             color={partColors[p.name]}
                             count={p.count === undefined ? undefined : `×${p.count}${p.spares ? `+${p.spares}` : ""}`}
                             selected={selectedPart === p.name}
                             onClick={() => toggle(p.name)}
                             warning={warningFor(p.name)}
+                        />
+                    ))}
+                    {removed.map((p) => (
+                        <TreeRow
+                            key={p.name}
+                            name={p.name}
+                            color={partColors[p.name]}
+                            change="removed"
+                            selected={selectedPart === p.name}
+                            onClick={() => toggle(p.name)}
                         />
                     ))}
                 </ul>
@@ -137,6 +151,7 @@ function TreeRow({
     selected,
     onClick,
     warning,
+    change,
 }: {
     name: string;
     color: string | undefined;
@@ -144,6 +159,7 @@ function TreeRow({
     selected: boolean;
     onClick: () => void;
     warning?: string;
+    change?: Comparison["parts"][number]["kind"];
 }) {
     return (
         <li>
@@ -160,6 +176,17 @@ function TreeRow({
                 <span className="min-w-0 flex-1 truncate" title={name}>
                     {name}
                 </span>
+                {change && (
+                    <span
+                        className={cn(
+                            "shrink-0 font-sans text-[11px] font-normal text-muted-foreground",
+                            change === "added" && "text-success",
+                            change === "removed" && "text-destructive",
+                        )}
+                    >
+                        {{ added: "Added", removed: "Removed", modified: "Changed", "likely rename": "Renamed?" }[change]}
+                    </span>
+                )}
                 {warning && (
                     <WithTooltip label={warning}>
                         <AlertTriangle className="size-3.5 shrink-0 text-warning" aria-label={warning} />

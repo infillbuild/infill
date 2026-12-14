@@ -303,6 +303,8 @@ On failure, adjust the design, rebuild and verify. If evidence is inconclusive, 
 See docs(topic="checks") for persistent design constraints, checks.py and custom geometry assertions.
 
 - build(summary) returns the checks (per part in print orientation, instances, joints, plates) and a 4-view render of the assembly, plus plate 1 when it looks different.
+- compare_versions(project, from_version=3, to_version=6) compares the saved assemblies directly. Without arguments beyond project it compares the latest build with its predecessor. Use the version you started from when reporting several iterations. Share structuredContent.comparison.url with the user.
+- Inspect comparison.parts (geometry, moved, rotated, changed placements in mm and degrees), parameters, printing, checks and notes. A changed check definition can explain a new pass. A mesh difference alone cannot prove a particular feature changed. Use render=true, views=["top","front"] for matched cameras and query for precise measurements. A comparison is a delta, not a full validation report. Read list_checks for outstanding failures.
 - render(layout="plates", plate=1, overhangs=true) shows a plate as it prints, with unsupported overhangs in red. render(layout="assembled") (the default) shows the assembly. zoom=2 renders twice as close around the middle (plates are packed around their center).
 - render(views=["front"], section={"axis": "y", "offset": 0}) cuts the model to show the inside; the cut faces the matching standard view (x → right, y → front, z → top).
 - render(highlight=[{"part": "Body", "faces": [3, 7]}]) highlights faces (ids = indices into the part's faces()).
@@ -334,6 +336,6 @@ export function docsIndex(): string {
         "- printing: FDM design rules (walls, overhangs, holes, fits, first layer)",
         "- pitfalls: build123d mistakes that fail silently",
         "- checks: design constraints, checks.py helpers, custom geometry and interpreting list_checks",
-        "- inspection: how to verify a model with build, render and query",
+        "- inspection: how to verify a model with build, compare_versions, render and query",
     ].join("\n");
 }

@@ -1,3 +1,4 @@
+import { describeComparison } from "./comparison.ts";
 import { formatRequirements } from "./requirements.ts";
 import type { FastifyBaseLogger } from "fastify";
 import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
@@ -22,7 +23,12 @@ const viewArg = z.enum(["iso", "front", "back", "top", "bottom", "right", "left"
 const projectArg = z.string().describe("Project id (or name), from list_projects, create_project or resolve_link.");
 
 /** What a tool call works on. Resolving the project through it is what puts since_last in front of the result. */
-type Call = { report: (requirements: RequirementReport) => void; project: (ref: string) => Promise<ProjectSummary>; touch: (projectId: string) => void };
+type Call = {
+    comparison: (value: Record<string, unknown>) => void;
+    report: (requirements: RequirementReport) => void;
+    project: (ref: string) => Promise<ProjectSummary>;
+    touch: (projectId: string) => void;
+};
 
 /** How much of one call's input, or one piece of its result, is recorded: a script's output can be any size. */
 const MAX_RECORDED_CHARS = 32 * 1024;
@@ -61,8 +67,11 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
     ) => {
         server.registerTool(name, { description, inputSchema: z.object(shape) }, async (args): Promise<CallToolResult> => {
             let projectId = null as string | null;
-            let structuredContent: CallToolResult["structuredContent"];
+            let structuredContent: Record<string, unknown> | undefined;
             const call: Call = {
+                comparison: (comparison) => {
+                    structuredContent = { ...structuredContent, comparison };
+                },
                 report: (requirements) => {
                     structuredContent = { checks: requirements };
                 },
@@ -263,7 +272,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
 
     tool(
         "build",
-        "Run model.py, save a version if it succeeds, run checks.py and checks/*.py, and update the browser. Inspect structuredContent.checks for failed, missing or changed design checks even when CAD succeeded. Returns errors with line numbers; a headline (OK, OK with N warnings, CHECKS INCOMPLETE, PROBLEMS); each part checked in its print orientation (size, fits build volume, supports, thinnest wall, locations in model coordinates); instances with position, rotation and bounds; a verdict per joint; the plates; parameters; and a 4-view render of the assembly (iso + orthographic front/top/right), plus plate 1 when it looks different. Call after each batch of edits.",
+        "Run model.py, save a version if it succeeds, run checks.py and checks/*.py, and update the browser. Inspect structuredContent.checks for failed, missing or changed design checks even when CAD succeeded. Returns errors with line numbers; a headline (OK, OK with N warnings, CHECKS INCOMPLETE, PROBLEMS); each part checked in its print orientation (size, fits build volume, supports, thinnest wall, locations in model coordinates); instances with position, rotation and bounds; a verdict per joint; the plates; parameters; and a 4-view render of the assembly (iso + orthographic front/top/right), plus plate 1 when it looks different. New versions include a short comparison and review URL in structuredContent.comparison. Call after each batch of edits.",
         {
             summary: z
                 .string()
@@ -277,7 +286,28 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             const outcome = await ws.build(user, p.id, summary, "agent");
             if (outcome.version?.requirements && (outcome.version.requirements.items.length || outcome.version.requirements.changes?.length))
                 call.report(outcome.version.requirements);
-            return render ? withRender(formatBuild(outcome), p.id, outcome) : formatBuild(outcome);
+            let summaryText = formatBuild(outcome);
+            const seq = outcome.version?.seq;
+            if (outcome.version && outcome.result.mesh && seq && seq > 1 && !outcome.unchanged) {
+                try {
+                    const delta = await ws.buildComparison(outcome.version, outcome.result.mesh);
+                    const url = comparisonUrl(p.id, delta.from, delta.to);
+                    summaryText += "\n\n" + describeComparison(delta, true) + "\nReview changes: " + url;
+                    call.comparison({
+                        from: delta.from,
+                        to: seq,
+                        url,
+                        changedParts: delta.parts.map((part) => part.name),
+                        changedParameters: delta.parameters.map((param) => param.name),
+                        printingChanges: delta.printing.length,
+                        regressions: delta.checks.filter((c) => c.kind === "regression").map((c) => c.id),
+                    });
+                } catch (err) {
+                    log.warn({ err }, "Build comparison unavailable");
+                    summaryText += "\nComparison unavailable. Use compare_versions to retry.";
+                }
+            }
+            return render ? withRender(summaryText, p.id, outcome) : summaryText;
         },
     );
 
@@ -388,6 +418,35 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             const p = await call.project(project);
             const changes = await ws.store.changesSince(after ?? "", p.id);
             return JSON.stringify({ cursor: changes.at(-1)?.id ?? after ?? "", changes });
+        },
+    );
+    tool(
+        "compare_versions",
+        "Review two saved versions without rebuilding. Defaults to latest vs its predecessor. Returns structuredContent.comparison with part, placement, parameter, printing and check deltas and a review URL. Set render=true for paired images at identical scale. Compare from the user's starting version after multiple iterations.",
+        {
+            project: projectArg,
+            from_version: z.number().int().positive().optional(),
+            to_version: z.number().int().positive().optional(),
+            render: z.boolean().default(false),
+            views: z.array(viewArg).min(1).max(4).default(["iso", "front"]),
+        },
+        async ({ project, from_version, to_version, render, views }, call) => {
+            const p = await call.project(project);
+            const { delta, frame } = await ws.comparison(p.id, from_version, to_version);
+            const url = comparisonUrl(p.id, delta.from, delta.to);
+            call.comparison({ ...delta, url });
+            const content: Content[] = [{ type: "text", text: describeComparison(delta) + "\nReview changes: " + url }];
+            if (render) {
+                try {
+                    for (const seq of [delta.from, delta.to]) {
+                        const png = await renderer.render({ projectId: p.id, seq, views, display: { frame } });
+                        content.push({ type: "text", text: (seq === delta.from ? "Before" : "After") + " · v" + seq }, image(png));
+                    }
+                } catch (err) {
+                    content.push({ type: "text", text: "Comparison render unavailable: " + String(err) });
+                }
+            }
+            return content;
         },
     );
     tool(
@@ -620,6 +679,9 @@ function image(png: Buffer): Content {
 
 // ---------------------------------------------------------------------------
 
+function comparisonUrl(id: string, from: number, to: number) {
+    return viewerUrl(id) + "?from=" + from + "&to=" + to;
+}
 export function viewerUrl(projectId: string): string {
     return `${config.publicUrl}/p/${projectId}`;
 }

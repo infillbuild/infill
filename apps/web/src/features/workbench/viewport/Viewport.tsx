@@ -1,3 +1,4 @@
+import type { Review } from "../Comparison";
 import { useEffect, useEffectEvent, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -14,11 +15,14 @@ import { cn } from "@/lib/utils";
 export type ViewportApi = {
     /** A named view, any direction (the camera's position relative to the target), or none to fit from the current one. */
     frame: (view?: ViewName | THREE.Vector3) => void;
+
     toggleSection: () => void;
     copyLink: () => void;
 };
 
 type Props = {
+    review?: Review;
+    onCloseComparison: () => void;
     mesh: MeshPayload | null;
     theme: Theme;
     display: DisplayOptions;
@@ -46,7 +50,22 @@ const CLICK_SLOP = 4; // px of pointer travel that still counts as a click, not 
 const NO_REFS: EntityRef[] = [];
 const NO_POINTS: Vec3[] = [];
 
-export function Viewport({ mesh, theme, display, frameKey, reframe = true, target, camera, layout, selectionCard, onCamera, ref, className }: Props) {
+export function Viewport({
+    review,
+    onCloseComparison,
+    mesh,
+    theme,
+    display,
+    frameKey,
+    reframe = true,
+    target,
+    camera,
+    layout,
+    selectionCard,
+    onCamera,
+    ref,
+    className,
+}: Props) {
     const container = useRef<HTMLDivElement>(null);
     const ctx = useRef<Ctx | null>(null);
     const lastFrameKey = useRef<string | null>(null);
@@ -56,9 +75,9 @@ export function Viewport({ mesh, theme, display, frameKey, reframe = true, targe
     const store = useWorkbenchStoreApi();
     const storedSelection = useWorkbench((s) => s.selection);
     const setStoredSelection = useWorkbench((s) => s.setSelection);
-    const mode = useWorkbench((s) => s.tool);
-    const section = useWorkbench((s) => s.section);
-    const setSection = useWorkbench((s) => s.setSection);
+    const mode = useWorkbench((s) => review?.tool ?? s.tool);
+    const section = useWorkbench((s) => (review ? review.section : s.section));
+    const setSection = useWorkbench((s) => review?.setSection ?? s.setSection);
     // Measured points are positions in one model and layout: they start fresh in another.
     const layoutKey = JSON.stringify(layout);
     const [measure, setMeasure] = useState<{ key: string; points: Vec3[] }>({ key: "", points: [] });
@@ -66,7 +85,7 @@ export function Viewport({ mesh, theme, display, frameKey, reframe = true, targe
     const [copied, setCopied] = useState<{ text: string; label: string; ok: boolean; id: number } | null>(null);
     const createLink = useCreateLink();
 
-    const measureKey = `${frameKey}|${layoutKey}`;
+    const measureKey = `${frameKey}|${layoutKey}|${review?.key ?? ""}|${review?.mode ?? ""}`;
     const points = measure.key === measureKey ? measure.points : NO_POINTS;
     const setPoints = (update: (prev: Vec3[]) => Vec3[]) => setMeasure((m) => ({ key: measureKey, points: update(m.key === measureKey ? m.points : []) }));
     const selection = target && storedSelection.seq === target.seq ? storedSelection.refs : NO_REFS;
@@ -78,7 +97,7 @@ export function Viewport({ mesh, theme, display, frameKey, reframe = true, targe
         [display, section, selection, mode, points],
     );
 
-    const changeMode = (next: Tool) => store.getState().setTool(next);
+    const changeMode = (next: Tool) => (review ? review.changeTool(next) : store.getState().setTool(next));
 
     // Leaving the measure tool (from anywhere: the tool bar, a key, the readout) drops its points.
     const [lastMode, setLastMode] = useState(mode);
@@ -143,9 +162,9 @@ export function Viewport({ mesh, theme, display, frameKey, reframe = true, targe
             canvas.style.cursor = "crosshair";
             return;
         }
-        const hit = target ? pickAt(c, e, false) : null;
+        const hit = target || review ? pickAt(c, e, false) : null;
         const hovered = hit?.type === "entity" ? hit.ref : null;
-        c.scene.setHover(hovered);
+        c.scene.setHover(review ? null : hovered);
         canvas.style.cursor = hovered ? "pointer" : "";
     });
 
@@ -157,6 +176,14 @@ export function Viewport({ mesh, theme, display, frameKey, reframe = true, targe
             if (!hit) return;
             const p = hit.snap.toArray();
             setPoints((prev) => (prev.length >= 2 ? [p] : [...prev, p]));
+            return;
+        }
+        if (review) {
+            if (e.button === 0) {
+                const hit = pickAt(c, e, false);
+                const name = hit?.type === "entity" ? display.comparison?.layers[hit.ref.part]?.name : null;
+                review.select(name === review.focus ? null : (name ?? null));
+            }
             return;
         }
         if (!target) return;
@@ -177,9 +204,10 @@ export function Viewport({ mesh, theme, display, frameKey, reframe = true, targe
     });
 
     const onKey = useEffectEvent((e: KeyboardEvent) => {
+        if (e.defaultPrevented) return;
         if (isTyping(e.target)) return;
         const mod = e.metaKey || e.ctrlKey;
-        if (mod && e.key.toLowerCase() === "l") {
+        if (!review && mod && e.key.toLowerCase() === "l") {
             e.preventDefault();
             void copyLink();
         } else if (mod && e.key.toLowerCase() === "e") {
@@ -195,6 +223,7 @@ export function Viewport({ mesh, theme, display, frameKey, reframe = true, targe
             const { selectedPart, setSelectedPart } = store.getState();
             if (mode === "measure" && points.length) setPoints(() => []);
             else if (mode === "measure") changeMode("select");
+            else if (review) onCloseComparison();
             else if (selection.length) changeSelection([]);
             else if (selectedPart) setSelectedPart(null);
         } else if (!mod && !e.altKey && !e.shiftKey) {
@@ -202,7 +231,7 @@ export function Viewport({ mesh, theme, display, frameKey, reframe = true, targe
             if (key === "m") changeMode(mode === "measure" ? "select" : "measure");
             else if (key === "v") changeMode("select");
             else if (key === "s") toggleSection();
-            else if (key === "o") store.getState().setOverhangs(!store.getState().overhangs);
+            else if (!review && key === "o") store.getState().setOverhangs(!store.getState().overhangs);
             else if (key === "f") frame();
         }
     });
@@ -338,24 +367,32 @@ export function Viewport({ mesh, theme, display, frameKey, reframe = true, targe
     }, [theme]);
 
     /** Show the model: from the link's camera once per link, re-framed for a new project or layout, held still otherwise. */
+    const returnCamera = useRef<CameraSpec | null>(null);
+    const wasComparing = useRef(false);
     const showModel = useEffectEvent(() => {
         const c = ctx.current;
         const el = container.current;
         if (!c || !el) return;
-        const boundsChanged = c.scene.setModel(mesh, layout);
+        if (review && !wasComparing.current && lastFrameKey.current) returnCamera.current = c.scene.cameraSpec(c.controls.target);
+        wasComparing.current = !!review;
+        const boundsChanged = c.scene.setModel(mesh, layout, merged);
         const projectChanged = lastFrameKey.current !== frameKey;
         const layoutChanged = lastLayout.current !== null && lastLayout.current !== layoutKey;
         lastLayout.current = layoutKey;
-        if (mesh && camera && appliedCamera.current !== camera.key) {
+        if (mesh && !review && returnCamera.current) {
+            c.controls.target.copy(c.scene.applyCameraSpec(returnCamera.current, el.clientWidth / Math.max(1, el.clientHeight)));
+            c.controls.update();
+            returnCamera.current = null;
+            lastFrameKey.current = frameKey;
+        } else if (mesh && camera && appliedCamera.current !== camera.key) {
             appliedCamera.current = camera.key;
             lastFrameKey.current = frameKey;
             c.controls.target.copy(c.scene.applyCameraSpec(camera.spec, el.clientWidth / Math.max(1, el.clientHeight)));
             c.controls.update();
         } else if (mesh && (projectChanged || layoutChanged || (boundsChanged && reframe))) {
-            frameView(c, el, c.view);
+            frameView(c, el, review && lastFrameKey.current ? c.scene.camera.position.clone().sub(c.controls.target) : c.view);
             lastFrameKey.current = frameKey;
         }
-        pushDisplay();
     });
 
     useEffect(() => showModel(), [mesh, frameKey, camera?.key, layoutKey]);
@@ -368,29 +405,78 @@ export function Viewport({ mesh, theme, display, frameKey, reframe = true, targe
         if (c && container.current) frameView(c, container.current, view ?? c.scene.camera.position.clone().sub(c.controls.target));
     };
 
+    const focus = review?.focus ?? null;
+    const previousFocus = useRef<string | null>(null);
+    const frameFocus = useEffectEvent(() => frame());
+    useEffect(() => {
+        if (display.comparison && focus !== previousFocus.current) frameFocus();
+        previousFocus.current = focus;
+    }, [focus, display.comparison]);
+    useEffect(() => {
+        cursor.current = null;
+        ctx.current?.scene.setHover(null);
+    }, [measureKey]);
+
     function toggleSection() {
         if (section) return setSection(null);
         const z = bbox ? (bbox.min[2] + bbox.max[2]) / 2 : 5;
         setSection({ axis: "z", offset: round(z), flip: false });
     }
 
-    useImperativeHandle(ref, () => ({ frame, toggleSection, copyLink: () => void copyLink() }));
+    useImperativeHandle(ref, () => ({
+        frame,
+        toggleSection,
+        copyLink: () => void copyLink(),
+    }));
 
     return (
         <div className={cn("relative overflow-clip", className)}>
-            <div ref={container} className="absolute inset-0" />
+            <div
+                ref={container}
+                className="absolute inset-0 focus-visible:outline-none"
+                role={review ? "region" : undefined}
+                aria-label={review ? "Comparison viewport" : undefined}
+                tabIndex={review ? 0 : undefined}
+                onPointerDown={(e) => {
+                    if (review) e.currentTarget.focus({ preventScroll: true });
+                }}
+                onKeyDown={(e) => {
+                    if (review && mode === "select" && e.code === "Space") {
+                        e.preventDefault();
+                        review.setPeek(true);
+                    }
+                }}
+                onKeyUp={(e) => {
+                    if (e.code === "Space") review?.setPeek(false);
+                }}
+                onBlur={() => review?.setPeek(false)}
+            />
 
-            {section && bbox && <SectionPanel section={section} bbox={bbox} onChange={setSection} className="absolute bottom-16 left-1/2 -translate-x-1/2" />}
+            {section && bbox && (
+                <SectionPanel
+                    section={section}
+                    bbox={bbox}
+                    onChange={setSection}
+                    className="absolute bottom-16 left-1/2 max-w-[calc(100%-1rem)] -translate-x-1/2"
+                />
+            )}
 
             <div className="pointer-events-none absolute top-15 right-3 flex max-w-[calc(100%-1.5rem)] flex-col items-end gap-2 *:pointer-events-auto">
                 {copied && <LinkCopied key={copied.id} {...copied} onClose={() => setCopied(null)} />}
-                {mode === "measure" && <MeasureReadout points={points} onClear={() => setPoints(() => [])} onClose={() => changeMode("select")} />}
+                {mode === "measure" && (
+                    <MeasureReadout
+                        version={review ? (review.mode === "before" ? review.pair.from : review.pair.to) : undefined}
+                        points={points}
+                        onClear={() => setPoints(() => [])}
+                        onClose={() => changeMode("select")}
+                    />
+                )}
                 {selectionCard && mode === "select" && target && selection.length > 0 && (
                     <SelectionPanel target={target} selection={selection} onCopyLink={() => void copyLink()} onClear={() => changeSelection([])} />
                 )}
             </div>
 
-            {menu && (
+            {!review && menu && (
                 <ContextMenu
                     x={menu.x}
                     y={menu.y}

@@ -23,16 +23,18 @@ export const Route = createFileRoute("/_workbench/p/$projectId")({
 
 function ProjectPage() {
     const { projectId } = Route.useParams();
-    const { v, tab } = Route.useSearch();
+    const { v, tab, from, to } = Route.useSearch();
     const navigate = Route.useNavigate();
     return (
         <Workbench
             projectId={projectId}
+            pair={from && to ? { from, to } : undefined}
+            onCompare={(pair) => void navigate({ search: (s) => ({ ...s, from: pair?.from, to: pair?.to }), replace: !!from })}
             seq={v ?? null}
             tab={tab ?? "inspect"}
             link={null}
             onTabChange={(next) => void navigate({ search: (s) => ({ ...s, tab: next === "inspect" ? undefined : next }), replace: true })}
-            onViewVersion={(seq) => void navigate({ search: (s) => ({ ...s, v: seq ?? undefined }) })}
+            onViewVersion={(seq) => void navigate({ search: (s) => ({ ...s, from: undefined, to: undefined, v: seq ?? undefined }) })}
         />
     );
 }

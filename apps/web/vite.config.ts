@@ -15,6 +15,8 @@ export default defineConfig({
         babel({ presets: [reactCompilerPreset()] }),
         tailwindcss(),
     ],
+    // The site's Open Graph renderer loads a native Node binary. Keep it out of the browser dependency optimizer.
+    optimizeDeps: { exclude: ["@resvg/resvg-js"] },
     resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
     // three.js dominates the main bundle and Monaco its own lazy chunk (~4 MB); big chunks are fine here.
     build: { chunkSizeWarningLimit: 4500 },

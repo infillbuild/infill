@@ -1,3 +1,4 @@
+import type { Pair } from "../Comparison";
 import { useTimeline } from "@/api/projects";
 import type { TimelineEntry } from "@infill/schemas";
 import { Bot, RotateCcw, User } from "lucide-react";
@@ -9,6 +10,7 @@ import { cn, relativeTime } from "@/lib/utils";
 import type { ActivityItem, BuildState } from "@/stores/live";
 
 const TOOL_LABELS: Record<string, string> = {
+    compare_versions: "Comparing versions",
     create_project: "Created project",
     get_project: "Read the project",
     str_replace: "Edited",
@@ -28,6 +30,8 @@ export function HistoryTab({
     projectId,
     viewingSeq,
     onViewVersion,
+    pair,
+    onCompare,
     onRestore,
     locked,
     build,
@@ -37,6 +41,8 @@ export function HistoryTab({
     projectId: string;
     viewingSeq: number | null;
     onViewVersion: (seq: number | null) => void;
+    pair?: Pair;
+    onCompare?: (pair: Pair) => void;
     onRestore: (seq: number) => void;
     /** The agent has unbuilt edits: restoring waits. */
     locked: boolean;
@@ -71,6 +77,7 @@ export function HistoryTab({
                     )}
                 </div>
             )}
+            {pair && <p className="mb-2 px-1 text-xs text-muted-foreground">Pick a version to compare with v{pair.to}.</p>}
             {timeline.isPending ? (
                 <Spinner />
             ) : timeline.isError ? (
@@ -78,7 +85,16 @@ export function HistoryTab({
             ) : versions.length === 0 ? (
                 <Placeholder title="No versions yet" className="h-auto py-10" />
             ) : (
-                <VersionList versions={versions} viewingSeq={viewingSeq} onViewVersion={onViewVersion} onRestore={onRestore} locked={locked} now={now} />
+                <VersionList
+                    versions={versions}
+                    viewingSeq={viewingSeq}
+                    onViewVersion={onViewVersion}
+                    pair={pair}
+                    onCompare={onCompare}
+                    onRestore={onRestore}
+                    locked={locked}
+                    now={now}
+                />
             )}
             {timeline.hasNextPage && (
                 <Button variant="outline" disabled={timeline.isFetchingNextPage} onClick={() => void timeline.fetchNextPage()}>
@@ -91,6 +107,8 @@ export function HistoryTab({
 
 function VersionList({
     versions,
+    pair,
+    onCompare,
     viewingSeq,
     onViewVersion,
     onRestore,
@@ -98,6 +116,8 @@ function VersionList({
     now,
 }: {
     versions: TimelineEntry[];
+    pair?: Pair;
+    onCompare?: (pair: Pair) => void;
     viewingSeq: number | null;
     onViewVersion: (seq: number | null) => void;
     onRestore: (seq: number) => void;
@@ -110,13 +130,15 @@ function VersionList({
             {/* The thread behind the author marks. */}
             <span aria-hidden className="absolute top-4 bottom-4 left-[17px] w-px bg-border" />
             {versions.map((v) => {
-                const active = (viewingSeq ?? latest) === v.seq;
+                const side = pair?.from === v.seq ? "Before" : pair?.to === v.seq ? "After" : null;
+                const active = pair ? !!side : (viewingSeq ?? latest) === v.seq;
                 return (
                     <li key={v.seq} className="relative">
                         <button
                             type="button"
                             aria-current={active}
-                            onClick={() => onViewVersion(v.seq === latest ? null : v.seq)}
+                            disabled={!!side}
+                            onClick={() => (pair ? onCompare?.({ ...pair, from: v.seq }) : onViewVersion(v.seq === latest ? null : v.seq))}
                             className={cn(
                                 "flex w-full gap-2.5 rounded-md px-1.5 py-2 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
                                 active && "bg-muted",
@@ -136,6 +158,7 @@ function VersionList({
                                     <span>v{v.seq}</span>
                                     <span aria-hidden>·</span>
                                     <span>{relativeTime(v.createdAt, now)}</span>
+                                    {side && <Badge size="sm">{side}</Badge>}
                                     {v.seq === latest && (
                                         <Badge variant="brand" size="sm">
                                             Latest
@@ -144,6 +167,16 @@ function VersionList({
                                 </span>
                             </span>
                         </button>
+                        {!pair && active && onCompare && latest > 1 && (
+                            <Button
+                                variant="outline"
+                                size="xs"
+                                className="mt-1 mb-1.5 ml-9"
+                                onClick={() => onCompare(v.seq === latest ? { from: v.seq - 1, to: v.seq } : { from: v.seq, to: latest })}
+                            >
+                                Compare with v{v.seq === latest ? v.seq - 1 : latest}
+                            </Button>
+                        )}
                         {active && v.seq !== latest && (
                             // Next to the row, not inside it: a button can't contain another button.
                             <Button
