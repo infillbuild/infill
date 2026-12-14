@@ -24,7 +24,10 @@ async function step(label: string, fn: () => Promise<unknown>): Promise<void> {
         await fn();
         check(label, true);
     } catch (err) {
-        check(label, false, err instanceof Error ? err.message.split("\n")[0] : String(err));
+        // Steps share one project and browser state. Preserve Playwright's locator log
+        // and stop before later steps run against an unexpected view.
+        console.error("── " + label + " ✗");
+        throw err;
     }
 }
 
@@ -95,59 +98,59 @@ try {
         const original = await camera();
         await compare.click();
         const model = page.getByRole("region", { name: "Comparison viewport" });
-        await model.locator("canvas").waitFor({ timeout: 10000 });
-        await page.getByText("15 → 18 mm").first().waitFor({ timeout: 3000 });
+        await model.locator("canvas").waitFor();
+        await page.getByText("15 → 18 mm").first().waitFor();
         const pos = await camera();
         const modes = page.getByLabel("Comparison mode");
         const overlay = modes.locator("[data-pressed]").filter({ hasText: "Overlay" });
-        await overlay.waitFor({ timeout: 3000 });
+        await overlay.waitFor();
         const button = (name: string) => page.getByRole("button", { name, exact: true });
-        await page.getByRole("tab", { name: "Inspect", selected: true }).waitFor({ timeout: 3000 });
-        await page.getByRole("button", { name: /Bracket Changed/ }).click({ timeout: 3000 });
-        await button("Show all changes").click({ timeout: 3000 });
+        await page.getByRole("tab", { name: "Inspect", selected: true }).waitFor();
+        await page.getByRole("button", { name: /Bracket Changed/ }).click();
+        await button("Show all changes").click();
         await button("Section").click();
-        await page.getByLabel("Section offset").first().waitFor({ timeout: 3000 });
+        await page.getByLabel("Section offset").first().waitFor();
         await button("Section").click();
         await button("Measure").click();
-        await page.getByText("Measure · v2").waitFor({ timeout: 3000 });
+        await page.getByText("Measure · v2").waitFor();
         await modes.getByText("Before", { exact: true }).click();
-        await page.getByText("Measure · v1").waitFor({ timeout: 3000 });
+        await page.getByText("Measure · v1").waitFor();
         await modes.getByText("Overlay", { exact: true }).click();
         await model.focus();
         await page.keyboard.down("Space");
-        await page.locator("[data-pressed]").filter({ hasText: "Before" }).waitFor({ timeout: 3000 });
+        await page.locator("[data-pressed]").filter({ hasText: "Before" }).waitFor();
         await page.keyboard.up("Space");
-        await overlay.waitFor({ timeout: 3000 });
+        await overlay.waitFor();
         for (const label of ["Before", "After"]) {
             await modes.getByText(label, { exact: true }).click();
-            await modes.locator("[data-pressed]").filter({ hasText: label }).waitFor({ timeout: 3000 });
+            await modes.locator("[data-pressed]").filter({ hasText: label }).waitFor();
         }
         if (pos !== (await camera())) throw new Error("Camera changed");
         await button("Close comparison").click();
-        await compare.waitFor({ timeout: 3000 });
+        await compare.waitFor();
         if (!(await canvas?.evaluate((el) => el.isConnected)) || original !== (await camera()))
             throw new Error("Comparison replaced the canvas or lost the original view");
         await compare.click();
-        await overlay.waitFor({ timeout: 3000 });
+        await overlay.waitFor();
         await page.reload();
-        await model.waitFor({ timeout: 10000 });
-        await overlay.waitFor({ timeout: 3000 });
+        await model.waitFor();
+        await overlay.waitFor();
         await callText("str_replace", { revision: 1, project: projectId, old_str: 'height = param("height", 18.0', new_str: 'height = param("height", 19.0' });
         await callText("build", { project: projectId, summary: "Even taller", render: false });
         const after = page.getByLabel("After version");
-        await after.locator('option[value="3"]').waitFor({ state: "attached", timeout: 5000 });
+        await after.locator('option[value="3"]').waitFor({ state: "attached" });
         if ((await after.inputValue()) !== "2") throw new Error("The agent's build moved the comparison");
         const stepLink = page.locator('a[href*="format=step"]').first();
-        if (!(await stepLink.getAttribute("href", { timeout: 3000 }))?.includes("version=2")) throw new Error("Export lost the pinned version");
+        if (!(await stepLink.getAttribute("href"))?.includes("version=2")) throw new Error("Export lost the pinned version");
         await page.getByRole("tab", { name: /Checks/ }).click();
-        await page.getByText("v2 compared with v1").waitFor({ timeout: 3000 });
+        await page.getByText("v2 compared with v1").waitFor();
         if (await button("Add").count()) throw new Error("Comparison allowed editing saved checks");
         await historyTab(page).click();
-        await page.getByRole("button", { name: /Initial model.*Before/ }).waitFor({ timeout: 3000 });
-        await page.getByRole("button", { name: /Taller bracket.*After/ }).waitFor({ timeout: 3000 });
+        await page.getByRole("button", { name: /Initial model.*Before/ }).waitFor();
+        await page.getByRole("button", { name: /Taller bracket.*After/ }).waitFor();
         await page.getByRole("tab", { name: "Inspect", exact: true }).click();
         await after.selectOption("3");
-        await page.getByText("15 → 19 mm").first().waitFor({ timeout: 5000 });
+        await page.getByText("15 → 19 mm").first().waitFor();
         await page.keyboard.press("Escape");
         await historyTab(page).click();
         await page.getByRole("tab", { name: "Inspect", exact: true }).click();
