@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 import { evaluateBuiltin, type CheckEvidence } from "@infill/schemas/checks";
-import { checkLabel, type Requirement, type RequirementInput, type RequirementReport } from "@infill/schemas";
+import { checkLabel, type CheckResult, type Requirement, type RequirementInput, type RequirementReport } from "@infill/schemas";
+
+export function checkFailed(result: CheckResult | undefined) {
+    return result?.status === "fail" || result?.status === "error";
+}
 
 export function assess(
     revision: number,
@@ -18,7 +22,8 @@ export function assess(
         const result = item.execution ?? evaluateBuiltin(item.check, v);
         if (before && before.fingerprint !== item.fingerprint) {
             changes.push({ id: item.id, title: before.title, previousTarget: checkLabel(before.check), kind: "changed" });
-        } else if (result.status === "fail" && before) {
+        }
+        if (before && !item.discoveryError && checkFailed(result)) {
             const regressionFrom = before.result.status === "pass" ? previous?.seq : before.result.regressionFrom;
             if (regressionFrom) return { ...item, result: { ...result, regressionFrom } };
         }

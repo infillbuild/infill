@@ -1,3 +1,4 @@
+import { checkFailed } from "./requirements.ts";
 import { createHash } from "node:crypto";
 import {
     checkLabel,
@@ -36,12 +37,12 @@ function compareChecks(a: VersionSummary, b: VersionSummary, d: Comparison) {
         let kind: Comparison["checks"][number]["kind"];
         // A pass that now fails or errors is a regression whatever else changed. A reworded or retargeted check keeps
         // its "changed" kind so a relaxed limit never reads as a recovery.
-        const regressed = x?.result.status === "pass" && (y?.result.status === "fail" || y?.result.status === "error");
+        const regressed = x?.result.status === "pass" && checkFailed(y?.result);
         if (!x) kind = incomplete(a) ? "unverified" : "added";
         else if (!y) kind = incomplete(b) ? "unverified" : "removed";
         else if (x.title !== y.title || x.fingerprint !== y.fingerprint || checkLabel(x.check) !== checkLabel(y.check)) kind = "changed";
         else if (regressed) kind = "regression";
-        else if (x.result.status === "fail" && y.result.status === "pass") kind = "recovered";
+        else if (checkFailed(x.result) && y.result.status === "pass") kind = "recovered";
         else if (x.result.status !== y.result.status || x.result.actual !== y.result.actual || x.result.detail !== y.result.detail) kind = "result";
         else continue;
         d.checks.push({ id, title: (y ?? x)!.title, kind, regressed, before: side(x), after: side(y) });

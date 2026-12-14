@@ -33,7 +33,8 @@ const { createApp } = await import("../src/app.ts");
 const { createMcpServer, recordedResult } = await import("../src/mcp.ts");
 const { events } = await import("../src/events.ts");
 const { compare } = await import("../src/comparison.ts");
-const { assignPartColors } = await import("@infill/schemas");
+const { assignPartColors, partColors } = await import("@infill/schemas");
+const { assess } = await import("../src/requirements.ts");
 const infill = await createApp({ web: false });
 await infill.app.listen({ port, host: "127.0.0.1" });
 const { app, workspace, auth, localUser } = infill;
@@ -704,15 +705,29 @@ check.joints()
     check("build returns the comparison alongside check evidence", reports.comparison?.regressions.includes("shelf") && reports.checks?.seq === 2, reports);
     const [passing, failing] = await Promise.all([workspace.versionSummary(id, 1), workspace.versionSummary(id, 2)]);
     const [m1, m2] = (await Promise.all([workspace.meshJson(id, 1), workspace.meshJson(id, 2)])).map((raw) => JSON.parse(raw!) as MeshPayload);
-    const withShelf = (change: (item: NonNullable<typeof failing.requirements>["items"][number]) => unknown) => ({
-        ...failing,
-        requirements: { ...failing.requirements!, items: failing.requirements!.items.map((i) => (i.id === "shelf" ? change(i) : i)) },
-    });
-    const shelfIn = (b: unknown) => compare(passing, b as typeof failing, m1, m2).checks.find((c) => c.id === "shelf");
-    const retitled = shelfIn(withShelf((i) => ({ ...i, title: "Reworded" })));
-    check("a reworded check that now fails is still a regression", retitled?.kind === "changed" && retitled.regressed, retitled);
-    const crashed = shelfIn(withShelf((i) => ({ ...i, result: { status: "error", detail: "raised" } })));
-    check("a check that starts raising is a regression", crashed?.kind === "regression" && crashed.regressed, crashed);
+    const shelf = failing.requirements!.items.find((i) => i.id === "shelf")!;
+    const withShelf = (declaration: typeof shelf) => {
+        const report = assess(3, 2, failing, passing.requirements, [declaration]);
+        const delta = compare(passing, { ...failing, requirements: report }, m1, m2).checks.find((c) => c.id === "shelf");
+        return { report, delta };
+    };
+    const retitled = withShelf({ ...shelf, title: "Reworded", fingerprint: "reworded" });
+    check(
+        "a reworded failing check reports both the definition change and the regression",
+        retitled.delta?.kind === "changed" &&
+            retitled.delta.regressed &&
+            retitled.report.items[0]?.result.regressionFrom === 1 &&
+            retitled.report.changes?.some((c) => c.id === "shelf" && c.kind === "changed") === true,
+        retitled,
+    );
+    const crashed = withShelf({ ...shelf, execution: { status: "error", detail: "raised" } });
+    check(
+        "a check that starts raising is a regression in both reports",
+        crashed.delta?.kind === "regression" && crashed.delta.regressed && crashed.report.items[0]?.result.regressionFrom === 1,
+        crashed,
+    );
+    const stillFailing = assess(4, 3, failing, crashed.report, [shelf]);
+    check("an error followed by a failure keeps the last passing version", stillFailing.items[0]?.result.regressionFrom === 1, stillFailing);
     const tint = (names: string[], colors?: Record<string, string>) =>
         ({ parts: names.map((name) => ({ name, color: name === "Painted" ? "#123456" : null })), colors }) as Pick<MeshPayload, "parts" | "colors">;
     const first = assignPartColors(tint(["Base", "Lid"]), null);
@@ -722,6 +737,18 @@ check.joints()
         grown.Base === first.Base && grown.Lid === first.Lid && grown.Painted === "#123456" && new Set(Object.values(grown)).size === 4,
         grown,
     );
+    const unusual = ["constructor", "toString", "__proto__", "Lid"];
+    const assigned = assignPartColors(tint(unusual), null);
+    const restored = assignPartColors(tint(unusual.toReversed()), tint(unusual, JSON.parse(JSON.stringify(assigned))));
+    check(
+        "part names never inherit object properties",
+        unusual.every((name) => typeof assigned[name] === "string" && restored[name] === assigned[name]),
+        restored,
+    );
+    const unpainted = tint(["Base"]);
+    const painted = { parts: unpainted.parts.map((part) => ({ ...part, color: "#123456" })), colors: { Base: "#123456" } };
+    unpainted.colors = assignPartColors(unpainted, painted);
+    check("removing explicit paint restores an automatic color", partColors(unpainted).Base === first.Base, unpainted);
     const legacy = assignPartColors(tint(["Lid", "Base"]), tint(["Base", "Lid"]));
     check("a version saved before colors were stored seeds them by position", legacy.Base === first.Base && legacy.Lid === first.Lid, legacy);
     check(

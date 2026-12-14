@@ -22,7 +22,7 @@ function combine(left: MeshPayload, right: MeshPayload, d: Comparison) {
     const bounds = new Box3();
     for (const box of [left.bbox, right.bbox]) if (box) bounds.union(new Box3(new Vector3(...box.min), new Vector3(...box.max)));
     if (!bounds.isEmpty()) mesh.bbox = { min: bounds.min.toArray(), max: bounds.max.toArray() };
-    const partColors: Record<string, string> = {};
+    const partColors: Record<string, string> = Object.create(null);
     for (const [before, source] of [
         [true, left],
         [false, right],

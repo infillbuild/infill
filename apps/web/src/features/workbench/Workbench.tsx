@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { partColors as colorsOf, type CameraSpec, type Layout, type LinkRecord } from "@infill/schemas";
+import { assignPartColors, partColors as colorsOf, type CameraSpec, type Layout, type LinkRecord } from "@infill/schemas";
 import * as THREE from "three";
 import { type DisplayOptions } from "@infill/scene";
 import {
@@ -158,7 +158,13 @@ function WorkbenchView({ pair, onCompare, projectId, seq, tab, link, onTabChange
         if (preview?.awaitSeq && loadedSeq !== null && loadedSeq >= preview.awaitSeq) setPreview(null);
     }, [preview?.awaitSeq, loadedSeq, setPreview]);
 
-    const mesh = review ? (review.data?.mesh ?? null) : (preview?.mesh ?? (shownSeq !== null ? (meshQ.data ?? null) : null));
+    // Reuse the displayed version for slider colors without fetching its mesh on every preview.
+    const previewMesh = review ? null : preview?.mesh;
+    const tintedPreview = useMemo(
+        () => previewMesh && { ...previewMesh, colors: assignPartColors(previewMesh, meshQ.data ?? null) },
+        [previewMesh, meshQ.data],
+    );
+    const mesh = review ? (review.data?.mesh ?? null) : (tintedPreview ?? (shownSeq !== null ? (meshQ.data ?? null) : null));
     const mode = !review && layout.kind === "plate" ? "print" : "model";
     const display = useMemo<DisplayOptions>(
         () => ({

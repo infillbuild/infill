@@ -512,10 +512,7 @@ export class Workspace {
     async preview(user: User, projectId: string, overrides: Record<string, unknown>): Promise<WorkerBuildResult> {
         const [files, profile] = await Promise.all([this.store.getFiles(projectId), this.projectProfile(projectId)]);
         try {
-            const result = await this.geometry.build(projectId, files, overrides, profile, true);
-            // A dragged slider keeps the colors of the version it started from.
-            if (result.mesh) result.mesh.colors = await this.colorsFor(result.mesh, await this.latestVersion(projectId));
-            return result;
+            return await this.geometry.build(projectId, files, overrides, profile, true);
         } catch (err) {
             const e = workerFailure(err);
             throw new UserFacingError(`${e.type}: ${e.message}`);

@@ -60,26 +60,41 @@ export type MeshPayload = z.infer<typeof MeshPayloadSchema>;
 export const PART_PALETTE = ["#4C8BF5", "#F59E0B", "#10B981", "#EF4444", "#8B5CF6", "#EC4899"];
 type Colored = Pick<MeshPayload, "parts" | "colors">;
 
-/** The color each part is drawn in: the model's own, else the one assigned at save time, else by position (older versions). */
-export function partColors(mesh: Colored): Record<string, string> {
-    return Object.fromEntries(mesh.parts.map((p, i) => [p.name, p.color ?? mesh.colors?.[p.name] ?? PART_PALETTE[i % PART_PALETTE.length]!]));
+function automaticColor(mesh: Colored, name: string, index: number) {
+    return mesh.colors && Object.hasOwn(mesh.colors, name) ? mesh.colors[name]! : PART_PALETTE[index % PART_PALETTE.length]!;
 }
 
-/** Colors for a new build: a part keeps what it had in the previous version, and a new part takes the least used palette color. */
+/** Model colors override the saved palette. Older versions use the part's position. */
+export function partColors(mesh: Colored): Record<string, string> {
+    return Object.fromEntries(mesh.parts.map((p, i) => [p.name, p.color ?? automaticColor(mesh, p.name, i)]));
+}
+
+/** Reserve existing automatic colors first. Removing an explicit color returns the part to the palette. */
 export function assignPartColors(mesh: Colored, previous: Colored | null): Record<string, string> {
-    const before = previous ? partColors(previous) : {};
-    const colors: Record<string, string> = {};
-    for (const p of mesh.parts) {
-        const color = p.color ?? before[p.name];
-        if (color) colors[p.name] = color;
+    const inherited = new Map<string, string>();
+    previous?.parts.forEach((p, i) => {
+        if (p.color == null) inherited.set(p.name, automaticColor(previous, p.name, i));
+    });
+    const colors = new Map<string, string>();
+    const uses = new Map<string, number>();
+    const count = (color: string) => uses.get(color) ?? 0;
+    function assign(name: string, color: string) {
+        colors.set(name, color);
+        const key = color.toUpperCase();
+        uses.set(key, count(key) + 1);
     }
     for (const p of mesh.parts) {
-        if (colors[p.name]) continue;
-        const taken = Object.values(colors).map((c) => c.toUpperCase());
-        const uses = (c: string) => taken.filter((t) => t === c).length;
-        colors[p.name] = PART_PALETTE.reduce((best, c) => (uses(c) < uses(best) ? c : best));
+        const color = p.color ?? inherited.get(p.name);
+        if (color !== undefined) assign(p.name, color);
     }
-    return colors;
+    for (const p of mesh.parts) {
+        if (!colors.has(p.name))
+            assign(
+                p.name,
+                PART_PALETTE.reduce((best, c) => (count(c) < count(best) ? c : best)),
+            );
+    }
+    return Object.fromEntries(colors);
 }
 
 /** Assembled or one plate (1-based). View-only: switching never builds or creates a version. */
