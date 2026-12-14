@@ -248,11 +248,12 @@ export class Store {
         await this.touchProject(projectId, db);
     }
 
-    async commitFiles(projectId: string, files: Record<string, string>, by: Author, userId: string, replace = false): Promise<void> {
+    async commitFiles(projectId: string, files: Record<string, string>, by: Author, userId: string, replace = false, note?: string): Promise<void> {
         await this.db.transaction().execute(async (trx) => {
             if (replace) await trx.deleteFrom("files").where("project_id", "=", projectId).execute();
             for (const [p, c] of Object.entries(files)) await this.putFile(projectId, p, c, trx);
             await this.setLastEdit(projectId, by, userId, trx);
+            if (note) await this.addChange(projectId, userId, "code", note, trx);
             await trx
                 .updateTable("projects")
                 .set({ revision: sql<number>`revision + 1` })
@@ -271,6 +272,7 @@ export class Store {
     async addVersion(v: Omit<VersionRecord, "seq" | "createdAt" | "profileKey"> & { mesh: unknown }): Promise<VersionRecord> {
         const result = JSON.stringify({
             geometryDigest: v.geometryDigest,
+            requirements: v.requirements,
             parts: v.parts,
             params: v.params,
             warnings: v.warnings,
@@ -419,9 +421,9 @@ export class Store {
     // -- human changes (since_last) ---------------------------------------------
 
     /** A change the user made in a project. */
-    async addChange(projectId: string, userId: string, kind: ChangeKind, text: string): Promise<ChangeRecord> {
+    async addChange(projectId: string, userId: string, kind: ChangeKind, text: string, db: Db = this.db): Promise<ChangeRecord> {
         const change = { id: newId(), projectId, at: new Date().toISOString(), kind, text };
-        await this.db.insertInto("changes").values({ id: change.id, project_id: projectId, user_id: userId, at: change.at, kind, text }).execute();
+        await db.insertInto("changes").values({ id: change.id, project_id: projectId, user_id: userId, at: change.at, kind, text }).execute();
         return change;
     }
 
@@ -474,6 +476,7 @@ function toProject(r: { id: string; name: string; created_at: string; updated_at
 function toVersion(r: Selectable<Database["versions"]>): VersionRecord {
     const result = JSON.parse(r.result) as {
         geometryDigest?: string;
+        requirements?: VersionSummary["requirements"];
         savedPlates?: MeshPayload["plates"];
         parts: PartSummary[];
         params: Param[];
@@ -489,6 +492,7 @@ function toVersion(r: Selectable<Database["versions"]>): VersionRecord {
         }
     return {
         geometryDigest: result.geometryDigest,
+        requirements: result.requirements,
         savedPlates: result.savedPlates,
         problems: result.problems,
         assembly: result.assembly,

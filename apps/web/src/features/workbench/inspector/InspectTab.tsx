@@ -1,3 +1,4 @@
+import { useWorkbench } from "../store";
 import { JointVerdict } from "@/features/workbench/JointVerdict";
 import { profileKey } from "@infill/schemas";
 import { useState } from "react";
@@ -94,6 +95,8 @@ function PartSection({
     overhangs,
     onOverhangs,
 }: Props & { part: PartSummary; version: VersionSummary }) {
+    const goTo = useWorkbench((s) => s.goTo);
+    const showSource = useWorkbench((s) => s.codeOpen);
     const size = part.printSize;
     const copies = new Set(version.instances.filter((i) => i.part === part.name).map((i) => i.name));
     const joints = version.joints.filter((j) => copies.has(j.a) || copies.has(j.b));
@@ -115,6 +118,11 @@ function PartSection({
                     </Button>
                 </WithTooltip>
             </div>
+            {showSource && part.source && (
+                <Button className="mx-3 mb-2" size="xs" variant="outline" onClick={() => goTo(part.source!.file, part.source!.line)}>
+                    Go to definition · {part.source.file}:{part.source.line}
+                </Button>
+            )}
             {(part.supports === "needed" || !part.valid || part.solids !== 1 || !part.fitsBuildVolume) && (
                 <div className="flex flex-wrap gap-1 px-3 pb-2.5">
                     {part.supports === "needed" && <Badge variant="warning">Needs supports</Badge>}

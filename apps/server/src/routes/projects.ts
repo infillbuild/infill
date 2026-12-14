@@ -1,6 +1,8 @@
 import { z } from "zod";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import {
+    RequirementEditSchema,
+    RequirementReportSchema,
     BuildReplySchema,
     CameraSpecSchema,
     DescribeReplySchema,
@@ -49,6 +51,19 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
         "",
         { schema: { tags, summary: "Working files, revision, build status, latest version and edit lock", response: replies({ 200: ProjectDetailSchema }) } },
         async (req) => workspace.detail(req.project.id),
+    );
+
+    app.post(
+        "/requirements",
+        {
+            schema: {
+                tags,
+                summary: "Edit a design check and build the updated files",
+                body: RequirementEditSchema,
+                response: replies({ 200: RequirementReportSchema }),
+            },
+        },
+        async (req) => workspace.editRequirements(req.user, req.project.id, req.body.revision, req.body.version, req.body.change),
     );
 
     app.patch(
@@ -217,21 +232,47 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
         },
     );
 
-    app.put(
+    app.get(
+        "/versions/:seq/files",
+        {
+            schema: {
+                tags,
+                summary: "Read a version's source files",
+                params: z.object({ id: z.string(), seq: Seq }),
+                response: replies({ 200: z.record(z.string(), z.string()) }),
+            },
+        },
+        async (req) => (await workspace.version(req.project.id, req.params.seq)).files,
+    );
+
+    app.patch(
         "/files",
         {
             schema: {
                 tags,
-                summary: "Save code and build it. 409 when a file changed underneath, 423 while the agent is mid-change",
+                summary: "Save working files without building",
                 body: z.object({
-                    files: z.array(z.object({ path: z.string(), content: z.string(), base: z.string().nullable() })).min(1),
-                    force: z.boolean().optional(),
+                    revision: z.number().int().nonnegative(),
+                    files: z.array(z.object({ path: z.string(), base: z.string().nullable(), content: z.string().nullable() })).min(1),
                 }),
+                response: replies({ 200: z.object({ revision: z.number() }) }),
+            },
+        },
+        async (req) => workspace.saveDraft(req.user, req.project.id, req.body.revision, req.body.files),
+    );
+
+    app.post(
+        "/build",
+        {
+            schema: {
+                tags,
+                summary: "Build a saved working revision",
+                body: z.object({ revision: z.number().int().nonnegative() }),
                 response: replies({ 200: BuildReplySchema }),
             },
         },
         async (req) => {
-            const outcome = await workspace.saveFiles(req.user, req.project.id, req.body.files, req.body.force);
+            const outcome = await workspace.build(req.user, req.project.id, "Built working files", "user", req.body.revision);
             return { ok: outcome.result.ok, version: outcome.version?.seq ?? null, unchanged: outcome.unchanged, error: outcome.result.error };
         },
     );

@@ -36,7 +36,7 @@ def main() -> None:
 
     # Import after the redirect: OCCT can print during import.
     from infill_worker import build as builder
-    from infill_worker import guard
+    from infill_worker import guard, project_checks
     from infill_worker.export import export
     from infill_worker.params import ParamEditError, set_param_default
 
@@ -82,6 +82,12 @@ def main() -> None:
                 del build
             if method == "ping":
                 result: Any = {"pong": True}
+            elif method == "checks":
+                model = builder.cached_or_build(params["files"], {}, params["profile"])
+                if model.digest != params["geometryDigest"]:
+                    raise ValueError("The geometry changed before validation")
+                result = project_checks.run(params["files"], model.design)
+                del model
             elif method == "build":
                 result = builder.run_build(
                     params.get("files", {}), params.get("overrides", {}), params.get("profile"), bool(params.get("preview"))

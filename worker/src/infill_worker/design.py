@@ -20,6 +20,7 @@ class BuiltPart:
     print_down: str = "-Z"
     spares: int = 0
     material: str | None = None
+    where: tuple[str, int] | None = None
 
 
 @dataclass(eq=False)
@@ -91,7 +92,7 @@ def from_model(result: Any, ctx: Any) -> Design:
         if id(src) not in part_of:
             if any(p.name == src.name for p in parts):
                 raise DesignError(f"Two different infill.Part objects are both named {src.name!r}. Part names must be unique.", src._where)
-            built = BuiltPart(src.name, src.color, src.shape, src.print_down, src.spares, src.material)
+            built = BuiltPart(src.name, src.color, src.shape, src.print_down, src.spares, src.material, src._where)
             parts.append(built)
             part_of[id(src)] = built
         counts[id(src)] = counts.get(id(src), 0) + 1

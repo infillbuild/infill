@@ -1,5 +1,9 @@
+import { assess, helperFingerprint, helper } from "./requirements.ts";
 import { isDeepStrictEqual } from "node:util";
 import {
+    type Requirement,
+    type RequirementReport,
+    type RequirementAction,
     DEFAULT_PROFILE,
     MATERIALS,
     PRINTERS,
@@ -136,13 +140,14 @@ export class Workspace {
         events.emit({ type: "activity", projectId, tool, detail, at: new Date().toISOString() }, to);
     }
 
-    async createProject(user: User, name: string, model?: string): Promise<ProjectSummary> {
+    async createProject(user: User, name: string, model?: string, checks?: string): Promise<ProjectSummary> {
         const trimmed = name.trim();
         if (!trimmed) throw new UserFacingError("Project name must not be empty.");
         const id = newId();
         const { printer, material } = await this.defaultProfile(user);
         const project = await this.store.createProject(id, user.id, trimmed, { printer: printer.id, material: material.id });
         await this.store.putFile(id, "model.py", model ?? STARTER_MODEL);
+        if (checks) await this.store.putFile(id, "checks.py", checks);
         events.emit({ type: "projects.changed" }, [user.id]);
         return project;
     }
@@ -156,13 +161,74 @@ export class Workspace {
             this.store.workingState(projectId),
         ]);
         if (!project || !printer) throw new NotFoundError(`No project "${projectId}".`);
-        const versions = project.latestVersion ? [await this.versionSummary(projectId, project.latestVersion)] : [];
-        return { ...project, ...state, files, versions, editLock, profile: makeProfile(printer.printer, printer.material) };
+        const latest = project.latestVersion ? await this.version(projectId, project.latestVersion) : null;
+        const versions = latest ? [summaryOf(latest)] : [];
+        return {
+            ...project,
+            ...state,
+            files,
+            versions,
+            requirements: workingReport(latest, files, state.revision),
+            editLock,
+            profile: makeProfile(printer.printer, printer.material),
+        };
+    }
+
+    async requirements(projectId: string, seq?: number) {
+        if (seq !== undefined) {
+            const v = await this.version(projectId, seq);
+            return v.requirements ?? { revision: 0, seq, items: [] };
+        }
+        const [latest, files, state] = await Promise.all([this.latestVersion(projectId), this.files(projectId), this.store.workingState(projectId)]);
+        return workingReport(latest, files, state.revision);
+    }
+
+    // Definition edits write the same files as agents do. A stale source span
+    // must never replace text from an intervening edit.
+    editRequirements(user: User, projectId: string, revision: number, version: number | null, change: RequirementAction) {
+        return this.withLock(projectId, async () => {
+            const input = await this.withFiles(projectId, async () => {
+                await this.requireRevision(projectId, revision, "user");
+                const latest = await this.latestVersion(projectId);
+                if ((latest?.seq ?? null) !== version) throw new RevisionConflictError("Checks or the model changed. Review the latest version.");
+                const item = latest?.requirements?.items.find((i) => i.id === change.id);
+                if (change.id && !item) throw new NotFoundError("Check no longer exists.");
+                if (item?.discoveryError) throw new UserFacingError("Rebuild successfully before changing this check.");
+                const id = item?.id ?? newId();
+                await this.assertUnlocked(projectId);
+                if (latest && (await this.hasUnbuiltEdits(projectId))) throw new RevisionConflictError("Build the pending changes before editing checks.");
+                if (change.action === "save" && change.item.check.kind === "python") throw new UserFacingError("Custom checks must be edited in their file.");
+                const files = await this.files(projectId);
+                const file = item?.source?.file ?? "checks.py";
+                let source = files[file] ?? "from infill import check\n";
+                const replacement =
+                    change.action === "save" ? helper(change.item, id, item?.source?.expression?.startsWith("infill.") ? "infill.check" : "check") : "";
+                if (item?.source) {
+                    const { expression, line } = item.source;
+                    if (!expression) throw new UserFacingError("Your agent can change this custom check.");
+                    const offset = source
+                        .split("\n")
+                        .slice(0, line - 1)
+                        .reduce((n, l) => n + l.length + 1, 0);
+                    if (!source.startsWith(expression, offset)) throw new RevisionConflictError("Check source changed. Rebuild before editing.");
+                    source = source.slice(0, offset) + replacement + source.slice(offset + expression.length);
+                } else if (replacement) {
+                    if (!/^from infill import check\s*$/m.test(source)) source += "\nfrom infill import check\n";
+                    source += "\n" + replacement + "\n";
+                }
+                const text = change.action === "save" ? "Saved check " + change.item.title : "Removed check " + item?.title;
+                await this.store.commitFiles(projectId, { [file]: source }, "user", user.id, false, text + ". See list_checks for current targets.");
+                this.clearUndo(projectId);
+                events.emit({ type: "project.changed", projectId }, await this.audience(projectId));
+                return this.capture(projectId);
+            });
+            await this.buildNow(input, "Updated design checks", "user");
+            return this.requirements(projectId);
+        });
     }
 
     async versionSummary(projectId: string, seq: number) {
-        const { files: _files, overrides: _overrides, geometryDigest: _digest, savedPlates: _plates, ...summary } = await this.version(projectId, seq);
-        return summary;
+        return summaryOf(await this.version(projectId, seq));
     }
 
     private async requireRevision(projectId: string, expected: number, author: Author = "agent") {
@@ -431,8 +497,7 @@ export class Workspace {
 
     private async unbuiltPaths(projectId: string): Promise<string[]> {
         const [latest, files] = await Promise.all([this.latestVersion(projectId), this.store.getFiles(projectId)]);
-        const base = latest?.files ?? {};
-        return [...new Set([...Object.keys(files), ...Object.keys(base)])].filter((p) => files[p] !== base[p]).sort();
+        return changedFiles(files, latest?.files ?? {});
     }
 
     private async assertUnlocked(projectId: string): Promise<void> {
@@ -478,53 +543,6 @@ export class Workspace {
             const outcome = await this.buildNow(input, `Set ${change}`, "user");
             await this.recordHumanBuild(user, projectId, "param", `set param ${change} (${edit.path} line ${edit.line})`, outcome);
             return { ...outcome, old: edit.old };
-        });
-    }
-
-    /**
-     * Code saved in the browser. Each file carries the text the editor started from (base); if the file
-     * changed since, the save is refused unless forced, so nobody's edits are silently lost.
-     */
-    saveFiles(user: User, projectId: string, edits: { path: string; content: string; base: string | null }[], force = false): Promise<BuildOutcome> {
-        return this.withLock(projectId, async () => {
-            const {
-                input,
-                changes: editsMade,
-                diffs: editDiffs,
-            } = await this.withFiles(projectId, async () => {
-                await this.assertUnlocked(projectId);
-                const normalized = edits.map((e) => ({ ...e, path: normalizePath(e.path) }));
-                if (new Set(normalized.map((e) => e.path)).size !== normalized.length) throw new UserFacingError("Each file may appear only once per save.");
-                const changes: string[] = [];
-                const diffs: string[] = [];
-                const pending: Record<string, string> = {};
-                const current = await this.store.getFiles(projectId);
-                // Check every file before writing any, so a conflict never leaves a half-applied save.
-                for (const e of normalized) {
-                    const now = current[e.path] ?? null;
-                    if (!force && now !== e.base) throw new ConflictError(`${e.path} changed while you were editing it.`, e.path, now ?? "");
-                }
-                for (const e of normalized) {
-                    const p = e.path;
-                    const now = current[p] ?? null;
-                    if (now === e.content) continue;
-                    const hunks = diffLines(now ?? "", e.content);
-                    changes.push(now === null ? `created ${p}` : `edited ${p} ${changedRanges(hunks)}`);
-                    const d = now === null ? null : compactDiff(hunks);
-                    if (d) diffs.push(edits.length > 1 ? `${p}\n${d}` : d);
-                    pending[p] = e.content;
-                }
-                if (changes.length) {
-                    await this.store.commitFiles(projectId, pending, "user", user.id);
-                    this.clearUndo(projectId);
-                    events.emit({ type: "project.changed", projectId }, await this.audience(projectId));
-                }
-                return { input: await this.capture(projectId), changes, diffs };
-            });
-            const summary = editsMade.length ? capitalize(editsMade.join(", ")) : "Rebuilt";
-            const outcome = await this.buildNow(input, summary, "user");
-            if (editsMade.length) await this.recordHumanBuild(user, projectId, "code", editsMade.join(", "), outcome, editDiffs.join("\n"));
-            return outcome;
         });
     }
 
@@ -674,13 +692,71 @@ export class Workspace {
 
     // -- builds and versions --------------------------------------------------
 
-    build(_user: User, projectId: string, summary: string, author: Author): Promise<BuildOutcome> {
+    // A working save is separate from a CAD build. Compare the whole revision
+    // before a move/delete, which touches paths outside the active buffer.
+    saveDraft(user: User, projectId: string, revision: number, edits: { path: string; content: string | null; base: string | null }[]) {
+        return this.withFiles(projectId, async () => {
+            await this.assertUnlocked(projectId);
+            await this.requireRevision(projectId, revision, "user");
+            const files = await this.files(projectId);
+            const changed = new Set<string>();
+            const changes: string[] = [];
+            const diffs: string[] = [];
+            for (const edit of edits) {
+                const path = normalizePath(edit.path);
+                if (changed.has(path)) throw new UserFacingError("Duplicate file path.");
+                if ((files[path] ?? null) !== edit.base) throw new ConflictError(path + " changed since you opened it.", path, files[path] ?? "");
+                changed.add(path);
+                if (edit.base === edit.content) continue;
+                const hunks = diffLines(edit.base ?? "", edit.content ?? "");
+                const diff = compactDiff(hunks);
+                if (diff) diffs.push(edits.length > 1 ? path + "\n" + diff : diff);
+                if (edit.content === null) {
+                    changes.push("deleted " + path);
+                    if (path === "model.py") throw new UserFacingError("The entry file model.py is required.");
+                    delete files[path];
+                } else {
+                    changes.push(edit.base === null ? "created " + path : "edited " + path + " " + changedRanges(hunks));
+                    files[path] = edit.content;
+                }
+            }
+            if (!changes.length) return { revision };
+            for (const path of Object.keys(files)) {
+                const dirs = path.split("/");
+                dirs.pop();
+                while (dirs.length) {
+                    if (Object.hasOwn(files, dirs.join("/"))) throw new UserFacingError("A file blocks the folder for " + path);
+                    dirs.pop();
+                }
+            }
+            const detail = diffs.join("\n");
+            const note = changes.join(", ") + " (saved draft, not built)" + (detail && detail.length <= 4000 ? ":\n" + detail : "");
+            await this.store.commitFiles(projectId, files, "user", user.id, true, note);
+            this.clearUndo(projectId);
+            events.emit({ type: "project.changed", projectId }, await this.audience(projectId));
+            return { revision: revision + 1 };
+        });
+    }
+
+    build(user: User, projectId: string, summary: string, author: Author, expectedRevision?: number): Promise<BuildOutcome> {
         return this.withLock(projectId, async () => {
             const input = await this.withFiles(projectId, async () => {
                 if (!(await this.store.getProject(projectId))) throw new NotFoundError(`No project "${projectId}". It may have been deleted.`);
+                if (expectedRevision !== undefined) {
+                    await this.assertUnlocked(projectId);
+                    await this.requireRevision(projectId, expectedRevision, "user");
+                }
                 return this.capture(projectId);
             });
-            return this.buildNow(input, summary, author);
+            let outcome: BuildOutcome;
+            try {
+                outcome = await this.buildNow(input, summary, author);
+            } catch (error) {
+                if (author === "user") await this.store.addChange(projectId, user.id, "code", "build FAILED: " + String(error).slice(0, 500));
+                throw error;
+            }
+            if (author === "user") await this.recordHumanBuild(user, projectId, "code", "built working revision " + input.revision, outcome);
+            return outcome;
         });
     }
 
@@ -697,8 +773,9 @@ export class Workspace {
         events.emit({ type: "build.started", projectId }, to);
         let outcome: BuildOutcome;
         try {
+            const deadline = performance.now() + config.buildTimeoutMs;
             const result = await this.geometry.build(projectId, files, {}, profile);
-            outcome = await this.saveBuild(projectId, summary, author, files, profile, result);
+            outcome = await this.saveBuild(projectId, summary, author, files, profile, result, revision, deadline);
             if (!outcome.version || outcome.unchanged)
                 await this.store.setBuildStatus(
                     projectId,
@@ -725,6 +802,8 @@ export class Workspace {
         files: Record<string, string>,
         profile: PrinterProfile,
         result: WorkerBuildResult,
+        revision: number,
+        deadline: number,
     ): Promise<BuildOutcome> {
         if (!result.ok || !result.mesh) {
             return { result, version: null, unchanged: false };
@@ -732,8 +811,31 @@ export class Workspace {
 
         if (!result.geometryDigest) throw new UserFacingError("The geometry worker is out of date. Update it before building.");
         const latest = await this.latestVersion(projectId);
+        const hasChecks = Object.keys(files).some((p) => p === "checks.py" || (p.startsWith("checks/") && p.endsWith(".py")));
+        let declarations: Requirement[] = [];
+        if (hasChecks) {
+            try {
+                declarations = await this.geometry.checks(projectId, files, profile, result.geometryDigest, deadline);
+                for (const row of declarations) if (row.check.kind !== "python") row.fingerprint = helperFingerprint(row);
+            } catch (error) {
+                declarations = [
+                    {
+                        id: "infill:runner-error",
+                        discoveryError: true,
+                        title: "Checks could not finish",
+                        check: { kind: "python" },
+                        execution: { status: "error", detail: workerFailure(error).message.slice(0, 500) },
+                    },
+                ];
+            }
+        }
+        const report = assess(revision, (latest?.seq ?? 0) + 1, result, latest?.requirements, declarations);
         if (
             latest &&
+            isDeepStrictEqual(
+                latest.requirements?.items.map((i) => [i.id, i.fingerprint, i.execution, i.discoveryError]) ?? [],
+                declarations.map((i) => [i.id, i.fingerprint, i.execution, i.discoveryError]),
+            ) &&
             sameFiles(latest.files, files) &&
             !latest.savedPlates &&
             latest.geometryDigest === result.geometryDigest &&
@@ -764,6 +866,7 @@ export class Workspace {
             plates: result.plates,
             profile,
             geometryDigest: result.geometryDigest,
+            requirements: report,
             mesh: result.mesh,
         });
 
@@ -917,6 +1020,18 @@ function assertKnown(printerId: string, materialId: string): void {
     if (!MATERIALS.some((m) => m.id === materialId)) throw new UserFacingError(`Unknown material "${materialId}".`);
 }
 
+function summaryOf(v: VersionRecord) {
+    const { files: _files, overrides: _overrides, geometryDigest: _digest, savedPlates: _plates, ...summary } = v;
+    return summary;
+}
+
+function workingReport(latest: VersionRecord | null, files: Record<string, string>, revision: number): RequirementReport {
+    const unbuiltFiles = changedFiles(files, latest?.files ?? {});
+    return { ...(latest?.requirements ?? { seq: latest?.seq ?? null, items: [] }), revision, ...(unbuiltFiles.length ? { unbuiltFiles } : {}) };
+}
+function changedFiles(files: Record<string, string>, base: Record<string, string>) {
+    return [...new Set([...Object.keys(files), ...Object.keys(base)])].filter((p) => files[p] !== base[p]).toSorted();
+}
 function sameFiles(a: Record<string, string>, b: Record<string, string>): boolean {
     const ak = Object.keys(a).sort();
     const bk = Object.keys(b).sort();
@@ -932,10 +1047,6 @@ function slugify(s: string): string {
             .replace(/^-+|-+$/g, "")
             .slice(0, 40) || "project"
     );
-}
-
-function capitalize(s: string): string {
-    return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
 /** "Body · top face (planar, +Z, 60 × 40 mm)", or a count for several entities. */

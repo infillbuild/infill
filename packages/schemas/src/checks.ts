@@ -1,0 +1,56 @@
+// Pure checks on a completed build. The inspector previews these locally and the
+// server computes the authoritative version snapshot from the same measurements.
+import type { VersionSummary } from "./index.ts";
+import type { RequirementCheck, CheckResult } from "./requirements.ts";
+export type CheckEvidence = Pick<VersionSummary, "instances" | "parts" | "plates" | "joints">;
+const unknown = (detail: string): CheckResult => ({ status: "inconclusive", detail });
+const verdict = (pass: boolean, detail?: string): CheckResult => ({ status: pass ? "pass" : "fail", detail });
+
+function measure(c: Extract<RequirementCheck, { kind: "measure" | "plates" }>, actual: number): CheckResult {
+    if (!Number.isFinite(actual)) return unknown("Measurement unavailable");
+    const t = c.target;
+    const delta = actual - t.value;
+    // Ignore numerical noise at a CAD boundary, compare at the precision of the saved summary.
+    const epsilon = 1e-8;
+    const pass = t.op === "lte" ? delta <= epsilon : t.op === "gte" ? delta >= -epsilon : Math.abs(delta) <= t.tolerance + epsilon;
+    return { ...verdict(pass), actual };
+}
+
+export function evaluateBuiltin(c: RequirementCheck, v: CheckEvidence): CheckResult {
+    if (c.kind === "python") return { status: "pending" };
+    if (c.kind === "joints") {
+        if (!v.joints.length) return unknown("No joints declared");
+        const failed = v.joints.find((j) => j.verdict === "fail");
+        if (failed) return verdict(false, failed.a + " ↔ " + failed.b + " · " + failed.state);
+        return v.joints.every((j) => j.verdict === "pass") ? verdict(true) : unknown("Some joints could not be verified");
+    }
+    if (!v.parts.length) return unknown("No parts");
+    if (c.kind === "plates") {
+        if (!v.plates.length || v.parts.some((p) => !p.fitsBuildVolume)) return unknown("Incomplete plate layout");
+        return measure(c, v.plates.length);
+    }
+    const parts = c.part ? v.parts.filter((p) => p.name === c.part) : v.parts;
+    if (!parts.length) return unknown("Part missing · " + c.part);
+    if (c.kind === "rule") {
+        const bad = parts.find((p) => (c.rule === "fits" ? !p.fitsBuildVolume : p.supports && p.supports !== "none"));
+        if (bad) return verdict(false, bad.name + " · " + (c.rule === "fits" ? "Too large" : bad.supports + " supports"));
+        if (c.rule === "supports" && parts.some((p) => !p.supports)) return unknown("Support estimate unavailable");
+        return verdict(true);
+    }
+    if (c.metric === "copies")
+        return measure(
+            c,
+            parts.reduce((n, p) => n + p.count, 0),
+        );
+    if (c.metric === "wall") {
+        const values = parts.flatMap((p) => (p.thinnestWall == null ? [] : [p.thinnestWall]));
+        if (values.length !== parts.length) return unknown("Missing wall sample");
+        return measure(c, Math.min(...values));
+    }
+    const axis = { width: 0, depth: 1, height: 2 }[c.metric];
+    if (c.part) return measure(c, parts[0]!.size[axis]!);
+    if (!v.instances.length) return unknown("Missing assembly bounds");
+    const min = Math.min(...v.instances.map((i) => i.boundsMin[axis]!));
+    const max = Math.max(...v.instances.map((i) => i.boundsMax[axis]!));
+    return measure(c, Number((max - min).toFixed(3)));
+}

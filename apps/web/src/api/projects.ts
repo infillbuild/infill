@@ -1,5 +1,7 @@
 import { useInfiniteQuery, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import type {
+    RequirementAction,
+    RequirementReport,
     TimelineEntry,
     VersionSummary,
     BuildReply,
@@ -111,16 +113,6 @@ export function useSetParam(id: string) {
     });
 }
 
-export type SaveFile = { path: string; content: string; base: string | null };
-
-export function useSaveFiles(id: string) {
-    return useMutation({
-        meta: { silent: true },
-        mutationFn: ({ files, force = false }: { files: SaveFile[]; force?: boolean }) =>
-            request<BuildReply>("PUT", `/api/projects/${id}/files`, { files, force }),
-    });
-}
-
 export function useTakeOver(id: string) {
     return useMutation({ mutationFn: () => request<void>("POST", `/api/projects/${id}/takeover`, {}) });
 }
@@ -139,5 +131,15 @@ export function useOpenInSlicer(id: string) {
             window.location.href = bambuStudioLink(out.url, IS_APPLE ? "macos" : "other");
             return out;
         },
+    });
+}
+
+export function useEditRequirements(id: string) {
+    const client = useQueryClient();
+    return useMutation({
+        meta: { silent: true },
+        mutationFn: (edit: { revision: number; version: number | null; change: RequirementAction }) =>
+            request<RequirementReport>("POST", `/api/projects/${id}/requirements`, edit),
+        onSettled: () => client.invalidateQueries(projectQuery(id)),
     });
 }

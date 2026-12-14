@@ -1,6 +1,6 @@
 // Plain functions, not zod: the route tree (and so these) is in the bundle every page loads, the public site included.
 
-const TABS = ["inspect", "history"] as const;
+const TABS = ["inspect", "requirements", "history"] as const;
 type Tab = (typeof TABS)[number];
 
 const tabOf = (value: unknown): Tab | undefined => TABS.find((tab) => tab === value);

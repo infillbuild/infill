@@ -237,25 +237,37 @@ export function Viewport({ mesh, theme, display, frameKey, reframe = true, targe
         // Debug handle for poking at the scene from devtools.
         (window as unknown as { __infill?: Ctx }).__infill = c;
 
+        let width = 0;
+        let height = 0;
         const resize = () => {
             const { clientWidth: w, clientHeight: h } = el;
-            if (!w || !h) return;
+            if (!w || !h || (w === width && h === height)) return;
+            const aspect = height ? width / height : 0;
+            width = w;
+            height = h;
             renderer.setSize(w, h, false);
-            scene.camera.aspect = w / h;
+            // Preserve framing when the limiting dimension changes.
+            const next = w / h;
+            if (aspect > 0 && Math.min(1, aspect) !== Math.min(1, next)) {
+                scene.camera.position
+                    .sub(controls.target)
+                    .multiplyScalar(Math.min(1, aspect) / Math.min(1, next))
+                    .add(controls.target);
+            }
+            scene.camera.aspect = next;
             scene.camera.updateProjectionMatrix();
         };
-        const observer = new ResizeObserver(resize);
-        observer.observe(el);
-        resize();
         frameView(c, el, "iso");
 
         let raf = 0;
         const orientation = new THREE.Quaternion(0, 0, 0, 0);
         const loop = () => {
+            // setSize clears the drawing buffer. Resize here so we redraw before paint.
+            resize();
             controls.update();
             // Keep selected edges and vertices a constant size on screen.
             const distance = scene.camera.position.distanceTo(controls.target);
-            scene.setPixelScale((2 * distance * Math.tan(THREE.MathUtils.degToRad(scene.camera.fov) / 2)) / Math.max(1, el.clientHeight));
+            scene.setPixelScale((2 * distance * Math.tan(THREE.MathUtils.degToRad(scene.camera.fov) / 2)) / Math.max(1, height));
             scene.updateGuides();
             renderer.render(scene.scene, scene.camera);
             if (!orientation.equals(scene.camera.quaternion)) {
@@ -313,7 +325,6 @@ export function Viewport({ mesh, theme, display, frameKey, reframe = true, targe
             canvas.removeEventListener("pointerdown", onDown);
             canvas.removeEventListener("pointerup", onUp);
             canvas.removeEventListener("contextmenu", onContextMenu);
-            observer.disconnect();
             controls.dispose();
             scene.dispose();
             renderer.dispose();

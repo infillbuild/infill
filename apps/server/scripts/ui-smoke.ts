@@ -80,6 +80,42 @@ try {
         await historyTab(page).getByText("v2", { exact: true }).waitFor();
     });
 
+    await step("create checks visually and see Python source and results in MCP", async () => {
+        await page.getByRole("tab", { name: /Checks/ }).click();
+        await page.getByRole("button", { name: "Add", exact: true }).click();
+        await page.getByLabel("Target mm").fill("1");
+        await page.getByLabel("Name (optional)").fill("Fits shelf");
+        await page.getByRole("button", { name: "Add check" }).click();
+        await page.getByText("0 of 1 passed").waitFor({ timeout: 5000 });
+        const report = await callText("list_checks", { project: projectId });
+        if (
+            !report.includes("FAIL") ||
+            !report.includes("Fits shelf") ||
+            !(await callText("view", { project: projectId, path: "checks.py" })).includes("check.width")
+        )
+            throw new Error(report);
+        await page.getByRole("button", { name: "Edit Fits shelf" }).click();
+        await page.getByRole("button", { name: "Keep this value" }).click();
+        await page.getByText("Passes on this version").waitFor({ timeout: 5000 });
+        await page.getByRole("button", { name: "Save", exact: true }).click();
+        await page.getByText("1 of 1 passed").waitFor({ timeout: 5000 });
+        await page.getByRole("button", { name: "Remove Fits shelf" }).click();
+        await page.getByRole("button", { name: "Remove check" }).click();
+        await page.getByText("Tell your agent", { exact: false }).first().waitFor({ timeout: 5000 });
+        const revision = (await rest("GET", `/api/projects/${projectId}`)).revision;
+        await callText("create", {
+            project: projectId,
+            revision,
+            path: "checks.py",
+            file_text: "from infill import check\ncheck.width(max=120, description='Fits shelf', key='shelf-width')",
+        });
+        await page.getByText("Unbuilt edits.", { exact: false }).first().waitFor({ timeout: 5000 });
+        await callText("build", { project: projectId, render: false, summary: "Shelf limit" });
+        await page.getByRole("button", { name: "Edit Fits shelf" }).waitFor({ timeout: 5000 });
+        await page.getByText("1 of 1 passed").waitFor({ timeout: 5000 });
+        await page.getByRole("tab", { name: "Inspect", exact: true }).click();
+    });
+
     await step("rename: click the name, type, Enter", async () => {
         await header(page).getByRole("button", { name: "UI smoke bracket" }).click();
         const input = page.getByRole("textbox", { name: "Project name" });
@@ -140,22 +176,78 @@ try {
             .waitFor({ timeout: 60_000 });
     });
 
-    await step("code panel: edit and save builds a version", async () => {
+    await step("code workspace: separate drafts and builds, compare and manage files", async () => {
         const before = await latestSeq();
-        await page.getByRole("button", { name: "Code", exact: true }).click();
+        if (await page.getByRole("region", { name: "Code workspace" }).count()) throw new Error("Code opened without request");
+        const code = page.getByRole("button", { name: "Code", exact: true });
+        await code.click();
         const editor = page.locator('[data-testid="code-editor"] .monaco-editor');
         await editor.waitFor({ timeout: 20_000 });
+        await page.getByRole("button", { name: "Maximize workspace" }).click();
+        await page.getByRole("button", { name: "Restore workspace" }).click();
+        const divider = page.getByRole("separator", { name: "Resize code workspace" });
+        const height = Number(await divider.getAttribute("aria-valuenow"));
+        await divider.press("ArrowUp");
+        if (Number(await divider.getAttribute("aria-valuenow")) <= height) throw new Error("Resize failed");
+        const workspace = page.getByRole("region", { name: "Code workspace" });
+        const split = (await workspace.boundingBox())!.height / 900;
+        await page.setViewportSize({ width: 1440, height: 1080 });
+        await page.reload();
+        await editor.waitFor({ timeout: 15_000 });
+        if (Math.abs((await workspace.boundingBox())!.height - split * 1080) > 1) throw new Error("Split not restored");
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await code.click();
+        await editor.waitFor({ state: "hidden" });
+        await page.reload();
+        await code.waitFor();
+        if (await workspace.count()) throw new Error("Closed workspace reopened");
+        await code.click();
+        await editor.waitFor();
+        await page.getByRole("tab", { name: /Checks/ }).click();
+        await page.getByRole("button", { name: "Add", exact: true }).click();
+        const intercepted = await page
+            .getByLabel("Name (optional)")
+            .evaluate((input) =>
+                ["s", "p", "Enter", "f"].filter(
+                    (key) => !input.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: true, shiftKey: key === "f", bubbles: true, cancelable: true })),
+                ),
+            );
+        if (intercepted.length) throw new Error("Editor intercepted shortcuts in the check form: " + intercepted.join());
+        await page.getByRole("button", { name: "Cancel", exact: true }).click();
+        await page.getByRole("button", { name: /checks\.py ·/ }).click();
+        await page.getByRole("tab", { name: "checks.py" }).waitFor({ timeout: 5000 });
+        await page.getByRole("tab", { name: "model.py" }).click();
         await editor.click();
         await page.keyboard.press(process.platform === "darwin" ? "Meta+End" : "Control+End");
         await page.keyboard.type("\n# edited by ui smoke\n");
+        await page.getByRole("button", { name: "New file" }).click();
+        await page.getByLabel("File path").fill("components/sizes.py");
+        await page.getByRole("button", { name: "Create file" }).click();
+        await page.getByRole("tab", { name: /components\/sizes/ }).waitFor();
+        await editor.click();
+        await page.keyboard.type("width = 10");
         await historyTab(page).click();
         await page.getByText("v1", { exact: true }).click();
         await page.getByText("Viewing v1").waitFor();
         await page.getByRole("button", { name: "Back to latest" }).click();
-        await page.getByRole("button", { name: "Save" }).click({ timeout: 5000 });
+        await page.getByRole("button", { name: "Save", exact: true }).click({ timeout: 5000 });
+        await page.getByText("Saved", { exact: true }).waitFor({ timeout: 5000 });
+        if ((await latestSeq()) !== before) throw new Error("Save ran a build");
+        await page.getByRole("button", { name: "Compare with last build" }).click();
+        await page.getByTestId("file-comparison").waitFor({ timeout: 5000 });
+        await page.getByRole("button", { name: "Compare with last build" }).click();
+        await page.getByRole("button", { name: "Build", exact: true }).click();
         await page.getByText(`Saved as v${before + 1}`).waitFor({ timeout: 60_000 });
         const detail = await rest("GET", `/api/projects/${projectId}`);
+        if (!detail.files["components/sizes.py"]?.includes("width = 10")) throw new Error("New module was not saved");
         if (!detail.files["model.py"].includes("# edited by ui smoke")) throw new Error("History lost the draft");
+        await page.getByRole("button", { name: "Rename or move file" }).click();
+        await page.getByLabel("File path").fill("components/limits.py");
+        await page.getByRole("button", { name: "Move file", exact: true }).click();
+        await page.getByRole("tab", { name: "components/limits.py" }).waitFor({ timeout: 5000 });
+        page.once("dialog", (dialog) => void dialog.accept());
+        await page.getByRole("button", { name: "Delete file" }).click();
+        await page.getByRole("tab", { name: "components/limits.py" }).waitFor({ state: "detached", timeout: 5000 });
         await page.getByRole("button", { name: "Close the code" }).click();
     });
 
@@ -178,7 +270,11 @@ import infill
 def model():
     return infill.Assembly("pair",[infill.Part("A", Box(150,150,10)),infill.Part("B", Pos(200,0,0)*Box(140,140,20))])
 `;
-        const built = await rest("PUT", `/api/projects/${projectId}/files`, { files: [{ path: "model.py", base: detail.files["model.py"], content }] });
+        const draft = await rest("PATCH", `/api/projects/${projectId}/files`, {
+            revision: detail.revision,
+            files: [{ path: "model.py", base: detail.files["model.py"], content }],
+        });
+        const built = await rest("POST", `/api/projects/${projectId}/build`, { revision: draft.revision });
         await page.goto(`${base}/p/${projectId}`);
         await page.getByRole("button", { name: "Print", exact: true }).click();
         await page.getByLabel("Plate", { exact: true }).click({ timeout: 6000 });
@@ -197,6 +293,21 @@ def model():
                 if (Math.abs(top - 20) > 0.01) throw new Error("Wrong STL height: " + top);
             }
         }
+    });
+    await step("failed browser build exposes details without opening Code and informs the agent", async () => {
+        const detail = await rest("GET", `/api/projects/${projectId}`);
+        await callText("list_checks", { project: projectId });
+        const draft = await rest("PATCH", `/api/projects/${projectId}/files`, {
+            revision: detail.revision,
+            files: [{ path: "model.py", base: detail.files["model.py"], content: "invalid syntax!" }],
+        });
+        const failed = await rest("POST", `/api/projects/${projectId}/build`, { revision: draft.revision });
+        if (failed.ok || !failed.error) throw new Error("Expected a failed build");
+        await page.getByText("Error details", { exact: true }).click({ timeout: 5000 });
+        const details = await page.locator("details[open]").filter({ hasText: failed.error.type }).textContent({ timeout: 5000 });
+        if (!details?.includes(failed.error.message)) throw new Error("Missing error details");
+        const note = await callText("list_checks", { project: projectId });
+        if (!note.includes("build FAILED") || !note.includes(failed.error.type)) throw new Error(note);
     });
     check("no page errors", pageErrors.length === 0, pageErrors);
 } finally {

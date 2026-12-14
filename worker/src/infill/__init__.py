@@ -19,7 +19,9 @@ import sys
 from dataclasses import dataclass, field
 from typing import Any
 
-__all__ = ["param", "profile", "clearance", "interference", "distance", "Profile", "Part", "Joint", "Assembly"]
+from .checks import check
+
+__all__ = ["check", "param", "profile", "clearance", "interference", "distance", "Profile", "Part", "Joint", "Assembly"]
 
 PRINT_DOWN = ("-Z", "+Z", "-X", "+X", "-Y", "+Y")
 # Words agents reach for; print_down takes axes only, but the error names the matching axis.

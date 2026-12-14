@@ -48,7 +48,7 @@ Local and hosted servers differ only in how the workers are isolated: every work
 - **Viewport:** a React wrapper around the shared scene package (below) that adds orbit controls, picking and the copy-link action.
 - **Editor layout:** docked side panels with the stage between them, so what the camera frames is what is visible; only the tools float over it.
     - No top bar: the stage runs the full height between the panels
-    - Left: on top the way back to the projects and the project; below, the model tree (parts and joints, or plates in Print mode), or the code (Monaco, editable) when toggled
+    - Left: on top the way back to the projects and the project; below, the model tree (parts and joints, or plates in Print mode)
     - Stage: the Model | Print switch (assembled or plates), the tool bar (select, measure, section, overhangs, code, hide panels) and the view gizmo
     - Right, Inspect: what is selected (part details, picked entities with copy link), or with nothing selected the parameters, the print check and the project's printer
     - Right, History: what the agent is doing now (live tool calls) and every version; the tab shows the version on screen
@@ -130,7 +130,13 @@ A long-lived Python process per project, sandboxed and running one job at a time
 | `set_param_default(name, value)`             | Rewrites the `param()` default in `model.py` with Python's own parser, so it's safe; returns the new file text                                                       |
 | `export(format, parts?, plate?)`             | Writes a 3MF / STEP / STL file in the worker's scratch folder and sends it back (base64); the server stores it                                                       |
 
-Requirements aren't checked yet (M4), so there is no `check` method; printability checks run as part of `build`.
+#### Checks
+
+Project files define checks. Visual edits write simple literal helper calls in Python, guarded by the project revision, and build a version. The worker discovers `checks.py` and scripts under `checks/`. It records source locations and collects helper definitions. Decorated Python functions receive independent copies of the design in a separate sandbox job verified against the built geometry. The checks job uses the time remaining from the build budget. Check failures and errors leave geometry available for inspection. If discovery stops early, previously present checks that could not be found stay unverified until a complete run can establish their removal. Errors inside individual callbacks do not interrupt discovery.
+
+Built-ins consume the completed part, instance, joint and plate summaries. The browser previews the same pure evaluator as the server in `@infill/schemas/checks`. Wall and support estimates are heuristic. A missing part, incomplete measurement or unverified joint yields an inconclusive result.
+
+The version report stores definitions, outcomes and changes relative to the preceding build. The source files are the only definitions. Visual edits use the same working file revision as other changes. A live report adds any unbuilt file paths so an agent knows when the saved result is out of date. Custom check fingerprints include helper modules and the syntax trees of check scripts, excluding standalone literal built-in declarations. Consecutive failures retain the last passing version. MCP clients receive a short example at initialization and can request the checks topic for the helper API and worked examples.
 
 - **Locally,** a worker is the uv-managed Python started in macOS's sandbox (`INFILL_SANDBOX=macos`, the default on a Mac): no network, no other programs, writes only in its scratch folder, and memory and time limits per job. It runs model scripts and `query` code with `exec`.
 - **Hosted,** a worker runs in an E2B sandbox (`INFILL_SANDBOX=e2b`): a VM per project with the internet blocked, started from a template that holds it running, paused when idle. See [hosting.md](hosting.md), step 3.
@@ -230,7 +236,7 @@ Each requirement is text plus an optional check expression evaluated against the
 | Edit (text editor semantics) | `view(path, range?)`, `str_replace(path, old, new)`, `insert(path, line, text)`, `create(path, content)`, `undo_edit(path)` | Mirrors Anthropic's text editor tool. Edits only change text; nothing runs until `build`.                                                                          |
 | Build and inspect            | `build(summary)`, `render(views?, highlight?, section?, labels?, link?)`, `query(code)`                                     | Renders come from the shared scene package, so they look like your viewport. `render(link=…)` shows the view a link was made from.                                 |
 | Context                      | `resolve_link(url)`, `list_references()`, `view_reference(name)`                                                            | `resolve_link` turns a link you pasted into its project, version, entity descriptions and a highlighted render. There is no implicit "current selection" (see §6). |
-| Spec                         | `set_requirements(items)`                                                                                                   |                                                                                                                                                                    |
+| Checks                       | `create_project(checks=...)`, `list_checks(project, version?)`                                                              |                                                                                                                                                                    |
 | Versions                     | `list_versions()`, `revert(version)`                                                                                        |                                                                                                                                                                    |
 | Output                       | `export(format, parts?)`, `open_in_slicer(parts?)`                                                                          |                                                                                                                                                                    |
 | Knowledge                    | `get_printer_profile(project)`, `docs(topic)`                                                                               | build123d cheat sheet, `infill` helpers, printing design rules.                                                                                                    |
@@ -258,7 +264,7 @@ version:       v17                       (on success)
 errors:        [{line, kernel_message, likely_cause}]
 parts:         [{name, bbox, volume, valid_solid, face_count}]
 printability:  [overhang > 45° on 3 faces (Body), wall 0.9 mm < 1.2 mm near (x,y,z), fits plate ✓]
-requirements:  [✓ inner width 42.0 mm, ✗ total height 31.2 > 30]
+requirements:  [✓ width 42.0 mm, ✗ total height 31.2 > 30]
 since_last:    [user set wall 2.4 → 2.8, user edited model.py lines 12–18]
 image:         4-view composite PNG (iso, front, top, right)
 ```
@@ -295,7 +301,7 @@ Workflow rules delivered through the MCP `instructions` field:
 
 **D. Human code edit.**
 
-- **When the agent is idle:** save in Monaco, which builds and saves a version.
+- **When the agent is idle** you can save drafts in Monaco and build a version separately.
 - **While the agent is mid-change:** the editor is read-only with a Take over button.
 - **Conflicts:** `str_replace` fails if the text changed underneath.
 
@@ -364,7 +370,7 @@ Ticked as of 2026-11-07.
 - **Projects and versions:**
     - [x] Projects, workspace store, linear version timeline with revert
 - **Agent loop:**
-    - [x] MCP tools from §4, including `since_last` and server instructions. Missing: `list_references`, `view_reference`, `set_requirements` (M4)
+    - [x] MCP tools from §4, including `since_last` and server instructions. Missing: `list_references`, `view_reference` (M4)
     - [x] Python workers: a sandboxed worker per project, timeouts, restart, kernel error explanations
     - [x] Shared scene package; agent renders via headless Chromium: multi-view, highlight, face labels, section
     - [x] `docs` tool with build123d cheat sheet and printing design rules
@@ -375,7 +381,7 @@ Ticked as of 2026-11-07.
     - [x] Printer profile: one Bambu printer, PLA + PETG clearances (five printers and four materials)
 - **Browser:**
     - [x] Viewport: orbit, pick face/edge/vertex, copy link (⌘L), section plane, measure, overhang overlay
-    - [ ] Panels: parameters (live preview), code (Monaco, take-over lock), requirements, printability, timeline, activity feed. All but requirements
+    - [x] Panels: parameters (live preview), code (Monaco, take-over lock), requirements, printability, timeline, activity feed.
 - **Imports and output:**
     - [ ] Imports: STEP, STL/3MF as reference geometry, photos as references
     - [x] Export 3MF/STEP/STL, open in Bambu Studio
@@ -454,7 +460,7 @@ How M3 was built, and where it differs from the plan above:
     - `resolve_link` returns the link's project id, which the agent passes to the other tools. Its render shows the latest version from the link's camera ("user's view") plus front, top (or bottom, for downward faces) and right; highlighted edges and vertices also show faintly through the model. `render(link=…)` gives the same image.
     - `/l/<id>` serves the app to browsers (the link's version, entities selected, from the link's camera) and the record to JSON clients.
 - **Sliders.** Numeric params with min and max get a slider, others a field, choices a dropdown, booleans a checkbox. While dragging, preview builds run with overrides (one in flight, the latest value wins; they skip the overhang and thin-wall checks). On release, the worker rewrites the literal default with Python's `ast` (`params.py`, keeps int/float and quote style, refuses expressions and duplicate declarations) and the server builds a user version, e.g. "Set height 18.0 → 27.0 mm". The view doesn't re-frame during a preview.
-- **Code editor.** Monaco is loaded on first use of the code panel (core API, editor features and the Python grammar only; one ~4 MB chunk). Saving (⌘S) sends each file with the text it was loaded from; the server refuses the save with 409 if the file changed since, and the editor offers keep mine / load theirs. Failed builds are marked on their line. The editor keeps unsaved edits while the panel is closed and warns before the page closes.
+- **Code workspace.** Code beside Share opens a resizable panel below the viewport and loads Monaco on demand. Save (⌘S) submits a single file patch with the revision and base text. Conflicts return 409. Build (⌘Enter) saves first and verifies the revision. The workspace retains unsaved edits while closed and warns before the page closes.
 - **Edit lock.** The agent is mid-change while the working files differ from the latest version and the last edit was the agent's. Then the editor and sliders are read-only (the server answers 423), and the agent's edits stream into the editor live. Take over records the switch; the agent's unbuilt edits stay in the files.
 - **since_last.** Human changes are stored as text in a `changes` table: param changes (with file and line), code edits (line ranges plus a short diff), reverts, take-overs and printer profile changes. The store keeps one cursor per user and project (`agent_cursors`; before step 1 of the hosting path, one per project), so it needs no MCP session; every tool result about a project, including errors, starts with the changes there since the agent's previous call on it. The first call on a project starts from that moment. Two agents acting for the same user on one project share the cursor, so only the first to call hears about a change. Failed human builds are reported as such ("the build FAILED (NameError …), so no version was saved and the files contain the broken edit").
 - **Measure and section.** Measure (M) snaps to vertices and the centers of circular edges (hole spacing), else to the surface or the section plane; it shows the distance in the scene and ΔX/ΔY/ΔZ in a panel. The section control picks the axis, moves the plane within the model's bounds and can flip which side is kept.

@@ -34,7 +34,8 @@ Browser ◀──WebSocket─────┘ live events, meshes
         - a 4-view render of the assembly (perspective iso plus orthographic front, top and right, with dimensions), plus plate 1 when it looks different
     - `render`: the assembly or a plate (`layout="plates"`, `plate=n`), section cuts, overhang overlay, face highlights, part labels, single views
     - `query(code)`: Python against the build: `parts` (as modeled), `instances` (placed), `printed` (in print orientation), `assembly`, and the model's own helper functions
-    - `docs(topic)`: the model API, print orientation, joints, build123d cheat sheet, printing rules, silent pitfalls. Every example in it is executed by `npm run check-docs`.
+    - `list_checks(project, version?)` reports pre-print constraints, measurements, regressions and changed targets.
+    - `docs(topic)`: design checks, the model API, print orientation, joints, build123d cheat sheet, printing rules, silent pitfalls. Every example in it is executed by `npm run check-docs`.
     - `get_printer_profile(project)`: the printer and material the project builds for, with fit clearances. Each project has its own, picked in the browser; without a project, the default that new projects start with
     - `resolve_link(url)`: what a link you pasted points at (see below)
     - `create_project`, `get_project`, `list_projects`, `list_versions`, `revert`, `export` (3MF/STL per plate, STEP of the assembly; the 3MF is a Bambu Studio project with printer, process and filament preselected; returns a download link that lasts a day), `open_in_slicer` (per plate: a link that opens it in Bambu Studio)
@@ -48,9 +49,20 @@ Browser ◀──WebSocket─────┘ live events, meshes
 
     The agent calls `resolve_link` and gets the entities described (type, size, normal or axis, a selector for its code), found again in the latest version if the model changed, and a render from your view with them highlighted. The agent never sees what you select otherwise.
 
-- **Projects, then the editor.** The projects page shows every project as a card with a render of its latest version and its print status. Opening a project is always your choice: the browser never follows the agent; the agent gives you the viewer link. In the editor the left panel holds the project and the model tree, the right panel Share, the inspector (Inspect | History) and Export, and the tools float over the model (V select, M measure, S section, O overhangs, ⌘E code, ⌘\ hide the panels).
+- **Projects, then the editor.** The projects page shows every project as a card with a render of its latest version and its print status. Opening a project is always your choice: the browser never follows the agent; the agent gives you the viewer link. In the editor the left panel holds the project and the model tree, the right panel Share, the inspector (Inspect | Checks | History) and Export, and the tools float over the model (V select, M measure, S section, O overhangs, ⌘E code, ⌘\ hide the panels).
 - **Model or Print.** The switch at the top left of the stage toggles between the assembled object and its print plates (every copy in its print orientation, with a plate picker when there are several). Switching is view-only: no build, no version. Export and "Open in Bambu Studio" take the plate on screen.
-- **You can tweak directly.** Parameters in the inspector preview while you drag and, on release, rewrite the `param()` default in the code and save a version. The code panel (⌘E, in place of the model tree) is an editor (⌘S saves and builds). While the agent has unbuilt edits, both are read-only until it builds or you take over. Measure (M) snaps to vertices and hole centers; Section (S) cuts the model along X, Y or Z. The History tab shows the version on screen; any version there can be viewed and restored.
+- **Adjust the model visually.** Drag a parameter to preview it and release to save a version. Measure (M) snaps to vertices and hole centers. Section (S) cuts along X, Y or Z. History lets you inspect and restore earlier versions.
+- **[Design checks](docs/checks.md).** Tell your agent what must fit, for example “Keep the tray at most 120 mm wide and space the holes 60 mm apart.” The agent can add checks that run on each build. Open Checks to see measured values, changes and failures. Ask the agent to adjust or remove a limit at any time. Copy for agent prepares a message to paste into your conversation.
+- **Adjust a check yourself.** Use Checks → Add or edit an existing limit. Select a part to measure along its own axes. Keep this value preserves a measurement within a tolerance. Other checks cover wall thickness, copies, plates, supports, printer fit and joints. A failed check leaves the model available for inspection and export. Wall and support estimates cannot guarantee the physical print.
+- **For agents.** Read `docs(topic="checks")` for the full Python API and examples. Pass source in `create_project(checks=...)` or edit `checks.py` or `checks/*.py` and build. Use one literal helper per line so people can edit it visually. Use `@check` for custom geometry assertions. Inspect `list_checks(project)` before editing and after building. If `unbuiltFiles` is present, the saved results do not describe the working files. Pass `version` for the original report.
+
+    ```python
+    from infill import check
+
+    check.width(max=120, description="Fits shelf", key="shelf-width")
+    ```
+
+- **Optional code workspace.** Select Code beside Share (⌘E) to open a resizable editor below the model. Create files with nested paths like `components/sizes.py` and import them from `model.py`. Save (⌘S) writes all edits together. Build (⌘Enter) saves and runs them. Compare changes against the last build or search across files (⌘⇧F).
 - **Only you can delete a project.** Use the ⋯ menu on a project card (or the project name in the editor); a confirmation lists what goes (all versions, code, links). Exported files stay. Agents have no delete tool, and an agent that still has a deleted project open gets a clear error.
 - **Model scripts are plain build123d** plus a `model()` function that says what gets printed and how it fits together ([design](docs/design-parts-assemblies-plates.md)):
 

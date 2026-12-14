@@ -87,7 +87,8 @@ const slideBox = fs.readFileSync(path.join(root, "examples/slide_box.py"), "utf8
 
 // Reference tools
 await call("get_printer_profile", { project: undefined }, { includes: ["Clearance per side"] });
-await call("docs", {}, { includes: ["pitfalls"] });
+await call("docs", {}, { includes: ["pitfalls", "checks.py"] });
+await call("docs", { topic: "checks" }, { includes: ["check.width", "@check", "list_checks", "unbuiltFiles"] });
 await call("docs", { topic: "printing" }, { includes: ["Overhangs"] });
 await call("docs", { topic: "joints" }, { includes: ["hinge", "right-hand rule"] });
 check("2025-era handshake", client.getNegotiatedProtocolVersion()?.startsWith("2025-") ?? false, client.getNegotiatedProtocolVersion() ?? "none");
@@ -184,13 +185,21 @@ await call("resolve_link", { url: linkUrl }, { images: 1, includes: ["latest ver
 await call("render", { link: linkUrl }, { images: 1 });
 
 // M3: a code edit in the browser. It must start from the current text, or it is refused.
-const source = (await rest("GET", `/api/projects/${projectId}`)).json.files["model.py"] as string;
+const working = (await rest("GET", `/api/projects/${projectId}`)).json;
+const source = working.files["model.py"] as string;
 const edited = source.replace("screw_d = 3.4  # M3 clearance hole", "screw_d = 3.5  # M3 clearance hole, a bit looser");
-const saved = await rest("PUT", `/api/projects/${projectId}/files`, { files: [{ path: "model.py", content: edited, base: source }] });
-check("code save builds a user version", saved.status === 200 && saved.json?.version === 4, saved.json);
-const stale = await rest("PUT", `/api/projects/${projectId}/files`, { files: [{ path: "model.py", content: source, base: source }] });
+const draft = await rest("PATCH", `/api/projects/${projectId}/files`, {
+    revision: working.revision,
+    files: [{ path: "model.py", content: edited, base: source }],
+});
+const saved = await rest("POST", `/api/projects/${projectId}/build`, { revision: draft.json.revision });
+check("draft builds a user version", saved.status === 200 && saved.json?.version === 4, saved.json);
+const stale = await rest("PATCH", `/api/projects/${projectId}/files`, {
+    revision: draft.json.revision,
+    files: [{ path: "model.py", content: source, base: source }],
+});
 check("stale save is refused (409)", stale.status === 409 && stale.json?.code === "conflict" && stale.json?.conflict?.path === "model.py", stale.json);
-await call("list_versions", {}, { includes: ["since_last", "edited model.py line", "+ screw_d = 3.5", "v4 · user"] });
+await call("list_versions", {}, { includes: ["since_last", "edited model.py line", "+ screw_d = 3.5", "built working revision 5 → v4", "v4 · user"] });
 
 // M3: while the agent has unbuilt edits, browser edits are locked until the user takes over.
 await call("changes_since", {}, { includes: ["edited model.py"] });
@@ -212,8 +221,33 @@ const reverted = await rest("POST", `/api/projects/${projectId}/revert`, { versi
 check("user revert", reverted.status === 200 && reverted.json?.version === 6, reverted.json);
 await call("view", { view_range: [13, 13] }, { includes: ["since_last", "reverted the files to v2 → v6", 'param("height", 18.0'] });
 
-const boxed = await call("create_project", { name: "Smoke test box", model: box }, { images: 1, includes: ["Box", "Lid"] });
+const example = instructions.match(/from infill import check\ncheck\.width\(.*\)/)?.[0];
+if (!example) throw new Error("Missing standalone check in MCP instructions");
+const boxed = await call(
+    "create_project",
+    {
+        name: "Smoke test box",
+        model: box,
+        checks: example + "\n@check('Solid lid')\ndef solid(design):\n    check.equal(len(design.parts['Lid'].solids()), 1)",
+    },
+    { images: 1, includes: ["Box", "Lid", "2/2 passed"] },
+);
 project = boxed.match(/\(id: ([^)]+)\)/)?.[1] ?? "";
+await call("list_checks", {}, { includes: ["Solid lid", "2/2 passed", "Fits shelf"] });
+const initial = (await rest("GET", `/api/projects/${project}`)).json;
+check("handshake example is visually editable", initial.requirements.items[0].source.expression === example.split("\n")[1]);
+await call("str_replace", { revision: 0, old_str: 'param("length", 80.0', new_str: 'param("length", 130.0' });
+await call("list_checks", {}, { includes: ["Unbuilt changes in model.py", "v1"] });
+const pending = await client.callTool({ name: "list_checks", arguments: { project } });
+check(
+    "structured check results identify unbuilt files",
+    JSON.stringify((pending.structuredContent?.checks as { unbuiltFiles?: string[] })?.unbuiltFiles) === '["model.py"]',
+);
+await call("get_project", {}, { includes: ["Unbuilt changes in model.py"] });
+await call("build", { summary: "Wider box", render: false }, { includes: ["FAIL regression from v1", "1/2 passed"] });
+await call("list_checks", { version: 1 }, { includes: ["2/2 passed"], excludes: ["Unbuilt"] });
+await call("str_replace", { revision: 1, old_str: 'param("length", 130.0', new_str: 'param("length", 80.0' });
+await call("build", { summary: "Fits shelf", render: false }, { includes: ["2/2 passed"], excludes: ["regression from"] });
 await call(
     "query",
     {

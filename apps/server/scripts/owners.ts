@@ -195,12 +195,16 @@ const forBob: Inject[] = [
     { method: "DELETE", url: p },
     { method: "GET", url: `${p}/versions` },
     { method: "GET", url: `${p}/versions/1` },
+    { method: "GET", url: `${p}/versions/1/files` },
+    { method: "PATCH", url: `${p}/files`, payload: {} },
+    { method: "POST", url: `${p}/build`, payload: {} },
     { method: "GET", url: `${p}/versions/1/mesh` },
     { method: "GET", url: `${p}/download?format=stl` },
     { method: "POST", url: `${p}/exports`, payload: {} },
     { method: "POST", url: `${p}/preview`, payload: { overrides: {} } },
     { method: "POST", url: `${p}/params`, payload: { name: "wall", value: 3 } },
-    { method: "PUT", url: `${p}/files`, payload: { files: [{ path: "model.py", content: "x", base: null }], force: true } },
+
+    { method: "POST", url: `${p}/requirements`, payload: {} },
     { method: "POST", url: `${p}/takeover`, payload: {} },
     { method: "POST", url: `${p}/revert`, payload: { version: 1 } },
     { method: "POST", url: `${p}/describe`, payload: { version: 1, entities: [{ part, kind: "face", id: 0 }] } },
@@ -257,6 +261,7 @@ const expected = [
     "/api/profile",
     "/api/projects",
     "/api/projects/{id}",
+    "/api/projects/{id}/build",
     "/api/projects/{id}/describe",
     "/api/projects/{id}/download",
     "/api/projects/{id}/exports",
@@ -265,10 +270,12 @@ const expected = [
     "/api/projects/{id}/params",
     "/api/projects/{id}/preview",
     "/api/projects/{id}/profile",
+    "/api/projects/{id}/requirements",
     "/api/projects/{id}/revert",
     "/api/projects/{id}/takeover",
     "/api/projects/{id}/versions",
     "/api/projects/{id}/versions/{seq}",
+    "/api/projects/{id}/versions/{seq}/files",
     "/api/projects/{id}/versions/{seq}/mesh",
 ];
 check("OpenAPI 3.1 lists the browser API and nothing else", doc.openapi.startsWith("3.1") && documented.join() === expected.join(), documented);
@@ -470,6 +477,7 @@ const text = (res: Awaited<ReturnType<Client["callTool"]>>) => (res.content as {
 const bobMcp = await mcpAs(bobUser);
 check("MCP, Bob: list_projects is empty", text(await bobMcp.callTool({ name: "list_projects", arguments: {} })).includes("No projects yet"));
 for (const [name, args] of [
+    ["list_checks", { project: project.id }],
     ["get_project", { project: project.id }],
     ["get_project", { project: "Alice bracket" }],
     ["view", { project: project.id }],
@@ -607,6 +615,142 @@ def model():
     await workspace.build(aliceUser, id, "Move second leg", "agent");
     const moved = (await workspace.resolveLink(aliceUser, linked.id)).matches?.[0];
     check("link follows moved numbered copy", moved?.current?.instance === "Leg #2", JSON.stringify(moved));
+    await workspace.deleteProject(id);
+}
+
+// Checks live in source, work through MCP and the
+// browser, and never prevent an inspectable version from being saved.
+{
+    const { id } = await workspace.createProject(
+        aliceUser,
+        "Spec",
+        `from build123d import *
+import infill
+from components.sizes import width
+def model():
+    return infill.Part("Block",Box(width,12,5))
+`,
+    );
+    await workspace.writeFile(
+        aliceUser,
+        id,
+        "checks.py",
+        `from infill import check
+check.width(exactly=20,tolerance=0.1,description="Fits shelf",key="shelf")
+check.depth(max=15, key="toString")
+check.height("Handle",min=1)
+check.plate_count(max=1)
+check.fits_printer()
+check.joints()
+`,
+        "agent",
+        0,
+    );
+    await workspace.writeFile(aliceUser, id, "components/sizes.py", "width=20.1", "agent", 1);
+    const v1 = await workspace.build(aliceUser, id, "Multiple files", "agent");
+    const spec = await workspace.requirements(id);
+    check("source checks discovered", spec.items.length === 6, spec);
+    const post = (revision: number, change: unknown) =>
+        as(alice.cookie, { method: "POST", url: `/api/projects/${id}/requirements`, payload: { revision, version: 1, change } });
+    check("stale check edit conflicts", (await post(0, { action: "remove", id: "shelf" })).statusCode === 409);
+    const statuses = v1.version?.requirements?.items.map((i) => i.result.status).join();
+    check(
+        "checks run on a multi-file model, including a tolerance boundary",
+        statuses === "pass,pass,inconclusive,pass,pass,inconclusive",
+        v1.result.error ?? statuses,
+    );
+    await workspace.strReplace(aliceUser, id, "components/sizes.py", "20.1", "22", "agent", 2);
+    const next = await aliceMcp.callTool({ name: "build", arguments: { project: id, summary: "Wider", render: false } });
+    check("agent sees regression", text(next).includes("regression from v1") && !!next.structuredContent, text(next));
+    const live = await workspace.requirements(id);
+    check("failed checks save v2 and measure the changed module", live.seq === 2 && live.items[0]?.result.actual === 22, live);
+    await workspace.strReplace(aliceUser, id, "components/sizes.py", "22", "23", "agent", 3);
+    const again = await workspace.build(aliceUser, id, "Still too wide", "agent");
+    check(
+        "repeated failures keep the last passing version",
+        again.version?.requirements?.items[0]?.result.regressionFrom === 1 && (await workspace.requirements(id)).items[0]?.result.regressionFrom === 1,
+    );
+    await workspace.strReplace(aliceUser, id, "checks.py", "tolerance=0.1", "tolerance=4", "agent", 4);
+    const loosened = await workspace.build(aliceUser, id, "Changed target", "agent");
+    check("changed target is reported", loosened.version?.requirements?.changes?.some((c) => c.kind === "changed" && c.id === "shelf") === true);
+
+    const originalBuild = infill.geometry.build.bind(infill.geometry);
+    const originalBudget = config.buildTimeoutMs;
+    try {
+        config.buildTimeoutMs = 1;
+        infill.geometry.build = async () => {
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            return loosened.result;
+        };
+        const exhausted = await workspace.build(aliceUser, id, "Budget exhausted", "agent");
+        check(
+            "checks do not get a second time budget",
+            exhausted.version?.requirements?.items.some((i) => i.discoveryError && i.result.detail?.includes("time available")) === true,
+        );
+    } finally {
+        config.buildTimeoutMs = originalBudget;
+        infill.geometry.build = originalBuild;
+    }
+
+    const originalChecks = infill.geometry.checks.bind(infill.geometry);
+    try {
+        infill.geometry.checks = async () => {
+            throw new Error("Worker stopped");
+        };
+        const failed = await workspace.build(aliceUser, id, "Interrupted", "agent");
+        const unverified = failed.version?.requirements?.changes?.find((i) => i.id === "shelf");
+        check("runner failure marks missing checks unverified", unverified?.kind === "unverified", unverified);
+    } finally {
+        infill.geometry.checks = originalChecks;
+    }
+    const incomplete = await workspace.requirements(id);
+    check("live report does not treat a runner error as removal", incomplete.changes?.find((i) => i.id === "shelf")?.kind === "unverified");
+    await workspace.writeFile(aliceUser, id, "checks.py", 'from infill import check\ncheck.width("", max=5)\ncheck.width(key="shelf", max=10)', "agent", 5);
+    const partial = await workspace.build(aliceUser, id, "Incomplete file", "agent");
+    check("invalid helper does not imply deletion", partial.version?.requirements?.changes?.some((i) => i.id === "shelf" && i.kind === "unverified") === true);
+    await workspace.writeFile(aliceUser, id, "checks.py", "from infill import check\ncheck.depth(max=15, key='toString')", "agent", 6);
+    const removed = await workspace.build(aliceUser, id, "Removed target", "agent");
+    check(
+        "deletion is reported after successful discovery",
+        removed.version?.requirements?.changes?.some((i) => i.id === "shelf" && i.kind === "removed") === true,
+    );
+
+    const frozen = await workspace.requirements(id, 2);
+    check(
+        "changing current targets preserves historical failures",
+        frozen.items[0]?.result.status === "fail" && (await workspace.requirements(id)).items.length === 1,
+    );
+    await workspace.deleteProject(id);
+}
+
+{
+    const { id } = await workspace.createProject(
+        aliceUser,
+        "Visual checks",
+        undefined,
+        `from infill import check
+
+@check("My custom check", key="custom")
+def custom(design):
+    assert design.parts
+`,
+    );
+    await workspace.build(aliceUser, id, "Custom", "agent");
+    const badTitle = await as(alice.cookie, {
+        method: "POST",
+        url: `/api/projects/${id}/requirements`,
+        payload: { revision: 0, version: 1, change: { action: "save", item: { title: "Two\nlines", check: { kind: "joints" } } } },
+    });
+    check("reject a multiline title before touching source", badTitle.statusCode === 400, badTitle.body);
+    const after = await workspace.editRequirements(aliceUser, id, 0, 1, {
+        action: "save",
+        item: { title: "Width", check: { kind: "measure", metric: "width", target: { op: "lte", value: 90 } } },
+    });
+    check(
+        "visual helper edits leave custom checks unchanged",
+        after.items.length === 2 && !after.changes?.length && after.items.some((i) => i.id === "custom"),
+        after,
+    );
     await workspace.deleteProject(id);
 }
 

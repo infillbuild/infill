@@ -1,0 +1,26 @@
+.monaco-editor .infill-check::before {
+    content: "○";
+    color: var(--muted-foreground);
+    display: block;
+    text-align: center;
+}
+.monaco-editor .infill-check.pass::before {
+    content: "✓";
+    color: var(--success);
+}
+.monaco-editor .infill-check.fail::before,
+.monaco-editor .infill-check.error::before {
+    content: "×";
+    color: var(--destructive);
+}
+.monaco-editor .infill-verdict {
+    color: var(--muted-foreground);
+    font-style: italic;
+}
+.monaco-editor .infill-verdict.pass {
+    color: var(--success);
+}
+.monaco-editor .infill-verdict.fail,
+.monaco-editor .infill-verdict.error {
+    color: var(--destructive);
+}
