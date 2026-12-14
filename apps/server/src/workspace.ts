@@ -1,6 +1,8 @@
+import { compare } from "./comparison.ts";
 import { assess, helperFingerprint, helper } from "./requirements.ts";
 import { isDeepStrictEqual } from "node:util";
 import {
+    assignPartColors,
     type Requirement,
     type RequirementReport,
     type RequirementAction,
@@ -867,7 +869,7 @@ export class Workspace {
             profile,
             geometryDigest: result.geometryDigest,
             requirements: report,
-            mesh: result.mesh,
+            mesh: { ...result.mesh, colors: await this.colorsFor(result.mesh, latest) },
         });
 
         return { result, version, unchanged: false };
@@ -959,6 +961,41 @@ export class Workspace {
             const e = workerFailure(err);
             throw new UserFacingError(`${e.type}: ${e.message}`);
         }
+    }
+
+    /** Use the just-built snapshot directly for MCP's automatic summary. */
+    async buildComparison(version: VersionRecord, mesh: MeshPayload) {
+        const { projectId, seq } = version;
+        const [previous, left] = await Promise.all([this.versionSummary(projectId, seq - 1), this.savedMesh(projectId, seq - 1)]);
+        return compare(previous, version, left, mesh);
+    }
+
+    private async colorsFor(mesh: MeshPayload, previous: VersionRecord | null) {
+        const raw = previous && (await this.store.getMesh(previous.projectId, previous.seq));
+        return assignPartColors(mesh, raw ? (JSON.parse(raw) as MeshPayload) : null);
+    }
+
+    private async savedMesh(projectId: string, seq: number) {
+        const raw = await this.meshJson(projectId, seq);
+        if (!raw) throw new NotFoundError("Missing saved mesh for v" + seq + ".");
+        return JSON.parse(raw) as MeshPayload;
+    }
+
+    async comparison(projectId: string, from?: number, to?: number) {
+        const b = summaryOf(await this.version(projectId, to));
+        const start = from ?? b.seq - 1;
+        if (start < 1) throw new UserFacingError("Only one saved version. Build a second version to compare.");
+        if (start === b.seq) throw new UserFacingError("Choose two different versions.");
+        const a = await this.versionSummary(projectId, start);
+        const [left, right] = await Promise.all([this.savedMesh(projectId, start), this.savedMesh(projectId, b.seq)]);
+        const boxes = [left.bbox, right.bbox].filter((box) => box !== null);
+        const frame = boxes.length
+            ? {
+                  min: [0, 1, 2].map((i) => Math.min(...boxes.map((box) => box.min[i]!))) as [number, number, number],
+                  max: [0, 1, 2].map((i) => Math.max(...boxes.map((box) => box.max[i]!))) as [number, number, number],
+              }
+            : undefined;
+        return { delta: compare(a, b, left, right), frame };
     }
 
     meshJson(projectId: string, seq: number): Promise<string | null> {

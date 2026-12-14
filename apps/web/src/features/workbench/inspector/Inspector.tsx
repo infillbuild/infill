@@ -1,3 +1,4 @@
+import { Changes, type Review } from "../Comparison";
 import { RequirementsTab } from "./RequirementsTab";
 import type { ComponentProps } from "react";
 import { Spinner } from "@infill/ui/components/spinner";
@@ -18,6 +19,7 @@ export function Inspector({
     onTabChange,
     version,
     building,
+    review,
     inspect,
     history,
 }: {
@@ -26,6 +28,7 @@ export function Inspector({
     /** The version on screen, and whether it is an older one being viewed. */
     version: { seq: number; older: boolean } | null;
     building: boolean;
+    review?: Review;
     inspect: ComponentProps<typeof InspectTab>;
     history: ComponentProps<typeof HistoryTab>;
 }) {
@@ -68,11 +71,14 @@ export function Inspector({
                         projectId={inspect.project.id}
                         report={report}
                         version={inspect.version}
+                        comparison={review?.delta}
                         historical={!!inspect.viewingSeq}
                         selected={inspect.part?.name}
                     />
                 ) : tab === "history" ? (
                     <HistoryTab {...history} />
+                ) : review ? (
+                    <Changes review={review} />
                 ) : (
                     <InspectTab {...inspect} />
                 )}

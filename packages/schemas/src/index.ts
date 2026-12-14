@@ -51,8 +51,51 @@ export const MeshPayloadSchema = z.object({
     plates: z.array(PlateLayoutSchema),
     /** Assembled bounds. */
     bbox: z.object({ min: Vec3Schema, max: Vec3Schema }).nullable(),
+    /** Display color per part name, assigned when the version is saved so a part keeps its color across versions. */
+    colors: z.record(z.string(), z.string()).optional(),
 });
 export type MeshPayload = z.infer<typeof MeshPayloadSchema>;
+
+/** Default colors for parts the model doesn't color itself. */
+export const PART_PALETTE = ["#4C8BF5", "#F59E0B", "#10B981", "#EF4444", "#8B5CF6", "#EC4899"];
+type Colored = Pick<MeshPayload, "parts" | "colors">;
+
+function automaticColor(mesh: Colored, name: string, index: number) {
+    return mesh.colors && Object.hasOwn(mesh.colors, name) ? mesh.colors[name]! : PART_PALETTE[index % PART_PALETTE.length]!;
+}
+
+/** Model colors override the saved palette. Older versions use the part's position. */
+export function partColors(mesh: Colored): Record<string, string> {
+    return Object.fromEntries(mesh.parts.map((p, i) => [p.name, p.color ?? automaticColor(mesh, p.name, i)]));
+}
+
+/** Reserve existing automatic colors first. Removing an explicit color returns the part to the palette. */
+export function assignPartColors(mesh: Colored, previous: Colored | null): Record<string, string> {
+    const inherited = new Map<string, string>();
+    previous?.parts.forEach((p, i) => {
+        if (p.color == null) inherited.set(p.name, automaticColor(previous, p.name, i));
+    });
+    const colors = new Map<string, string>();
+    const uses = new Map<string, number>();
+    const count = (color: string) => uses.get(color) ?? 0;
+    function assign(name: string, color: string) {
+        colors.set(name, color);
+        const key = color.toUpperCase();
+        uses.set(key, count(key) + 1);
+    }
+    for (const p of mesh.parts) {
+        const color = p.color ?? inherited.get(p.name);
+        if (color !== undefined) assign(p.name, color);
+    }
+    for (const p of mesh.parts) {
+        if (!colors.has(p.name))
+            assign(
+                p.name,
+                PART_PALETTE.reduce((best, c) => (count(c) < count(best) ? c : best)),
+            );
+    }
+    return Object.fromEntries(colors);
+}
 
 /** Assembled or one plate (1-based). View-only: switching never builds or creates a version. */
 export type Layout = { kind: "assembled" } | { kind: "plate"; index: number };
@@ -555,3 +598,4 @@ function base64ToBytes(b64: string): Uint8Array {
     for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
     return out;
 }
+export * from "./comparison.ts";

@@ -233,6 +233,7 @@ const boxed = await call(
     { images: 1, includes: ["Box", "Lid", "2/2 passed"] },
 );
 project = boxed.match(/\(id: ([^)]+)\)/)?.[1] ?? "";
+await call("compare_versions", {}, { error: true, includes: ["second version"] });
 await call("list_checks", {}, { includes: ["Solid lid", "2/2 passed", "Fits shelf"] });
 const initial = (await rest("GET", `/api/projects/${project}`)).json;
 check("handshake example is visually editable", initial.requirements.items[0].source.expression === example.split("\n")[1]);
@@ -244,10 +245,21 @@ check(
     JSON.stringify((pending.structuredContent?.checks as { unbuiltFiles?: string[] })?.unbuiltFiles) === '["model.py"]',
 );
 await call("get_project", {}, { includes: ["Unbuilt changes in model.py"] });
-await call("build", { summary: "Wider box", render: false }, { includes: ["FAIL regression from v1", "1/2 passed"] });
+await call("build", { summary: "Wider box", render: false }, { includes: ["FAIL regression from v1", "1/2 passed", "Review changes:", "?from=1&to=2"] });
+await call("compare_versions", { render: true, views: ["iso", "front"] }, { images: 2, includes: ["Regression", "Before · v1", "After · v2", "80 → 130"] });
+const compared = await client.callTool({ name: "compare_versions", arguments: { project } });
+const delta = compared.structuredContent?.comparison as import("@infill/schemas").Comparison;
+check(
+    "structured comparison identifies geometry and check regression",
+    delta?.checks.some((c) => c.kind === "regression" && c.id === "shelf-width") && delta.parts.some((p) => p.geometry === "changed"),
+    delta,
+);
+await call("compare_versions", { from_version: 2, to_version: 2 }, { error: true, includes: ["different versions"] });
+await call("compare_versions", { to_version: 999 }, { error: true, includes: ["No version"] });
 await call("list_checks", { version: 1 }, { includes: ["2/2 passed"], excludes: ["Unbuilt"] });
 await call("str_replace", { revision: 1, old_str: 'param("length", 130.0', new_str: 'param("length", 80.0' });
 await call("build", { summary: "Fits shelf", render: false }, { includes: ["2/2 passed"], excludes: ["regression from"] });
+await call("compare_versions", { from_version: 1, to_version: 3 }, { images: 0, includes: ["No tracked changes"], excludes: ["Regression"] });
 await call(
     "query",
     {

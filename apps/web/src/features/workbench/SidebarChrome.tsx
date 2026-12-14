@@ -1,3 +1,4 @@
+import type { Pair } from "./Comparison";
 import { useWorkbench } from "./store";
 import { CodeXml } from "lucide-react";
 import { MOD_KEY } from "@/lib/platform";
@@ -146,17 +147,17 @@ function ProjectName({ project, editing, onEditingChange }: { project: ProjectDe
 }
 
 /** The top of the right panel: sharing the project at the version on screen. */
-export function ShareBar({ project, viewingSeq }: { project: ProjectDetail; viewingSeq: number | null }) {
+export function ShareBar({ project, viewingSeq, pair }: { project: ProjectDetail; viewingSeq: number | null; pair?: Pair }) {
     const codeOpen = useWorkbench((s) => s.codeOpen);
     const setCodeOpen = useWorkbench((s) => s.setCodeOpen);
     const [copied, setCopied] = useState(false);
     const share = () => {
-        const url = `${window.location.origin}/p/${project.id}${viewingSeq ? `?v=${viewingSeq}` : ""}`;
+        const url = `${window.location.origin}/p/${project.id}${pair ? `?from=${pair.from}&to=${pair.to}` : viewingSeq ? `?v=${viewingSeq}` : ""}`;
         navigator.clipboard.writeText(url).then(
             () => {
                 setCopied(true);
                 setTimeout(() => setCopied(false), 1500);
-                toast.success("Link to this project copied");
+                toast.success(pair ? "Comparison link copied" : "Link to this project copied");
             },
             () => toast.error("The browser didn't allow copying the link."),
         );
@@ -174,7 +175,7 @@ export function ShareBar({ project, viewingSeq }: { project: ProjectDetail; view
                     <CodeXml /> Code
                 </Button>
             </WithTooltip>
-            <WithTooltip label={viewingSeq ? `Copies a link to v${viewingSeq}` : "Copies a link to this project"} side="bottom">
+            <WithTooltip label={pair ? "Copy comparison link" : viewingSeq ? `Copies a link to v${viewingSeq}` : "Copies a link to this project"} side="bottom">
                 <Button variant="outline" size="xs" onClick={share}>
                     {copied ? <Check /> : <Link2 />}
                     Share

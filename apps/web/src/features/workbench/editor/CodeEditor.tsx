@@ -34,7 +34,19 @@ type Status = { kind: "saving" } | { kind: "saved"; text: string } | { kind: "er
  * the editor is read-only (and shows the agent's edits live) until the user takes over. Each file remembers the
  * server text it was loaded from, so an edit that would overwrite someone else's change is caught.
  */
-export function CodeEditor({ project, buildError, now, visible }: { visible: boolean; project: ProjectDetail; buildError: BuildError | null; now: number }) {
+export function CodeEditor({
+    project,
+    buildError,
+    now,
+    visible,
+    comparing,
+}: {
+    comparing: boolean;
+    visible: boolean;
+    project: ProjectDetail;
+    buildError: BuildError | null;
+    now: number;
+}) {
     const host = useRef<HTMLDivElement>(null);
     const [m, setMonaco] = useState<MonacoApi | null>(null);
     const editor = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
@@ -555,7 +567,7 @@ export function CodeEditor({ project, buildError, now, visible }: { visible: boo
                     </Button>
                 )}
                 <span className="ml-auto text-muted-foreground">
-                    {diff ? "Comparing · " : ""}
+                    {comparing ? "Working files · Latest " : diff ? "Comparing · " : ""}
                     {project.latestVersion ? "v" + project.latestVersion : "No build"}
                     {dirty.length ? " · " + dirty.length + " unsaved" : changed.length ? " · Unbuilt" : ""}
                 </span>

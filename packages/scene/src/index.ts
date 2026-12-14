@@ -1,8 +1,22 @@
 // Shared three.js scene for Infill: used by the browser viewport and the headless agent renderer.
 // Plain three.js, built-in materials only, no React. The caller owns the renderer and the render loop.
 import * as THREE from "three";
+import { sharedSurfaces } from "./shared-surfaces.ts";
+
 import * as tokens from "@infill/ui/tokens";
-import { decodeFloat32, decodeUint32, type CameraSpec, type EntityRef, type Layout, type Matrix4, type MeshPayload, type PartMesh } from "@infill/schemas";
+import {
+    decodeFloat32,
+    decodeUint32,
+    partColors,
+    type CameraSpec,
+    type EntityRef,
+    type Layout,
+    type Matrix4,
+    type MeshPayload,
+    type PartMesh,
+} from "@infill/schemas";
+
+export const COMPARISON_COLORS = { added: "#32c967", removed: "#f15151" };
 
 export type Theme = "light" | "dark";
 export type ViewName = "iso" | "front" | "back" | "top" | "bottom" | "right" | "left";
@@ -10,8 +24,6 @@ export type ViewName = "iso" | "front" | "back" | "top" | "bottom" | "right" | "
 export type RenderView = ViewName | "user";
 export type Axis = "x" | "y" | "z";
 export type Vec3 = [number, number, number];
-
-export const PART_PALETTE = ["#4C8BF5", "#F59E0B", "#10B981", "#EF4444", "#8B5CF6", "#EC4899"];
 
 /**
  * Neutrals of the plate, grid, edges and guides: Infill's greys (packages/ui) at the lightness each one needs, a step
@@ -86,6 +98,14 @@ export type Measurement = { points: Vec3[]; cursor?: Vec3 | null };
 
 /** What to show on top of the plain model. All optional; the default is the plain model. */
 export type DisplayOptions = {
+    /** Both versions live in the same scene so switching only changes visibility. */
+    comparison?: {
+        mode: "before" | "after" | "overlay";
+        focus?: string;
+        layers: Record<string, { before: boolean; name: string; style: "added" | "removed" | "changed" | "same"; sharedCopies?: string[] }>;
+    };
+    /** Fixed bounds for matched renders. */
+    frame?: { min: Vec3; max: Vec3 };
     /** Paint downward faces steeper than `overhangDeg` from vertical (not resting on the plate) red. */
     overhangs?: boolean;
     overhangDeg?: number;
@@ -147,6 +167,8 @@ type PartEntry = {
     circles: Map<number, THREE.Vector3>;
     /** Model size, for sizing edge and vertex highlights. */
     diag: number;
+    originalColor: THREE.Color;
+    comparisonGroup?: THREE.Group;
     overlays: THREE.Object3D[];
 };
 
@@ -239,7 +261,8 @@ export class PartScene {
      * Replace the displayed model, assembled (default) or one of its plates. Returns true if the model's bounds
      * changed noticeably (callers may re-frame).
      */
-    setModel(payload: MeshPayload | null, layout: Layout = this.layout): boolean {
+    setModel(payload: MeshPayload | null, layout: Layout = this.layout, display: DisplayOptions = this.display): boolean {
+        this.display = display;
         const previous = this.bounds.clone();
         disposeGroup(this.modelGroup);
         for (const p of this.parts) (p.pickMesh.material as THREE.Material).dispose();
@@ -252,12 +275,13 @@ export class PartScene {
         const plate = payload && layout.kind === "plate" ? payload.plates[layout.index - 1] : undefined;
         this.plateSize = plate ? [plate.size[0], plate.size[1]] : this.defaultPlate;
         if (payload) {
-            const byName = new Map(payload.parts.map((part, i) => [part.name, { part, i }]));
+            const colors = partColors(payload);
+            const byName = new Map(payload.parts.map((part) => [part.name, { part, color: colors[part.name]! }]));
             const placements = plate ? plate.items : payload.instances;
             for (const placed of placements) {
                 const found = byName.get(placed.part);
                 if (!found) continue;
-                const entry = this.buildPart(found.part, found.i, placed.name, placed.matrix);
+                const entry = this.buildPart(found.part, found.color, placed.name, placed.matrix);
                 this.parts.push(entry);
                 this.modelGroup.add(entry.group);
             }
@@ -337,6 +361,7 @@ export class PartScene {
         const vertexHits: { d: number; part: PartEntry; id: number; p: THREE.Vector3 }[] = [];
         const s = new THREE.Vector2();
         for (const part of this.parts) {
+            if (!part.group.visible) continue;
             const v = part.vertices;
             for (let i = 0; i < v.length / 3; i++) {
                 const p = new THREE.Vector3(v[3 * i], v[3 * i + 1], v[3 * i + 2]);
@@ -358,6 +383,7 @@ export class PartScene {
         const a = new THREE.Vector3();
         const b = new THREE.Vector3();
         for (const part of this.parts) {
+            if (!part.group.visible) continue;
             const pts = part.edgePoints;
             part.edgeRanges.forEach(([start, count], id) => {
                 let best: { d: number; p: THREE.Vector3 } | null = null;
@@ -400,6 +426,14 @@ export class PartScene {
 
     /** Bounds of the model, or of the build plate when empty. */
     frameBounds(): THREE.Box3 {
+        const comparison = this.display.comparison;
+        if (comparison?.focus) {
+            const box = new THREE.Box3();
+            for (const part of this.parts) if (comparison.layers[part.name]?.name === comparison.focus) box.expandByObject(part.group);
+            if (!box.isEmpty()) return box;
+        }
+        const frame = this.display.frame;
+        if (frame) return new THREE.Box3(new THREE.Vector3(...frame.min), new THREE.Vector3(...frame.max));
         if (this.layout.kind === "plate") {
             // The whole plate, with its size labels along the edges.
             const [w, d] = this.plateSize;
@@ -506,7 +540,7 @@ export class PartScene {
 
     // -------------------------------------------------------------------------
 
-    private buildPart(part: PartMesh, index: number, instance: string, matrix: Matrix4 | null): PartEntry {
+    private buildPart(part: PartMesh, paint: string, instance: string, matrix: Matrix4 | null): PartEntry {
         const group = new THREE.Group();
         group.name = instance;
         // Bake the placement into the arrays, so picking, overlays and entity ids all work in world coordinates.
@@ -519,7 +553,7 @@ export class PartScene {
         geometry.computeVertexNormals();
         geometry.computeBoundingSphere();
 
-        const color = new THREE.Color(part.color ?? PART_PALETTE[index % PART_PALETTE.length]);
+        const color = new THREE.Color(paint);
         const material = new THREE.MeshStandardMaterial({
             color,
             roughness: 0.62,
@@ -562,6 +596,7 @@ export class PartScene {
         const box = geometry.boundingBox ?? (geometry.computeBoundingBox(), geometry.boundingBox!);
         return {
             name: part.name,
+            originalColor: color,
             instance,
             group,
             geometry,
@@ -585,6 +620,7 @@ export class PartScene {
     private firstSurface(ray: THREE.Raycaster): { part: PartEntry; faceId: number; point: THREE.Vector3; distance: number; back: boolean } | null {
         let best: { part: PartEntry; faceId: number; point: THREE.Vector3; distance: number; back: boolean } | null = null;
         for (const part of this.parts) {
+            if (!part.group.visible) continue;
             for (const h of ray.intersectObject(part.pickMesh, false)) {
                 if (this.clipped(h.point)) continue;
                 if (!best || h.distance < best.distance) {
@@ -609,7 +645,7 @@ export class PartScene {
 
     private applyDisplay(): void {
         const d = this.display;
-        const key = JSON.stringify([d.overhangs, d.overhangDeg, d.highlight, d.section, d.labels, d.dimensions, this.theme]);
+        const key = JSON.stringify([d.overhangs, d.overhangDeg, d.highlight, d.section, d.labels, d.dimensions, d.comparison, this.theme]);
         if (key !== this.baseKey) {
             this.baseKey = key;
             this.applyBase();
@@ -624,6 +660,7 @@ export class PartScene {
         this.clipPlanes = d.section ? [sectionPlane(d.section)] : [];
         const highlights = d.highlight ?? [];
         const dimOthers = highlights.length > 0;
+        const surfaces = new Map<string, ReturnType<typeof sharedSurfaces>>();
 
         for (const part of this.parts) {
             for (const o of part.overlays) {
@@ -635,22 +672,84 @@ export class PartScene {
             // Base material state: clipping, dimming.
             const h = highlights.find((x) => x.part === part.name && (!x.instance || x.instance === part.instance));
             const isHighlighted = h !== undefined;
-            const dim = dimOthers && !isHighlighted;
+            const comparison = d.comparison;
+            const layer = comparison?.layers[part.name];
+            const overlay = comparison?.mode === "overlay";
+            const ghost = overlay && layer?.before;
+            const unchanged = layer?.style === "same" || layer?.sharedCopies?.includes(part.instance);
+            part.group.visible = !layer || (overlay ? !(ghost && unchanged) : layer.before === (comparison?.mode === "before"));
+            if (!part.group.visible) continue;
+            // Parts outside a comparison focus fade further than parts beside a highlight, which stay readable as context.
+            const unfocused = !!(comparison?.focus && layer?.name !== comparison.focus);
+            const dim = (dimOthers && !isHighlighted) || unfocused;
+            if (layer) {
+                if (overlay && !unchanged && layer.style === "changed" && !part.comparisonGroup) {
+                    let intersect = surfaces.get(part.name);
+                    if (!intersect) {
+                        const opposite = this.parts.filter((p) => {
+                            const other = comparison?.layers[p.name];
+                            return other && other.before !== layer.before && other.name === layer.name && !other.sharedCopies?.includes(p.instance);
+                        });
+                        intersect = sharedSurfaces(opposite.map((p) => p.geometry));
+                        surfaces.set(part.name, intersect);
+                    }
+                    const group = new THREE.Group();
+                    const { shared, unique } = intersect.split(part.geometry, !ghost);
+                    const add = (geometry: THREE.BufferGeometry, color: THREE.ColorRepresentation) => {
+                        const patch = new THREE.Mesh(
+                            geometry,
+                            new THREE.MeshStandardMaterial({ color, roughness: 0.62, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
+                        );
+                        patch.receiveShadow = true;
+                        patch.userData.kind = "model";
+                        group.add(patch);
+                    };
+                    if (shared) add(shared, part.originalColor);
+                    if (unique) add(unique, ghost ? COMPARISON_COLORS.removed : COMPARISON_COLORS.added);
+                    if (ghost) {
+                        for (const obj of part.group.children)
+                            if (obj instanceof THREE.LineSegments) {
+                                const edges = intersect.edges(obj.geometry);
+                                if (edges) {
+                                    const lines = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ transparent: true }));
+                                    lines.userData.kind = "edges";
+                                    lines.renderOrder = 1;
+                                    group.add(lines);
+                                }
+                            }
+                    }
+                    part.comparisonGroup = group;
+                    part.group.add(group);
+                }
+                if (part.comparisonGroup) {
+                    part.comparisonGroup.visible = overlay;
+                    part.mesh.visible = !overlay;
+                    if (layer.before) for (const obj of part.group.children) if (obj instanceof THREE.LineSegments) obj.visible = !overlay;
+                }
+                const material = part.mesh.material as THREE.MeshStandardMaterial;
+                if (overlay && layer.style === "added") material.color.set(COMPARISON_COLORS.added);
+                else if (overlay && layer.style === "removed") material.color.set(COMPARISON_COLORS.removed);
+                else material.color.copy(part.originalColor);
+            }
             part.group.traverse((obj) => {
                 if (obj instanceof THREE.Mesh || obj instanceof THREE.LineSegments) {
                     const m = obj.material as THREE.Material & { opacity: number };
                     m.clippingPlanes = this.clipPlanes;
                     if (obj.userData.kind === "model") {
-                        m.transparent = dim;
-                        m.opacity = dim ? 0.22 : 1;
-                        m.depthWrite = !dim;
+                        obj.castShadow = !ghost && !unfocused;
+                        m.transparent = dim || !!ghost;
+                        m.opacity = unfocused ? 0.1 : dim ? 0.22 : ghost ? 0.32 : 1;
+                        m.depthWrite = !dim && !ghost;
                         m.needsUpdate = true;
                     }
-                    if (obj.userData.kind === "edges") m.opacity = dim ? 0.15 : THEMES[this.theme].edgeOpacity;
+                    if (obj.userData.kind === "edges") {
+                        m.opacity = unfocused ? 0.12 : dim ? 0.15 : ghost ? 0.6 : THEMES[this.theme].edgeOpacity;
+                        if (layer) (m as THREE.LineBasicMaterial).color.set(ghost ? COMPARISON_COLORS.removed : THEMES[this.theme].edges);
+                    }
                 }
             });
 
-            if (this.clipPlanes.length && !dim) {
+            if (this.clipPlanes.length && !dim && !ghost) {
                 // Back faces seen through the cut read as a solid cross-section.
                 const cap = new THREE.Mesh(
                     part.geometry,

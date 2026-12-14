@@ -88,14 +88,14 @@ export function SectionPanel({
     );
 }
 
-export function MeasureReadout({ points, onClear, onClose }: { points: Vec3[]; onClear: () => void; onClose: () => void }) {
+export function MeasureReadout({ version, points, onClear, onClose }: { version?: number; points: Vec3[]; onClear: () => void; onClose: () => void }) {
     const [a, b] = points;
     const d = a && b ? ([b[0] - a[0], b[1] - a[1], b[2] - a[2]] as Vec3) : null;
     return (
         <Card size="sm" className={cn(panel, "w-64 gap-2")}>
             <CardHeader>
                 <CardTitle className="flex items-center gap-1.5 text-xs">
-                    <Ruler className="size-3.5 text-brand" /> Measure
+                    <Ruler className="size-3.5 text-brand" /> Measure{version ? " · v" + version : ""}
                 </CardTitle>
                 <CardAction>
                     <CloseButton label="Done" shortcut="Esc" onClick={onClose} />

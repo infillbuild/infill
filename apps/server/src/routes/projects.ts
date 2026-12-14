@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import {
+    ComparisonSchema,
     RequirementEditSchema,
     RequirementReportSchema,
     BuildReplySchema,
@@ -106,6 +107,18 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
         },
     );
 
+    app.get(
+        "/compare",
+        {
+            schema: {
+                tags,
+                summary: "Compare two saved assemblies",
+                querystring: z.object({ from: Seq, to: Seq }),
+                response: replies({ 200: ComparisonSchema }),
+            },
+        },
+        async (req) => (await workspace.comparison(req.project.id, req.query.from, req.query.to)).delta,
+    );
     app.get(
         "/versions",
         {

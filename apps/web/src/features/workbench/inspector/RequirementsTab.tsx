@@ -5,6 +5,8 @@ import { useState } from "react";
 import { CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleX, Pencil, Plus, Trash2 } from "lucide-react";
 import {
     checkLabel,
+    checkChanges,
+    type Comparison,
     measurements,
     rules,
     type RequirementAction,
@@ -33,11 +35,13 @@ export function RequirementsTab({
     version,
     historical,
     selected,
+    comparison,
 }: {
     projectId: string;
     report?: RequirementReport;
     version: VersionSummary | null;
     historical: boolean;
+    comparison?: Comparison;
     selected?: string;
 }) {
     const goTo = useWorkbench((s) => s.goTo);
@@ -80,10 +84,19 @@ export function RequirementsTab({
                     </Button>
                 )}
             </div>
-            {historical && <p className="px-3 pt-2 text-muted-foreground">Saved at build time. Return to the latest version to edit.</p>}
+            {comparison ? (
+                <p className="px-3 pt-2 text-muted-foreground">
+                    v{comparison.to} compared with v{comparison.from}
+                </p>
+            ) : (
+                historical && <p className="px-3 pt-2 text-muted-foreground">Saved at build time. Return to the latest version to edit.</p>
+            )}
             {!historical && !!report?.unbuiltFiles?.length && <p className="px-3 pt-2 text-warning">Unbuilt edits. Build to update these checks.</p>}
             {!draft &&
-                report?.changes?.map((c) => (
+                (comparison
+                    ? comparison.checks.filter((c) => !c.after).map((c) => ({ id: c.id, title: c.title, kind: c.kind, previousTarget: c.before?.target }))
+                    : report?.changes
+                )?.map((c) => (
                     <p key={c.id} className="px-3 pt-2 text-muted-foreground">
                         {c.kind === "removed" ? "Removed" : c.kind === "changed" ? "Changed" : "Could not verify"} · {c.title} (previously {c.previousTarget})
                     </p>
@@ -130,6 +143,7 @@ export function RequirementsTab({
             {!draft &&
                 items.map((i) => {
                     const { result: r, check: c, id } = i;
+                    const change = comparison?.checks.find((entry) => entry.id === id);
                     const [Icon, label, color] = statuses[r.status];
                     const unit = c.kind === "measure" ? measurements[c.metric].unit : "";
                     const editable = !historical && !report?.unbuiltFiles?.length;
@@ -138,6 +152,12 @@ export function RequirementsTab({
                             <Icon aria-label={label} className={"mt-0.5 size-4 shrink-0 " + color} />
                             <div className="min-w-0 flex-1 space-y-1 wrap-anywhere">
                                 <div className="font-medium">{i.title}</div>
+                                {change && (
+                                    <p className={change.regressed ? "text-destructive" : "text-muted-foreground"}>
+                                        {checkChanges(change).label}
+                                        {change.kind === "changed" && change.before?.target !== change.after?.target ? " · was " + change.before?.target : ""}
+                                    </p>
+                                )}
                                 {c.kind !== "python" && checkLabel(c) !== i.title && <div className="text-muted-foreground">{checkLabel(c)}</div>}
                                 <div className={color}>
                                     {label}

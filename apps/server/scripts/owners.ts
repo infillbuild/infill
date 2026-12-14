@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import type { MeshPayload } from "@infill/schemas";
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "infill-owners-"));
 process.env.INFILL_HOME = home;
@@ -31,6 +32,9 @@ const { config } = await import("../src/config.ts");
 const { createApp } = await import("../src/app.ts");
 const { createMcpServer, recordedResult } = await import("../src/mcp.ts");
 const { events } = await import("../src/events.ts");
+const { compare } = await import("../src/comparison.ts");
+const { assignPartColors, partColors } = await import("@infill/schemas");
+const { assess } = await import("../src/requirements.ts");
 const infill = await createApp({ web: false });
 await infill.app.listen({ port, host: "127.0.0.1" });
 const { app, workspace, auth, localUser } = infill;
@@ -193,6 +197,7 @@ const forBob: Inject[] = [
     { method: "GET", url: p },
     { method: "PATCH", url: p, payload: { name: "Mine now" } },
     { method: "DELETE", url: p },
+    { method: "GET", url: `${p}/compare?from=1&to=2` },
     { method: "GET", url: `${p}/versions` },
     { method: "GET", url: `${p}/versions/1` },
     { method: "GET", url: `${p}/versions/1/files` },
@@ -262,6 +267,7 @@ const expected = [
     "/api/projects",
     "/api/projects/{id}",
     "/api/projects/{id}/build",
+    "/api/projects/{id}/compare",
     "/api/projects/{id}/describe",
     "/api/projects/{id}/download",
     "/api/projects/{id}/exports",
@@ -614,6 +620,39 @@ def model():
     await workspace.strReplace(aliceUser, id, "model.py", "Pos(20", "Pos(30", "agent", 0);
     await workspace.build(aliceUser, id, "Move second leg", "agent");
     const moved = (await workspace.resolveLink(aliceUser, linked.id)).matches?.[0];
+    const leg = (await workspace.comparison(id)).delta.parts[0];
+    check(
+        "compare identifies movement without a shape change",
+        leg?.geometry === "same" &&
+            leg.moved &&
+            !leg.rotated &&
+            leg.placements?.length === 1 &&
+            leg.placements[0]?.before?.position[0] === 20 &&
+            leg.placements[0]?.after?.position[0] === 30,
+        leg,
+    );
+    await workspace.strReplace(aliceUser, id, "model.py", "leg.at(Pos(30,0,0))", "leg.at(Pos(30,0,0)*Rot(0,0,45)),leg.at(Pos(50,0,0))", "agent", 1);
+    await workspace.build(aliceUser, id, "Turn second copy and add a third", "agent");
+    const rotated = (await workspace.comparison(id)).delta.parts[0];
+    check(
+        "compare separates rotation and copy count",
+        rotated?.rotated && !rotated.moved && rotated.changes.some((c) => c.name === "Copies" && c.before === 2 && c.after === 3),
+        rotated,
+    );
+    await workspace.strReplace(aliceUser, id, "model.py", '"Leg"', '"Post"', "agent", 2);
+    await workspace.build(aliceUser, id, "Rename legs", "agent");
+    const renamedPart = (await workspace.comparison(id)).delta.parts;
+    check(
+        "a unique geometry match suggests a rename",
+        renamedPart.length === 1 && renamedPart[0]?.previousName === "Leg" && renamedPart[0].name === "Post",
+        renamedPart,
+    );
+    await workspace.strReplace(aliceUser, id, "model.py", "Box(5,5,5)", "Box(5,5,5) - Pos(1,0,0)*Cylinder(0.5,8)", "agent", 3);
+    await workspace.build(aliceUser, id, "Drill hole", "agent");
+    await workspace.strReplace(aliceUser, id, "model.py", "Pos(1,0,0)", "Pos(-1,0,0)", "agent", 4);
+    await workspace.build(aliceUser, id, "Move hole", "agent");
+    const hole = (await workspace.comparison(id)).delta.parts[0];
+    check("a shifted hole is visible even with identical bounds and volume", !!hole && hole.geometry !== "same" && !hole.moved && !hole.changes.length, hole);
     check("link follows moved numbered copy", moved?.current?.instance === "Leg #2", JSON.stringify(moved));
     await workspace.deleteProject(id);
 }
@@ -662,6 +701,61 @@ check.joints()
     await workspace.strReplace(aliceUser, id, "components/sizes.py", "20.1", "22", "agent", 2);
     const next = await aliceMcp.callTool({ name: "build", arguments: { project: id, summary: "Wider", render: false } });
     check("agent sees regression", text(next).includes("regression from v1") && !!next.structuredContent, text(next));
+    const reports = next.structuredContent as { comparison?: { regressions: string[] }; checks?: { seq: number } };
+    check("build returns the comparison alongside check evidence", reports.comparison?.regressions.includes("shelf") && reports.checks?.seq === 2, reports);
+    const [passing, failing] = await Promise.all([workspace.versionSummary(id, 1), workspace.versionSummary(id, 2)]);
+    const [m1, m2] = (await Promise.all([workspace.meshJson(id, 1), workspace.meshJson(id, 2)])).map((raw) => JSON.parse(raw!) as MeshPayload);
+    const shelf = failing.requirements!.items.find((i) => i.id === "shelf")!;
+    const withShelf = (declaration: typeof shelf) => {
+        const report = assess(3, 2, failing, passing.requirements, [declaration]);
+        const delta = compare(passing, { ...failing, requirements: report }, m1, m2).checks.find((c) => c.id === "shelf");
+        return { report, delta };
+    };
+    const retitled = withShelf({ ...shelf, title: "Reworded", fingerprint: "reworded" });
+    check(
+        "a reworded failing check reports both the definition change and the regression",
+        retitled.delta?.kind === "changed" &&
+            retitled.delta.regressed &&
+            retitled.report.items[0]?.result.regressionFrom === 1 &&
+            retitled.report.changes?.some((c) => c.id === "shelf" && c.kind === "changed") === true,
+        retitled,
+    );
+    const crashed = withShelf({ ...shelf, execution: { status: "error", detail: "raised" } });
+    check(
+        "a check that starts raising is a regression in both reports",
+        crashed.delta?.kind === "regression" && crashed.delta.regressed && crashed.report.items[0]?.result.regressionFrom === 1,
+        crashed,
+    );
+    const stillFailing = assess(4, 3, failing, crashed.report, [shelf]);
+    check("an error followed by a failure keeps the last passing version", stillFailing.items[0]?.result.regressionFrom === 1, stillFailing);
+    const tint = (names: string[], colors?: Record<string, string>) =>
+        ({ parts: names.map((name) => ({ name, color: name === "Painted" ? "#123456" : null })), colors }) as Pick<MeshPayload, "parts" | "colors">;
+    const first = assignPartColors(tint(["Base", "Lid"]), null);
+    const grown = assignPartColors(tint(["Base", "Hinge", "Painted", "Lid"]), tint(["Base", "Lid"], first));
+    check(
+        "parts keep their color when another part is added, and new parts take a free one",
+        grown.Base === first.Base && grown.Lid === first.Lid && grown.Painted === "#123456" && new Set(Object.values(grown)).size === 4,
+        grown,
+    );
+    const unusual = ["constructor", "toString", "__proto__", "Lid"];
+    const assigned = assignPartColors(tint(unusual), null);
+    const restored = assignPartColors(tint(unusual.toReversed()), tint(unusual, JSON.parse(JSON.stringify(assigned))));
+    check(
+        "part names never inherit object properties",
+        unusual.every((name) => typeof assigned[name] === "string" && restored[name] === assigned[name]),
+        restored,
+    );
+    const unpainted = tint(["Base"]);
+    const painted = { parts: unpainted.parts.map((part) => ({ ...part, color: "#123456" })), colors: { Base: "#123456" } };
+    unpainted.colors = assignPartColors(unpainted, painted);
+    check("removing explicit paint restores an automatic color", partColors(unpainted).Base === first.Base, unpainted);
+    const legacy = assignPartColors(tint(["Lid", "Base"]), tint(["Base", "Lid"]));
+    check("a version saved before colors were stored seeds them by position", legacy.Base === first.Base && legacy.Lid === first.Lid, legacy);
+    check(
+        "saved meshes carry the same color for a part across versions",
+        !!m2.colors && Object.keys(m2.colors).every((n) => m2.colors![n] === m1.colors?.[n]),
+        m2.colors,
+    );
     const live = await workspace.requirements(id);
     check("failed checks save v2 and measure the changed module", live.seq === 2 && live.items[0]?.result.actual === 22, live);
     await workspace.strReplace(aliceUser, id, "components/sizes.py", "22", "23", "agent", 3);
@@ -674,6 +768,8 @@ check.joints()
     const loosened = await workspace.build(aliceUser, id, "Changed target", "agent");
     check("changed target is reported", loosened.version?.requirements?.changes?.some((c) => c.kind === "changed" && c.id === "shelf") === true);
 
+    const changed = (await workspace.comparison(id, 3, 4)).delta;
+    check("a relaxed limit isn't a design recovery", changed.checks.find((c) => c.id === "shelf")?.kind === "changed" && !changed.parts.length, changed);
     const originalBuild = infill.geometry.build.bind(infill.geometry);
     const originalBudget = config.buildTimeoutMs;
     try {
@@ -698,6 +794,12 @@ check.joints()
             throw new Error("Worker stopped");
         };
         const failed = await workspace.build(aliceUser, id, "Interrupted", "agent");
+        const interrupted = (await workspace.comparison(id, 1)).delta;
+        check(
+            "comparison treats discovery failure as uncertain",
+            interrupted.checks.some((c) => c.id === "shelf" && c.kind === "unverified"),
+            interrupted,
+        );
         const unverified = failed.version?.requirements?.changes?.find((i) => i.id === "shelf");
         check("runner failure marks missing checks unverified", unverified?.kind === "unverified", unverified);
     } finally {
