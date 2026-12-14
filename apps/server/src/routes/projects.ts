@@ -277,25 +277,6 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
         },
     );
 
-    app.put(
-        "/files",
-        {
-            schema: {
-                tags,
-                summary: "Save code and build it. 409 when a file changed underneath, 423 while the agent is mid-change",
-                body: z.object({
-                    files: z.array(z.object({ path: z.string(), content: z.string(), base: z.string().nullable() })).min(1),
-                    force: z.boolean().optional(),
-                }),
-                response: replies({ 200: BuildReplySchema }),
-            },
-        },
-        async (req) => {
-            const outcome = await workspace.saveFiles(req.user, req.project.id, req.body.files, req.body.force);
-            return { ok: outcome.result.ok, version: outcome.version?.seq ?? null, unchanged: outcome.unchanged, error: outcome.result.error };
-        },
-    );
-
     app.post(
         "/takeover",
         { schema: { tags, summary: "Take over editing from the agent; its unbuilt edits stay in the files", response: replies({ 204: z.undefined() }) } },

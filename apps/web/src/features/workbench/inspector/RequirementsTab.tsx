@@ -122,7 +122,7 @@ export function RequirementsTab({
                     const { result: r, check: c, id } = i;
                     const [Icon, label, color] = statuses[r.status];
                     const unit = c.kind === "measure" ? measurements[c.metric].unit : "";
-                    const editable = !historical;
+                    const editable = !historical && i.approval !== "unverified";
                     return (
                         <div key={id} className="flex items-start gap-2 border-t p-3">
                             <Icon aria-label={label} className={"mt-0.5 size-4 shrink-0 " + color} />
@@ -166,9 +166,9 @@ export function RequirementsTab({
                                         Accept removal
                                     </Button>
                                 )}
-                                {!i.confirmed && i.approval !== "removed" && r.status !== "error" && (
+                                {!i.confirmed && i.approval !== "removed" && i.approval !== "unverified" && r.status !== "error" && (
                                     <div className="flex items-center gap-2 text-muted-foreground">
-                                        {i.approval === "changed" ? "Approved check changed" : "Agent proposal"}
+                                        {i.approval === "changed" ? "Approved check changed" : "Proposed check"}
                                         {editable && (
                                             <Button size="xs" variant="outline" disabled={busy} onClick={() => submit({ action: "confirm", id })}>
                                                 <Check /> Confirm

@@ -275,7 +275,7 @@ Use width/depth/height for X/Y/Z in mm, assembly axes or part-local axes. min_wa
         check.equal(len(holes), 2)
         check.close((holes[0] - holes[1]).length, 60, tolerance=0.2)
 
-Each function gets its own copy. Access design.parts by part name, design.instances by placed name, or design.assembly. find_holes returns centers of full cylindrical bores ordered by X, Y, Z. Assert, use check.equal, close, at_most, at_least, or return a boolean. Missing data is inconclusive or an error. Read list_checks(project) for live reviews and results or pass version for the original snapshot. Fix the geometry instead of weakening checks.
+Each function gets its own copy. Access design.parts by part name, design.instances by placed name, or design.assembly. find_holes returns centers of full cylindrical bores ordered by X, Y, Z. Assert, use check.equal, close, at_most, at_least, or return a boolean. Missing data is inconclusive or an error. Read list_checks(project) for live reviews and results or pass version for the original snapshot. If discovery is incomplete, fix the reported error and rebuild before drawing conclusions about unverified approvals. Fix the geometry instead of weakening checks.
 
 - build(summary) returns the checks (per part in print orientation, instances, joints, plates) and a 4-view render of the assembly, plus plate 1 when it looks different.
 - render(layout="plates", plate=1, overhangs=true) shows a plate as it prints, with unsupported overhangs in red. render(layout="assembled") (the default) shows the assembly. zoom=2 renders twice as close around the middle (plates are packed around their center).

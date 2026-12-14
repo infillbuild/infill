@@ -194,6 +194,7 @@ export class Workspace {
                 const report = assess(spec, version, latest ?? undefined, latest?.requirements);
                 const item = report.items.find((i) => i.id === change.id);
                 if (change.id && !item) throw new NotFoundError("Check no longer exists.");
+                if (item?.approval === "unverified" || item?.discoveryError) throw new UserFacingError("Rebuild successfully before changing this check.");
                 const id = item?.id ?? newId();
                 let text: string;
                 let update: Record<string, string> | undefined;
@@ -230,15 +231,9 @@ export class Workspace {
                             .reduce((n, l) => n + l.length + 1, 0);
                         if (!source.startsWith(expression, offset)) throw new RevisionConflictError("Check source changed. Rebuild before editing.");
                         source = source.slice(0, offset) + replacement + source.slice(offset + expression.length);
-                    } else {
-                        if (spec.items) {
-                            for (const old of spec.items) if (old.id !== id) source += "\n" + helper(old, old.id) + "\n";
-                            delete spec.items;
-                        }
-                        if (replacement) {
-                            if (!/^from infill import check\s*$/m.test(source)) source += "\nfrom infill import check\n";
-                            source += "\n" + replacement + "\n";
-                        }
+                    } else if (replacement) {
+                        if (!/^from infill import check\s*$/m.test(source)) source += "\nfrom infill import check\n";
+                        source += "\n" + replacement + "\n";
                     }
                     update = { [file]: source };
                     delete spec.reviews[id];
@@ -579,53 +574,6 @@ export class Workspace {
         });
     }
 
-    /**
-     * Code saved in the browser. Each file carries the text the editor started from (base); if the file
-     * changed since, the save is refused unless forced, so nobody's edits are silently lost.
-     */
-    saveFiles(user: User, projectId: string, edits: { path: string; content: string; base: string | null }[], force = false): Promise<BuildOutcome> {
-        return this.withLock(projectId, async () => {
-            const {
-                input,
-                changes: editsMade,
-                diffs: editDiffs,
-            } = await this.withFiles(projectId, async () => {
-                await this.assertUnlocked(projectId);
-                const normalized = edits.map((e) => ({ ...e, path: normalizePath(e.path) }));
-                if (new Set(normalized.map((e) => e.path)).size !== normalized.length) throw new UserFacingError("Each file may appear only once per save.");
-                const changes: string[] = [];
-                const diffs: string[] = [];
-                const pending: Record<string, string> = {};
-                const current = await this.store.getFiles(projectId);
-                // Check every file before writing any, so a conflict never leaves a half-applied save.
-                for (const e of normalized) {
-                    const now = current[e.path] ?? null;
-                    if (!force && now !== e.base) throw new ConflictError(`${e.path} changed while you were editing it.`, e.path, now ?? "");
-                }
-                for (const e of normalized) {
-                    const p = e.path;
-                    const now = current[p] ?? null;
-                    if (now === e.content) continue;
-                    const hunks = diffLines(now ?? "", e.content);
-                    changes.push(now === null ? `created ${p}` : `edited ${p} ${changedRanges(hunks)}`);
-                    const d = now === null ? null : compactDiff(hunks);
-                    if (d) diffs.push(edits.length > 1 ? `${p}\n${d}` : d);
-                    pending[p] = e.content;
-                }
-                if (changes.length) {
-                    await this.store.commitFiles(projectId, pending, "user", user.id);
-                    this.clearUndo(projectId);
-                    events.emit({ type: "project.changed", projectId }, await this.audience(projectId));
-                }
-                return { input: await this.capture(projectId), changes, diffs };
-            });
-            const summary = editsMade.length ? capitalize(editsMade.join(", ")) : "Rebuilt";
-            const outcome = await this.buildNow(input, summary, "user");
-            if (editsMade.length) await this.recordHumanBuild(user, projectId, "code", editsMade.join(", "), outcome, editDiffs.join("\n"));
-            return outcome;
-        });
-    }
-
     private async recordHumanBuild(user: User, projectId: string, kind: ChangeRecord["kind"], what: string, outcome: BuildOutcome, detail = ""): Promise<void> {
         let result: string;
         if (outcome.version && !outcome.unchanged) result = ` → v${outcome.version.seq}`;
@@ -780,16 +728,27 @@ export class Workspace {
             await this.requireRevision(projectId, revision, "user");
             const files = await this.files(projectId);
             const changed = new Set<string>();
+            const changes: string[] = [];
+            const diffs: string[] = [];
             for (const edit of edits) {
                 const path = normalizePath(edit.path);
                 if (changed.has(path)) throw new UserFacingError("Duplicate file path.");
                 if ((files[path] ?? null) !== edit.base) throw new ConflictError(path + " changed since you opened it.", path, files[path] ?? "");
+                changed.add(path);
+                if (edit.base === edit.content) continue;
+                const hunks = diffLines(edit.base ?? "", edit.content ?? "");
+                const diff = compactDiff(hunks);
+                if (diff) diffs.push(edits.length > 1 ? path + "\n" + diff : diff);
                 if (edit.content === null) {
+                    changes.push("deleted " + path);
                     if (path === "model.py") throw new UserFacingError("The entry file model.py is required.");
                     delete files[path];
-                } else files[path] = edit.content;
-                changed.add(path);
+                } else {
+                    changes.push(edit.base === null ? "created " + path : "edited " + path + " " + changedRanges(hunks));
+                    files[path] = edit.content;
+                }
             }
+            if (!changes.length) return { revision };
             for (const path of Object.keys(files)) {
                 const dirs = path.split("/");
                 dirs.pop();
@@ -798,15 +757,16 @@ export class Workspace {
                     dirs.pop();
                 }
             }
-            await this.store.commitFiles(projectId, files, "user", user.id, true);
+            const detail = diffs.join("\n");
+            const note = changes.join(", ") + " (saved draft, not built)" + (detail && detail.length <= 4000 ? ":\n" + detail : "");
+            await this.store.commitFiles(projectId, files, "user", user.id, true, note);
             this.clearUndo(projectId);
-            await this.store.addChange(projectId, user.id, "code", "saved working files " + [...changed].join(", ") + ". Review them before building.");
             events.emit({ type: "project.changed", projectId }, await this.audience(projectId));
             return { revision: revision + 1 };
         });
     }
 
-    build(_user: User, projectId: string, summary: string, author: Author, expectedRevision?: number): Promise<BuildOutcome> {
+    build(user: User, projectId: string, summary: string, author: Author, expectedRevision?: number): Promise<BuildOutcome> {
         return this.withLock(projectId, async () => {
             const input = await this.withFiles(projectId, async () => {
                 if (!(await this.store.getProject(projectId))) throw new NotFoundError(`No project "${projectId}". It may have been deleted.`);
@@ -816,7 +776,15 @@ export class Workspace {
                 }
                 return this.capture(projectId);
             });
-            return this.buildNow(input, summary, author);
+            let outcome: BuildOutcome;
+            try {
+                outcome = await this.buildNow(input, summary, author);
+            } catch (error) {
+                if (author === "user") await this.store.addChange(projectId, user.id, "code", "build FAILED: " + String(error).slice(0, 500));
+                throw error;
+            }
+            if (author === "user") await this.recordHumanBuild(user, projectId, "code", "built working revision " + input.revision, outcome);
+            return outcome;
         });
     }
 
@@ -833,8 +801,9 @@ export class Workspace {
         events.emit({ type: "build.started", projectId }, to);
         let outcome: BuildOutcome;
         try {
+            const deadline = performance.now() + config.buildTimeoutMs;
             const result = await this.geometry.build(projectId, files, {}, profile);
-            outcome = await this.saveBuild(projectId, summary, author, files, profile, result, input.spec);
+            outcome = await this.saveBuild(projectId, summary, author, files, profile, result, input.spec, deadline);
             if (!outcome.version || outcome.unchanged)
                 await this.store.setBuildStatus(
                     projectId,
@@ -862,6 +831,7 @@ export class Workspace {
         profile: PrinterProfile,
         result: WorkerBuildResult,
         spec: Spec,
+        deadline: number,
     ): Promise<BuildOutcome> {
         if (!result.ok || !result.mesh) {
             return { result, version: null, unchanged: false };
@@ -870,15 +840,16 @@ export class Workspace {
         if (!result.geometryDigest) throw new UserFacingError("The geometry worker is out of date. Update it before building.");
         const latest = await this.latestVersion(projectId);
         const hasChecks = Object.keys(files).some((p) => p === "checks.py" || (p.startsWith("checks/") && p.endsWith(".py")));
-        let declarations: Declaration[] = spec.items ?? [];
+        let declarations: Declaration[] = [];
         if (hasChecks) {
             try {
-                declarations = await this.geometry.checks(projectId, files, profile, result.geometryDigest);
+                declarations = await this.geometry.checks(projectId, files, profile, result.geometryDigest, deadline);
                 for (const row of declarations) if (row.check.kind !== "python") row.fingerprint = helperFingerprint(row);
             } catch (error) {
                 declarations = [
                     {
-                        id: "runner-error",
+                        id: "infill:runner-error",
+                        discoveryError: true,
                         title: "Checks could not finish",
                         check: { kind: "python" },
                         execution: { status: "error", detail: workerFailure(error).message.slice(0, 500) },
@@ -890,8 +861,10 @@ export class Workspace {
         if (
             latest &&
             isDeepStrictEqual(
-                latest.requirements?.items.filter((i) => i.approval !== "removed").map((i) => [i.fingerprint, i.execution]) ?? [],
-                declarations.map((i) => [i.fingerprint, i.execution]),
+                latest.requirements?.items
+                    .filter((i) => i.approval !== "removed" && i.approval !== "unverified")
+                    .map((i) => [i.id, i.fingerprint, i.execution, i.discoveryError]) ?? [],
+                declarations.map((i) => [i.id, i.fingerprint, i.execution, i.discoveryError]),
             ) &&
             sameFiles(latest.files, files) &&
             !latest.savedPlates &&
@@ -1092,10 +1065,6 @@ function slugify(s: string): string {
             .replace(/^-+|-+$/g, "")
             .slice(0, 40) || "project"
     );
-}
-
-function capitalize(s: string): string {
-    return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
 /** "Body · top face (planar, +Z, 60 × 40 mm)", or a count for several entities. */

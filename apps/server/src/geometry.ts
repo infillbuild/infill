@@ -20,6 +20,10 @@ import { createProvider, type SandboxMode } from "./sandbox.ts";
 /** A rewritten param() default: the new file text, and the literal before and after as written in the code. */
 export type ParamEdit = { path: string; content: string; old: unknown; new: unknown; oldText: string; newText: string; line: number };
 
+// A check job shares the preceding build's deadline, including time in the worker queue.
+type Budget = number | { deadline: number };
+const expired = () => new WorkerError("The build used all the time available for checks.");
+
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout };
 
 /** How much of one stderr line is kept: a script can write as long a line as it likes. */
@@ -89,10 +93,10 @@ export class GeometryWorker {
         return WorkerBuildResultSchema.parse(raw);
     }
 
-    async checks(key: string, files: Record<string, string>, profile: PrinterProfile, geometryDigest: string) {
-        const raw = await this.run(key, "checks", { files, profile, geometryDigest }, config.buildTimeoutMs);
+    async checks(key: string, files: Record<string, string>, profile: PrinterProfile, geometryDigest: string, deadline: number) {
+        const raw = await this.run(key, "checks", { files, profile, geometryDigest }, { deadline });
         return z
-            .array(RequirementSchema.omit({ confirmed: true, origin: true }))
+            .array(RequirementSchema.omit({ confirmed: true }))
             .max(200)
             .parse(raw);
     }
@@ -178,13 +182,13 @@ export class GeometryWorker {
         this.provider.forget(key).catch((err: unknown) => this.log.warn(`[worker ${key}] couldn't remove its sandbox: ${errorText(err)}`));
     }
 
-    private run(key: string, method: string, params: unknown, timeoutMs: number): Promise<unknown> {
+    private run(key: string, method: string, params: unknown, budget: Budget): Promise<unknown> {
         let worker = this.workers.get(key);
         if (!worker) {
             worker = new WorkerProcess(key, this.provider, this.options, this.log);
             this.workers.set(key, worker);
         }
-        return worker.run(method, params, timeoutMs);
+        return worker.run(method, params, budget);
     }
 }
 
@@ -210,14 +214,19 @@ class WorkerProcess {
         private readonly log: FastifyBaseLogger,
     ) {}
 
-    run(method: string, params: unknown, timeoutMs: number): Promise<unknown> {
-        const job = () => this.call(method, params, timeoutMs);
+    run(method: string, params: unknown, budget: Budget): Promise<unknown> {
+        const job = () => this.call(method, params, budget);
         const result = this.queue.then(job, job);
         this.queue = result.then(
             () => undefined,
             () => undefined,
         );
-        return result;
+        if (typeof budget === "number") return result;
+        // Never kill a different job just because this one expired in the queue.
+        return new Promise((resolve, reject) => {
+            const timer = setTimeout(() => reject(expired()), budget.deadline - performance.now());
+            result.finally(() => clearTimeout(timer)).then(resolve, reject);
+        });
     }
 
     stop(): void {
@@ -225,9 +234,12 @@ class WorkerProcess {
         this.kill();
     }
 
-    private async call(method: string, params: unknown, timeoutMs: number): Promise<unknown> {
+    private async call(method: string, params: unknown, budget: Budget): Promise<unknown> {
         if (this.stopped) throw new WorkerError("The project's worker has stopped.");
+        if (typeof budget !== "number" && budget.deadline <= performance.now()) throw expired();
         await this.ensure();
+        const timeoutMs = typeof budget === "number" ? budget : budget.deadline - performance.now();
+        if (timeoutMs <= 0) throw expired();
         let handle = this.handle!;
         const id = this.nextId++;
         const line = JSON.stringify({ id, method, params }) + "\n";
@@ -236,7 +248,7 @@ class WorkerProcess {
                 this.pending.delete(id);
                 reject(
                     new WorkerError(
-                        `The ${method === "query" ? "query" : "build"} took longer than ${Math.round(timeoutMs / 1000)} s and was stopped. Simplify the model or check for very slow operations.`,
+                        `The ${method === "query" ? "query" : method === "checks" ? "check run" : "build"} took longer than ${Math.round(timeoutMs / 1000)} s and was stopped. Simplify the model or check for very slow operations.`,
                     ),
                 );
                 this.kill();

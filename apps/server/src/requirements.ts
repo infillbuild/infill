@@ -6,32 +6,30 @@ export type Spec = {
     revision: number;
     approvals: Record<string, { fingerprint: string; title: string; target?: string }>;
     reviews: Record<string, { seq: number; verdict: "pass" | "fail" }>;
-    // Pre-release JSON projects only. Materialize these on the next source edit.
-    items?: Requirement[];
 };
-export type Declaration = Omit<Requirement, "confirmed" | "origin">;
+export type Declaration = Omit<Requirement, "confirmed">;
 
 export function assess(spec: Spec, seq: number | null, v?: CheckEvidence, previous?: RequirementReport, declarations?: Declaration[]): RequirementReport {
-    const definitions = declarations ?? previous?.items.filter((i) => i.approval !== "removed") ?? spec.items ?? [];
+    const definitions = declarations ?? previous?.items.filter((i) => i.approval !== "removed" && i.approval !== "unverified") ?? [];
+    const incomplete = definitions.some((row) => row.discoveryError);
     const items: RequirementReport["items"] = definitions.map((row) => {
         const approval = Object.hasOwn(spec.approvals, row.id) ? spec.approvals[row.id] : undefined;
-        const confirmed = approval ? approval.fingerprint === row.fingerprint : !!spec.items?.find((i) => i.id === row.id)?.confirmed;
+        const confirmed = !!approval && approval.fingerprint === row.fingerprint;
         const item: Requirement = {
             ...row,
             confirmed,
-            origin: "origin" in row && row.origin === "user" ? "user" : "agent",
             approval: approval && !confirmed ? "changed" : undefined,
             previousTarget: approval && !confirmed ? approval.target : undefined,
         };
         let result: CheckResult = { status: "pending" };
         if (v) {
-            const review = spec.reviews[item.id];
+            const review = Object.hasOwn(spec.reviews, item.id) ? spec.reviews[item.id] : undefined;
             if (item.check.kind === "manual" && review) {
                 result = review.seq === seq ? { status: review.verdict } : { status: "stale", detail: "Last reviewed on v" + review.seq };
             } else result = item.execution ?? evaluateBuiltin(item.check, v);
             const prior = previous?.items.find((p) => p.id === item.id && p.fingerprint === item.fingerprint);
             if (result.status === "fail" && prior && previous?.seq) {
-                if (previous.seq === seq && prior.result.regressionFrom) result = { ...result, regressionFrom: prior.result.regressionFrom };
+                if (prior.result.regressionFrom) result = { ...result, regressionFrom: prior.result.regressionFrom };
                 else if (previous.seq !== seq && prior.result.status === "pass") result = { ...result, regressionFrom: previous.seq };
             }
         }
@@ -43,11 +41,12 @@ export function assess(spec: Spec, seq: number | null, v?: CheckEvidence, previo
                 id,
                 title: approval.title,
                 confirmed: false,
-                origin: "user",
                 check: { kind: "python" },
-                approval: "removed",
+                approval: incomplete ? "unverified" : "removed",
                 previousTarget: approval.target,
-                result: { status: "stale", detail: "Approved check removed. Review this change." },
+                result: incomplete
+                    ? { status: "inconclusive", detail: "Checks could not finish. This approval is still saved." }
+                    : { status: "stale", detail: "Approved check removed. Review this change." },
             });
     }
     return { revision: spec.revision, seq, items };

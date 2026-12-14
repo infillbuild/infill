@@ -249,11 +249,12 @@ export class Store {
         await this.touchProject(projectId, db);
     }
 
-    async commitFiles(projectId: string, files: Record<string, string>, by: Author, userId: string, replace = false): Promise<void> {
+    async commitFiles(projectId: string, files: Record<string, string>, by: Author, userId: string, replace = false, note?: string): Promise<void> {
         await this.db.transaction().execute(async (trx) => {
             if (replace) await trx.deleteFrom("files").where("project_id", "=", projectId).execute();
             for (const [p, c] of Object.entries(files)) await this.putFile(projectId, p, c, trx);
             await this.setLastEdit(projectId, by, userId, trx);
+            if (note) await this.addChange(projectId, userId, "code", note, trx);
             await trx
                 .updateTable("projects")
                 .set({ revision: sql<number>`revision + 1` })

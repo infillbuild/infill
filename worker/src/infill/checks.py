@@ -67,10 +67,10 @@ class Checks:
         self._metric("plates", **limits)
 
     def no_supports(self, part=None, *, description="Print without supports", key=None):
-        self._add(description, key, {"kind": "rule", "rule": "supports", **({"part": part} if part else {})})
+        self._add(description, key, {"kind": "rule", "rule": "supports", **({"part": part} if part is not None else {})})
 
     def fits_printer(self, part=None, *, description="Fits the printer", key=None):
-        self._add(description, key, {"kind": "rule", "rule": "fits", **({"part": part} if part else {})})
+        self._add(description, key, {"kind": "rule", "rule": "fits", **({"part": part} if part is not None else {})})
 
     def joints(self, *, description="All joints pass", key=None):
         self._add(description, key, {"kind": "joints"})

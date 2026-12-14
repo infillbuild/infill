@@ -98,7 +98,7 @@ export function CodeEditor({ project, buildError, now, visible }: { visible: boo
         const provider = completions(m, project);
         return () => provider.dispose();
     }, [m, project]);
-    const key = useEffectEvent((e: KeyboardEvent) => {
+    function key(e: React.KeyboardEvent) {
         if (!visible || !(e.ctrlKey || e.metaKey)) return;
         const k = e.key.toLowerCase();
         if (k === "p" || (k === "f" && e.shiftKey)) {
@@ -111,12 +111,7 @@ export function CodeEditor({ project, buildError, now, visible }: { visible: boo
         } else return;
         e.preventDefault();
         e.stopPropagation();
-    });
-    useEffect(() => {
-        const handler = (e: KeyboardEvent) => key(e);
-        window.addEventListener("keydown", handler, true);
-        return () => window.removeEventListener("keydown", handler, true);
-    }, []);
+    }
     const [activeModel, setActiveModel] = useState<Monaco.editor.ITextModel | null>(null);
     const findings = project.requirements.items;
     const issues = stale ? [] : findings.filter((i) => ["fail", "error", "inconclusive"].includes(i.result.status));
@@ -409,7 +404,7 @@ export function CodeEditor({ project, buildError, now, visible }: { visible: boo
         read: (p: string) => models.current.get(p)?.getValue() ?? project.files[p] ?? "",
     };
     return (
-        <div className="flex h-full min-w-0 flex-col text-xs">
+        <div onKeyDownCapture={key} className="flex h-full min-w-0 flex-col text-xs">
             <div className="flex min-h-0 flex-1">
                 {explorer && <Explorer {...explorerProps} />}
                 <div className="relative flex min-w-0 flex-1 flex-col">

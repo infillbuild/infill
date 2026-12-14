@@ -332,16 +332,17 @@ function WorkbenchView({ projectId, seq, tab, link, onTabChange, onViewVersion, 
                         <div className="pointer-events-none absolute inset-x-0 top-16 flex justify-center px-3">
                             <Alert variant="destructive" className="pointer-events-auto w-auto max-w-lg border-destructive/30 px-3 py-2 text-xs shadow-sm">
                                 <AlertCircle />
-                                <AlertTitle>
-                                    Build failed
-                                    {codeOpen && build.error?.line && <span className="ml-1.5 font-normal text-muted-foreground">line {build.error.line}</span>}
-                                </AlertTitle>
+                                <AlertTitle>Build failed</AlertTitle>
                                 <AlertDescription className="text-xs">
                                     {!codeOpen && <p>Ask your agent to review the latest changes and rebuild.</p>}
-                                    {codeOpen && build.error && (
-                                        <p className="font-mono text-[11px] leading-snug text-foreground/80">
-                                            {build.error.type}: {build.error.message}
-                                        </p>
+                                    {build.error && (
+                                        <details open={codeOpen}>
+                                            <summary className="cursor-pointer">Error details</summary>
+                                            <p className="max-h-32 overflow-auto font-mono text-[11px] leading-snug wrap-anywhere text-foreground/80">
+                                                {build.error.file}
+                                                {build.error.line ? " line " + build.error.line : ""} {build.error.type}: {build.error.message}
+                                            </p>
+                                        </details>
                                     )}
                                     {project.latestVersion && <p className="mt-1 text-muted-foreground">Showing the last good version.</p>}
                                 </AlertDescription>

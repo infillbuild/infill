@@ -184,13 +184,21 @@ await call("resolve_link", { url: linkUrl }, { images: 1, includes: ["latest ver
 await call("render", { link: linkUrl }, { images: 1 });
 
 // M3: a code edit in the browser. It must start from the current text, or it is refused.
-const source = (await rest("GET", `/api/projects/${projectId}`)).json.files["model.py"] as string;
+const working = (await rest("GET", `/api/projects/${projectId}`)).json;
+const source = working.files["model.py"] as string;
 const edited = source.replace("screw_d = 3.4  # M3 clearance hole", "screw_d = 3.5  # M3 clearance hole, a bit looser");
-const saved = await rest("PUT", `/api/projects/${projectId}/files`, { files: [{ path: "model.py", content: edited, base: source }] });
-check("code save builds a user version", saved.status === 200 && saved.json?.version === 4, saved.json);
-const stale = await rest("PUT", `/api/projects/${projectId}/files`, { files: [{ path: "model.py", content: source, base: source }] });
+const draft = await rest("PATCH", `/api/projects/${projectId}/files`, {
+    revision: working.revision,
+    files: [{ path: "model.py", content: edited, base: source }],
+});
+const saved = await rest("POST", `/api/projects/${projectId}/build`, { revision: draft.json.revision });
+check("draft builds a user version", saved.status === 200 && saved.json?.version === 4, saved.json);
+const stale = await rest("PATCH", `/api/projects/${projectId}/files`, {
+    revision: draft.json.revision,
+    files: [{ path: "model.py", content: source, base: source }],
+});
 check("stale save is refused (409)", stale.status === 409 && stale.json?.code === "conflict" && stale.json?.conflict?.path === "model.py", stale.json);
-await call("list_versions", {}, { includes: ["since_last", "edited model.py line", "+ screw_d = 3.5", "v4 · user"] });
+await call("list_versions", {}, { includes: ["since_last", "edited model.py line", "+ screw_d = 3.5", "built working revision 5 → v4", "v4 · user"] });
 
 // M3: while the agent has unbuilt edits, browser edits are locked until the user takes over.
 await call("changes_since", {}, { includes: ["edited model.py"] });

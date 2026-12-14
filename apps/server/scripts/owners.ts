@@ -203,7 +203,7 @@ const forBob: Inject[] = [
     { method: "POST", url: `${p}/exports`, payload: {} },
     { method: "POST", url: `${p}/preview`, payload: { overrides: {} } },
     { method: "POST", url: `${p}/params`, payload: { name: "wall", value: 3 } },
-    { method: "PUT", url: `${p}/files`, payload: { files: [{ path: "model.py", content: "x", base: null }], force: true } },
+
     { method: "POST", url: `${p}/requirements`, payload: {} },
     { method: "POST", url: `${p}/takeover`, payload: {} },
     { method: "POST", url: `${p}/revert`, payload: { version: 1 } },
@@ -637,7 +637,7 @@ def model():
         "checks.py",
         `from infill import check
 check.width(exactly=20,tolerance=0.1,description="Fits shelf",key="shelf")
-check.manual("Try in drawer")
+check.manual("Try in drawer", key="toString")
 check.height("Handle",min=1)
 check.plate_count(max=1)
 check.fits_printer()
@@ -682,10 +682,64 @@ check.joints()
     check("manual review rejects an outdated version", (await post(3, review)).statusCode === 409);
     const live = await workspace.requirements(id);
     check("failed checks save v2 and measure the changed module", live.seq === 2 && live.items[0]?.result.actual === 22, live);
-    await workspace.strReplace(aliceUser, id, "checks.py", "tolerance=0.1", "tolerance=4", "agent", 3);
+    await workspace.strReplace(aliceUser, id, "components/sizes.py", "22", "23", "agent", 3);
+    const again = await workspace.build(aliceUser, id, "Still too wide", "agent");
+    check(
+        "repeated failures keep the last passing version",
+        again.version?.requirements?.items[0]?.result.regressionFrom === 1 && (await workspace.requirements(id)).items[0]?.result.regressionFrom === 1,
+    );
+    await workspace.strReplace(aliceUser, id, "checks.py", "tolerance=0.1", "tolerance=4", "agent", 4);
     const loosened = await workspace.build(aliceUser, id, "Changed target", "agent");
     check("weakening an approved check needs review", loosened.version?.requirements?.items[0]?.approval === "changed");
-    await workspace.writeFile(aliceUser, id, "checks.py", "from infill import check\ncheck.manual('Try in drawer')", "agent", 4);
+
+    const originalBuild = infill.geometry.build.bind(infill.geometry);
+    const originalBudget = config.buildTimeoutMs;
+    try {
+        config.buildTimeoutMs = 1;
+        infill.geometry.build = async () => {
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            return loosened.result;
+        };
+        const exhausted = await workspace.build(aliceUser, id, "Budget exhausted", "agent");
+        check(
+            "checks do not get a second time budget",
+            exhausted.version?.requirements?.items.some((i) => i.discoveryError && i.result.detail?.includes("time available")) === true,
+        );
+    } finally {
+        config.buildTimeoutMs = originalBudget;
+        infill.geometry.build = originalBuild;
+    }
+
+    const originalChecks = infill.geometry.checks.bind(infill.geometry);
+    try {
+        infill.geometry.checks = async () => {
+            throw new Error("Worker stopped");
+        };
+        const failed = await workspace.build(aliceUser, id, "Interrupted", "agent");
+        const unverified = failed.version?.requirements?.items.find((i) => i.id === "shelf");
+        check(
+            "runner failure keeps approvals in the snapshot",
+            unverified?.approval === "unverified" && unverified.result.status === "inconclusive",
+            unverified,
+        );
+    } finally {
+        infill.geometry.checks = originalChecks;
+    }
+    const incomplete = await workspace.requirements(id);
+    check("live report does not treat a runner error as removal", incomplete.items.find((i) => i.id === "shelf")?.approval === "unverified");
+    const denied = await as(alice.cookie, {
+        method: "POST",
+        url: `/api/projects/${id}/requirements`,
+        payload: { revision: incomplete.revision, version: incomplete.seq, change: { action: "remove", id: "shelf" } },
+    });
+    check("cannot accept a removal after failed discovery", denied.statusCode === 400, denied.body);
+    await workspace.writeFile(aliceUser, id, "checks.py", 'from infill import check\ncheck.width("", max=5)\ncheck.width(key="shelf", max=10)', "agent", 5);
+    const partial = await workspace.build(aliceUser, id, "Incomplete file", "agent");
+    check(
+        "invalid helper does not erase later approvals",
+        partial.version?.requirements?.items.some((i) => i.id === "shelf" && i.approval === "unverified") === true,
+    );
+    await workspace.writeFile(aliceUser, id, "checks.py", "from infill import check\ncheck.manual('Try in drawer')", "agent", 6);
     const removed = await workspace.build(aliceUser, id, "Removed target", "agent");
     check("deleted approved checks remain visible", removed.version?.requirements?.items.some((i) => i.approval === "removed") === true);
 
@@ -694,6 +748,34 @@ check.joints()
         "changing current targets preserves historical failures",
         frozen.items[0]?.result.status === "fail" && (await workspace.requirements(id)).items.length === 2,
     );
+    await workspace.deleteProject(id);
+}
+
+{
+    const { id } = await workspace.createProject(
+        aliceUser,
+        "Visual checks",
+        undefined,
+        `from infill import check
+
+@check("My custom check", key="custom")
+def custom(design):
+    assert design.parts
+`,
+    );
+    await workspace.build(aliceUser, id, "Custom", "agent");
+    await workspace.editRequirements(aliceUser, id, 0, 1, { action: "confirm", id: "custom" });
+    const badTitle = await as(alice.cookie, {
+        method: "POST",
+        url: `/api/projects/${id}/requirements`,
+        payload: { revision: 1, version: 1, change: { action: "save", item: { title: "Two\nlines", check: { kind: "manual" } } } },
+    });
+    check("reject a multiline title before touching source", badTitle.statusCode === 400, badTitle.body);
+    const after = await workspace.editRequirements(aliceUser, id, 1, 1, {
+        action: "save",
+        item: { title: "Width", check: { kind: "measure", metric: "width", target: { op: "lte", value: 90 } } },
+    });
+    check("visual helper edits preserve custom approvals", after.items.length === 2 && after.items.find((i) => i.id === "custom")?.confirmed === true, after);
     await workspace.deleteProject(id);
 }
 

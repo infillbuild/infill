@@ -106,7 +106,7 @@ try {
         await callText("create", { project: projectId, revision, path: "checks.py", file_text: "from infill import check\ncheck.manual('Try a real screw')" });
         await callText("build", { project: projectId, render: false, summary: "Manual check" });
         await page.getByRole("button", { name: "Confirm", exact: true }).click({ timeout: 5000 });
-        await page.getByText("Agent proposal").waitFor({ state: "hidden" });
+        await page.getByText("Proposed check").waitFor({ state: "hidden" });
         await page.getByRole("button", { name: "Pass", exact: true }).click();
         await page.getByText("1 of 1 passed").waitFor({ timeout: 5000 });
         await page.getByRole("tab", { name: "Inspect", exact: true }).click();
@@ -200,6 +200,16 @@ try {
         await code.click();
         await editor.waitFor();
         await page.getByRole("tab", { name: /Checks/ }).click();
+        await page.getByRole("button", { name: "Add", exact: true }).click();
+        const intercepted = await page
+            .getByLabel("Name (optional)")
+            .evaluate((input) =>
+                ["s", "p", "Enter", "f"].filter(
+                    (key) => !input.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: true, shiftKey: key === "f", bubbles: true, cancelable: true })),
+                ),
+            );
+        if (intercepted.length) throw new Error("Editor intercepted shortcuts in the check form: " + intercepted.join());
+        await page.getByRole("button", { name: "Cancel", exact: true }).click();
         await page.getByRole("button", { name: /checks\.py ·/ }).click();
         await page.getByRole("tab", { name: "checks.py" }).waitFor({ timeout: 5000 });
         await page.getByRole("tab", { name: "model.py" }).click();
@@ -256,7 +266,11 @@ import infill
 def model():
     return infill.Assembly("pair",[infill.Part("A", Box(150,150,10)),infill.Part("B", Pos(200,0,0)*Box(140,140,20))])
 `;
-        const built = await rest("PUT", `/api/projects/${projectId}/files`, { files: [{ path: "model.py", base: detail.files["model.py"], content }] });
+        const draft = await rest("PATCH", `/api/projects/${projectId}/files`, {
+            revision: detail.revision,
+            files: [{ path: "model.py", base: detail.files["model.py"], content }],
+        });
+        const built = await rest("POST", `/api/projects/${projectId}/build`, { revision: draft.revision });
         await page.goto(`${base}/p/${projectId}`);
         await page.getByRole("button", { name: "Print", exact: true }).click();
         await page.getByLabel("Plate", { exact: true }).click({ timeout: 6000 });
@@ -275,6 +289,21 @@ def model():
                 if (Math.abs(top - 20) > 0.01) throw new Error("Wrong STL height: " + top);
             }
         }
+    });
+    await step("failed browser build exposes details without opening Code and informs the agent", async () => {
+        const detail = await rest("GET", `/api/projects/${projectId}`);
+        await callText("list_checks", { project: projectId });
+        const draft = await rest("PATCH", `/api/projects/${projectId}/files`, {
+            revision: detail.revision,
+            files: [{ path: "model.py", base: detail.files["model.py"], content: "invalid syntax!" }],
+        });
+        const failed = await rest("POST", `/api/projects/${projectId}/build`, { revision: draft.revision });
+        if (failed.ok || !failed.error) throw new Error("Expected a failed build");
+        await page.getByText("Error details", { exact: true }).click({ timeout: 5000 });
+        const details = await page.locator("details[open]").filter({ hasText: failed.error.type }).textContent({ timeout: 5000 });
+        if (!details?.includes(failed.error.message)) throw new Error("Missing error details");
+        const note = await callText("list_checks", { project: projectId });
+        if (!note.includes("build FAILED") || !note.includes(failed.error.type)) throw new Error(note);
     });
     check("no page errors", pageErrors.length === 0, pageErrors);
 } finally {

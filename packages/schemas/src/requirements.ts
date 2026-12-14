@@ -34,7 +34,15 @@ export const CheckSchema = z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("joints") }),
 ]);
 export type RequirementCheck = z.infer<typeof CheckSchema>;
-export const RequirementInputSchema = z.strictObject({ title: name, check: CheckSchema });
+export const RequirementInputSchema = z.strictObject({
+    title: z
+        .string()
+        .regex(/^[^\r\n]+$/, "Use a single line for the title.")
+        .trim()
+        .min(1)
+        .max(200),
+    check: CheckSchema,
+});
 export type RequirementInput = z.infer<typeof RequirementInputSchema>;
 const id = z.string().min(1).max(64);
 const seq = z.number().int().positive();
@@ -47,14 +55,15 @@ export const CheckResultSchema = z.object({
     regressionFrom: seq.optional(),
 });
 export type CheckResult = z.infer<typeof CheckResultSchema>;
-export const RequirementSchema = RequirementInputSchema.extend({
+export const RequirementSchema = z.object({
+    ...RequirementInputSchema.shape,
     id,
-    origin: z.enum(["user", "agent"]),
+    discoveryError: z.literal(true).optional(),
     confirmed: z.boolean(),
     fingerprint: z.string().optional(),
     source: z.object({ file: z.string(), line: z.number().int().positive(), expression: z.string().optional() }).optional(),
     previousTarget: z.string().optional(),
-    approval: z.enum(["changed", "removed"]).optional(),
+    approval: z.enum(["changed", "removed", "unverified"]).optional(),
     execution: CheckResultSchema.optional(),
 });
 export type Requirement = z.infer<typeof RequirementSchema>;

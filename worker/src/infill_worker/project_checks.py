@@ -5,10 +5,10 @@ import copy
 import hashlib
 import io
 import json
+import math
 from pathlib import Path
 import sys
 import tempfile
-import math
 
 from infill import check
 from . import guard
@@ -18,24 +18,55 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
+BUILTINS = {"width", "depth", "height", "copies", "min_wall", "plate_count",
+            "no_supports", "fits_printer", "joints", "manual"}
+
+
+def literal_helper(node):
+    if not isinstance(node, ast.Expr) or not isinstance(node.value, ast.Call):
+        return False
+    call = node.value
+    return (isinstance(call.func, ast.Attribute) and call.func.attr in BUILTINS
+            and ast.unparse(call.func.value) in ("check", "infill.check")
+            and all(isinstance(arg, ast.Constant) for arg in call.args)
+            and all(kw.arg and isinstance(kw.value, ast.Constant) for kw in call.keywords))
+
+
 def span(node, text):
     # Python AST offsets are UTF-8 byte columns. Return the original expression
     # so a browser edit can replace it without reformatting the file.
+    if not literal_helper(node):
+        return None
     call = node.value
-    if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Attribute):
-        return None
-    if ast.unparse(call.func.value) not in ("check", "infill.check"):
-        return None
-    if any(not isinstance(arg, ast.Constant) for arg in call.args):
-        return None
-    if any(not kw.arg or not isinstance(kw.value, ast.Constant) for kw in call.keywords):
-        return None
     lines = text.splitlines(keepends=True)
     if node.col_offset or lines[node.end_lineno - 1].encode()[node.end_col_offset:].strip().startswith(b";"):
         return None
     segment = ast.get_source_segment(text, call)
     return segment if "#" not in segment else None
 
+
+# Literal built-ins have their own fingerprints. Editing one in the inspector
+# must not invalidate unrelated assertions in the same file.
+def dependency_digest(files, paths):
+    sources = {}
+    for path, text in files.items():
+        if path == "model.py":
+            continue
+        if path not in paths:
+            sources[path] = text
+            continue
+        try:
+            tree = ast.parse(text)
+        except (SyntaxError, ValueError, RecursionError):
+            sources[path] = text
+            continue
+        body = [node for node in tree.body if not literal_helper(node)]
+        # The form also creates checks.py with this import on the first edit.
+        if body and isinstance(body[-1], ast.ImportFrom) and ast.unparse(body[-1]) == "from infill import check":
+            body.pop()
+        if body:
+            sources[path] = [ast.dump(node) for node in body]
+    return digest(sources)
 
 
 class CheckDesign:
@@ -82,15 +113,20 @@ def run(files, design):
     seen = set()
     # A custom check can depend on helper modules. Conservative fingerprinting
     # requires renewed approval if those dependencies change.
-    dependencies = digest({p: text for p, text in files.items() if p != "model.py"})
+    dependencies = dependency_digest(files, set(paths))
 
     def register(title, key, definition, fn, filename, line):
         path = Path(filename).relative_to(root).as_posix()
+        part = definition.get("part")
+        if part is not None:
+            if not isinstance(part, str) or not 1 <= len(part.strip()) <= 200:
+                raise ValueError("Use a non-empty part name of at most 200 characters")
+            definition["part"] = part.strip()
         title = str(title).strip()
-        if not title or len(title) > 200 or "\n" in title:
+        if not title or len(title) > 200 or "\n" in title or "\r" in title:
             raise ValueError("A check needs a short description")
         identity = key or digest([path, fn.__name__ if fn else title, definition.get("metric"), definition.get("rule"), definition.get("part"), definition.get("target", {}).get("op")])[:24]
-        if not isinstance(identity, str) or len(identity) > 64 or identity in seen or identity in ("__proto__", "constructor", "prototype"):
+        if not isinstance(identity, str) or len(identity) > 64 or identity.startswith("infill:") or identity in seen or identity in ("__proto__", "constructor", "prototype"):
             raise ValueError("Use a unique key= for repeated checks")
         seen.add(identity)
         source = {"file": path, "line": line}
@@ -126,9 +162,12 @@ def run(files, design):
                         for fn, row in tuple(callbacks):
                             run_callback(fn, design, row, root)
                 except BaseException as exc:
+                    for _, row in callbacks:
+                        row.setdefault("execution", {"status": "error", "detail": "File did not finish loading."})
                     source = {"file": current, "line": getattr(exc, "lineno", None) or 1}
-                    rows.append(dict(id=digest(current), title="Could not run checks", check={"kind": "python"},
-                                     source=source, fingerprint=digest(files[current]), execution=diagnostic(exc, source, root)))
+                    rows.append(dict(id="infill:" + digest(current)[:48], discoveryError=True,
+                                     title="Could not run checks", check={"kind": "python"},
+                                     source=source, fingerprint=digest(files[current]), execution={**diagnostic(exc, source, root), "status": "error"}))
         finally:
             check._register = None
             sys.path.remove(folder)
