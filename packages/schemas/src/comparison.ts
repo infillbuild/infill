@@ -9,6 +9,8 @@ const check = z.object({
     id: z.string(),
     title: z.string(),
     kind: z.enum(["regression", "recovered", "changed", "added", "removed", "unverified", "result"]),
+    /** Passed before and fails or errors now, even when the definition also changed. */
+    regressed: z.boolean(),
     before: side.optional(),
     after: side.optional(),
 });
@@ -64,5 +66,9 @@ export function checkChanges(c: Comparison["checks"][number]) {
         removed: "Removed",
         unverified: "Unverified",
     }[c.kind];
-    return { label, result: c.before && c.after ? status(c.before) + " → " + status(c.after) : status(c.after ?? c.before), target };
+    return {
+        label: c.regressed && c.kind !== "regression" ? label + " · Regression" : label,
+        result: c.before && c.after ? status(c.before) + " → " + status(c.after) : status(c.after ?? c.before),
+        target,
+    };
 }

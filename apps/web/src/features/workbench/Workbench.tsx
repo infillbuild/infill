@@ -1,8 +1,8 @@
 import { lazy, Suspense, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import type { CameraSpec, Layout, LinkRecord } from "@infill/schemas";
+import { partColors as colorsOf, type CameraSpec, type Layout, type LinkRecord } from "@infill/schemas";
 import * as THREE from "three";
-import { PART_PALETTE, type DisplayOptions } from "@infill/scene";
+import { type DisplayOptions } from "@infill/scene";
 import {
     AlertCircle,
     Box,
@@ -170,10 +170,7 @@ function WorkbenchView({ pair, onCompare, projectId, seq, tab, link, onTabChange
         }),
         [overhangs, mode, shownProfile.maxOverhangDeg, selectedPart],
     );
-    const partColors = useMemo(
-        () => Object.fromEntries((mesh?.parts ?? []).map((p, i) => [p.name, p.color ?? PART_PALETTE[i % PART_PALETTE.length]!])),
-        [mesh],
-    );
+    const partColors = useMemo(() => (mesh ? colorsOf(mesh) : {}), [mesh]);
     // Picks refer to a saved version; a preview mesh has no version to point at.
     const pickTarget = useMemo(
         () => (!comparing && shownSeq && !preview && loadedSeq === shownSeq ? { projectId, seq: shownSeq } : null),

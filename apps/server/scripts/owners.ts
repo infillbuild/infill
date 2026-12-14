@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import type { MeshPayload } from "@infill/schemas";
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "infill-owners-"));
 process.env.INFILL_HOME = home;
@@ -31,6 +32,8 @@ const { config } = await import("../src/config.ts");
 const { createApp } = await import("../src/app.ts");
 const { createMcpServer, recordedResult } = await import("../src/mcp.ts");
 const { events } = await import("../src/events.ts");
+const { compare } = await import("../src/comparison.ts");
+const { assignPartColors } = await import("@infill/schemas");
 const infill = await createApp({ web: false });
 await infill.app.listen({ port, host: "127.0.0.1" });
 const { app, workspace, auth, localUser } = infill;
@@ -699,6 +702,33 @@ check.joints()
     check("agent sees regression", text(next).includes("regression from v1") && !!next.structuredContent, text(next));
     const reports = next.structuredContent as { comparison?: { regressions: string[] }; checks?: { seq: number } };
     check("build returns the comparison alongside check evidence", reports.comparison?.regressions.includes("shelf") && reports.checks?.seq === 2, reports);
+    const [passing, failing] = await Promise.all([workspace.versionSummary(id, 1), workspace.versionSummary(id, 2)]);
+    const [m1, m2] = (await Promise.all([workspace.meshJson(id, 1), workspace.meshJson(id, 2)])).map((raw) => JSON.parse(raw!) as MeshPayload);
+    const withShelf = (change: (item: NonNullable<typeof failing.requirements>["items"][number]) => unknown) => ({
+        ...failing,
+        requirements: { ...failing.requirements!, items: failing.requirements!.items.map((i) => (i.id === "shelf" ? change(i) : i)) },
+    });
+    const shelfIn = (b: unknown) => compare(passing, b as typeof failing, m1, m2).checks.find((c) => c.id === "shelf");
+    const retitled = shelfIn(withShelf((i) => ({ ...i, title: "Reworded" })));
+    check("a reworded check that now fails is still a regression", retitled?.kind === "changed" && retitled.regressed, retitled);
+    const crashed = shelfIn(withShelf((i) => ({ ...i, result: { status: "error", detail: "raised" } })));
+    check("a check that starts raising is a regression", crashed?.kind === "regression" && crashed.regressed, crashed);
+    const tint = (names: string[], colors?: Record<string, string>) =>
+        ({ parts: names.map((name) => ({ name, color: name === "Painted" ? "#123456" : null })), colors }) as Pick<MeshPayload, "parts" | "colors">;
+    const first = assignPartColors(tint(["Base", "Lid"]), null);
+    const grown = assignPartColors(tint(["Base", "Hinge", "Painted", "Lid"]), tint(["Base", "Lid"], first));
+    check(
+        "parts keep their color when another part is added, and new parts take a free one",
+        grown.Base === first.Base && grown.Lid === first.Lid && grown.Painted === "#123456" && new Set(Object.values(grown)).size === 4,
+        grown,
+    );
+    const legacy = assignPartColors(tint(["Lid", "Base"]), tint(["Base", "Lid"]));
+    check("a version saved before colors were stored seeds them by position", legacy.Base === first.Base && legacy.Lid === first.Lid, legacy);
+    check(
+        "saved meshes carry the same color for a part across versions",
+        !!m2.colors && Object.keys(m2.colors).every((n) => m2.colors![n] === m1.colors?.[n]),
+        m2.colors,
+    );
     const live = await workspace.requirements(id);
     check("failed checks save v2 and measure the changed module", live.seq === 2 && live.items[0]?.result.actual === 22, live);
     await workspace.strReplace(aliceUser, id, "components/sizes.py", "22", "23", "agent", 3);

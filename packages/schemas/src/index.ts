@@ -51,8 +51,36 @@ export const MeshPayloadSchema = z.object({
     plates: z.array(PlateLayoutSchema),
     /** Assembled bounds. */
     bbox: z.object({ min: Vec3Schema, max: Vec3Schema }).nullable(),
+    /** Display color per part name, assigned when the version is saved so a part keeps its color across versions. */
+    colors: z.record(z.string(), z.string()).optional(),
 });
 export type MeshPayload = z.infer<typeof MeshPayloadSchema>;
+
+/** Default colors for parts the model doesn't color itself. */
+export const PART_PALETTE = ["#4C8BF5", "#F59E0B", "#10B981", "#EF4444", "#8B5CF6", "#EC4899"];
+type Colored = Pick<MeshPayload, "parts" | "colors">;
+
+/** The color each part is drawn in: the model's own, else the one assigned at save time, else by position (older versions). */
+export function partColors(mesh: Colored): Record<string, string> {
+    return Object.fromEntries(mesh.parts.map((p, i) => [p.name, p.color ?? mesh.colors?.[p.name] ?? PART_PALETTE[i % PART_PALETTE.length]!]));
+}
+
+/** Colors for a new build: a part keeps what it had in the previous version, and a new part takes the least used palette color. */
+export function assignPartColors(mesh: Colored, previous: Colored | null): Record<string, string> {
+    const before = previous ? partColors(previous) : {};
+    const colors: Record<string, string> = {};
+    for (const p of mesh.parts) {
+        const color = p.color ?? before[p.name];
+        if (color) colors[p.name] = color;
+    }
+    for (const p of mesh.parts) {
+        if (colors[p.name]) continue;
+        const taken = Object.values(colors).map((c) => c.toUpperCase());
+        const uses = (c: string) => taken.filter((t) => t === c).length;
+        colors[p.name] = PART_PALETTE.reduce((best, c) => (uses(c) < uses(best) ? c : best));
+    }
+    return colors;
+}
 
 /** Assembled or one plate (1-based). View-only: switching never builds or creates a version. */
 export type Layout = { kind: "assembled" } | { kind: "plate"; index: number };

@@ -300,7 +300,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
                         changedParts: delta.parts.map((part) => part.name),
                         changedParameters: delta.parameters.map((param) => param.name),
                         printingChanges: delta.printing.length,
-                        regressions: delta.checks.filter((c) => c.kind === "regression").map((c) => c.id),
+                        regressions: delta.checks.filter((c) => c.regressed).map((c) => c.id),
                     });
                 } catch (err) {
                     log.warn({ err }, "Build comparison unavailable");
@@ -422,7 +422,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
     );
     tool(
         "compare_versions",
-        "Review two saved versions without rebuilding. Defaults to latest vs its predecessor. Returns structuredContent.comparison with part, placement, parameter, printing and check deltas and a review URL. Set render=true for paired images at identical scale. Compare from the user's starting version after multiple iterations.",
+        "Review two saved versions without rebuilding. Defaults to latest vs its predecessor. Returns structuredContent.comparison with part, placement, parameter, printing and check deltas and a review URL. Set render=true for paired images at identical scale. Compare from the user's starting version after multiple iterations. For a comparison URL the user pastes (/p/<id>?from=N&to=M), pass that project id and both versions. It describes saved history. Check get_project before editing the current files.",
         {
             project: projectArg,
             from_version: z.number().int().positive().optional(),

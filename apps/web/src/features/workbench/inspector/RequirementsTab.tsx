@@ -153,7 +153,7 @@ export function RequirementsTab({
                             <div className="min-w-0 flex-1 space-y-1 wrap-anywhere">
                                 <div className="font-medium">{i.title}</div>
                                 {change && (
-                                    <p className={change.kind === "regression" ? "text-destructive" : "text-muted-foreground"}>
+                                    <p className={change.regressed ? "text-destructive" : "text-muted-foreground"}>
                                         {checkChanges(change).label}
                                         {change.kind === "changed" && change.before?.target !== change.after?.target ? " · was " + change.before?.target : ""}
                                     </p>

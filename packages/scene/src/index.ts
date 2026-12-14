@@ -4,7 +4,17 @@ import * as THREE from "three";
 import { sharedSurfaces } from "./shared-surfaces.ts";
 
 import * as tokens from "@infill/ui/tokens";
-import { decodeFloat32, decodeUint32, type CameraSpec, type EntityRef, type Layout, type Matrix4, type MeshPayload, type PartMesh } from "@infill/schemas";
+import {
+    decodeFloat32,
+    decodeUint32,
+    partColors,
+    type CameraSpec,
+    type EntityRef,
+    type Layout,
+    type Matrix4,
+    type MeshPayload,
+    type PartMesh,
+} from "@infill/schemas";
 
 export const COMPARISON_COLORS = { added: "#32c967", removed: "#f15151" };
 
@@ -14,8 +24,6 @@ export type ViewName = "iso" | "front" | "back" | "top" | "bottom" | "right" | "
 export type RenderView = ViewName | "user";
 export type Axis = "x" | "y" | "z";
 export type Vec3 = [number, number, number];
-
-export const PART_PALETTE = ["#4C8BF5", "#F59E0B", "#10B981", "#EF4444", "#8B5CF6", "#EC4899"];
 
 /**
  * Neutrals of the plate, grid, edges and guides: Infill's greys (packages/ui) at the lightness each one needs, a step
@@ -267,12 +275,13 @@ export class PartScene {
         const plate = payload && layout.kind === "plate" ? payload.plates[layout.index - 1] : undefined;
         this.plateSize = plate ? [plate.size[0], plate.size[1]] : this.defaultPlate;
         if (payload) {
-            const byName = new Map(payload.parts.map((part, i) => [part.name, { part, i }]));
+            const colors = partColors(payload);
+            const byName = new Map(payload.parts.map((part) => [part.name, { part, color: colors[part.name]! }]));
             const placements = plate ? plate.items : payload.instances;
             for (const placed of placements) {
                 const found = byName.get(placed.part);
                 if (!found) continue;
-                const entry = this.buildPart(found.part, found.i, placed.name, placed.matrix);
+                const entry = this.buildPart(found.part, found.color, placed.name, placed.matrix);
                 this.parts.push(entry);
                 this.modelGroup.add(entry.group);
             }
@@ -531,7 +540,7 @@ export class PartScene {
 
     // -------------------------------------------------------------------------
 
-    private buildPart(part: PartMesh, index: number, instance: string, matrix: Matrix4 | null): PartEntry {
+    private buildPart(part: PartMesh, paint: string, instance: string, matrix: Matrix4 | null): PartEntry {
         const group = new THREE.Group();
         group.name = instance;
         // Bake the placement into the arrays, so picking, overlays and entity ids all work in world coordinates.
@@ -544,7 +553,7 @@ export class PartScene {
         geometry.computeVertexNormals();
         geometry.computeBoundingSphere();
 
-        const color = new THREE.Color(part.color ?? PART_PALETTE[index % PART_PALETTE.length]);
+        const color = new THREE.Color(paint);
         const material = new THREE.MeshStandardMaterial({
             color,
             roughness: 0.62,
@@ -670,7 +679,9 @@ export class PartScene {
             const unchanged = layer?.style === "same" || layer?.sharedCopies?.includes(part.instance);
             part.group.visible = !layer || (overlay ? !(ghost && unchanged) : layer.before === (comparison?.mode === "before"));
             if (!part.group.visible) continue;
-            const dim = (dimOthers && !isHighlighted) || !!(comparison?.focus && layer?.name !== comparison.focus);
+            // Parts outside a comparison focus fade further than parts beside a highlight, which stay readable as context.
+            const unfocused = !!(comparison?.focus && layer?.name !== comparison.focus);
+            const dim = (dimOthers && !isHighlighted) || unfocused;
             if (layer) {
                 if (overlay && !unchanged && layer.style === "changed" && !part.comparisonGroup) {
                     let intersect = surfaces.get(part.name);
@@ -725,14 +736,14 @@ export class PartScene {
                     const m = obj.material as THREE.Material & { opacity: number };
                     m.clippingPlanes = this.clipPlanes;
                     if (obj.userData.kind === "model") {
-                        obj.castShadow = !ghost && !dim;
+                        obj.castShadow = !ghost && !unfocused;
                         m.transparent = dim || !!ghost;
-                        m.opacity = dim ? 0.1 : ghost ? 0.32 : 1;
+                        m.opacity = unfocused ? 0.1 : dim ? 0.22 : ghost ? 0.32 : 1;
                         m.depthWrite = !dim && !ghost;
                         m.needsUpdate = true;
                     }
                     if (obj.userData.kind === "edges") {
-                        m.opacity = dim ? 0.12 : ghost ? 0.6 : THEMES[this.theme].edgeOpacity;
+                        m.opacity = unfocused ? 0.12 : dim ? 0.15 : ghost ? 0.6 : THEMES[this.theme].edgeOpacity;
                         if (layer) (m as THREE.LineBasicMaterial).color.set(ghost ? COMPARISON_COLORS.removed : THEMES[this.theme].edges);
                     }
                 }

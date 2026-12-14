@@ -2,6 +2,7 @@ import { compare } from "./comparison.ts";
 import { assess, helperFingerprint, helper } from "./requirements.ts";
 import { isDeepStrictEqual } from "node:util";
 import {
+    assignPartColors,
     type Requirement,
     type RequirementReport,
     type RequirementAction,
@@ -511,7 +512,10 @@ export class Workspace {
     async preview(user: User, projectId: string, overrides: Record<string, unknown>): Promise<WorkerBuildResult> {
         const [files, profile] = await Promise.all([this.store.getFiles(projectId), this.projectProfile(projectId)]);
         try {
-            return await this.geometry.build(projectId, files, overrides, profile, true);
+            const result = await this.geometry.build(projectId, files, overrides, profile, true);
+            // A dragged slider keeps the colors of the version it started from.
+            if (result.mesh) result.mesh.colors = await this.colorsFor(result.mesh, await this.latestVersion(projectId));
+            return result;
         } catch (err) {
             const e = workerFailure(err);
             throw new UserFacingError(`${e.type}: ${e.message}`);
@@ -868,7 +872,7 @@ export class Workspace {
             profile,
             geometryDigest: result.geometryDigest,
             requirements: report,
-            mesh: result.mesh,
+            mesh: { ...result.mesh, colors: await this.colorsFor(result.mesh, latest) },
         });
 
         return { result, version, unchanged: false };
@@ -967,6 +971,11 @@ export class Workspace {
         const { projectId, seq } = version;
         const [previous, left] = await Promise.all([this.versionSummary(projectId, seq - 1), this.savedMesh(projectId, seq - 1)]);
         return compare(previous, version, left, mesh);
+    }
+
+    private async colorsFor(mesh: MeshPayload, previous: VersionRecord | null) {
+        const raw = previous && (await this.store.getMesh(previous.projectId, previous.seq));
+        return assignPartColors(mesh, raw ? (JSON.parse(raw) as MeshPayload) : null);
     }
 
     private async savedMesh(projectId: string, seq: number) {

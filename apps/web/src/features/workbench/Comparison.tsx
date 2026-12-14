@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Box3, Vector3 } from "three";
 import { ArrowRight, GitCompareArrows, Minus, Plus, X } from "lucide-react";
-import { checkChanges, describeChange, partChanges, type Comparison, type MeshPayload, type ValueChange } from "@infill/schemas";
-import { COMPARISON_COLORS as colors, PART_PALETTE, type DisplayOptions, type Section } from "@infill/scene";
+import { checkChanges, describeChange, partChanges, partColors as colorsOf, type Comparison, type MeshPayload, type ValueChange } from "@infill/schemas";
+import { COMPARISON_COLORS as colors, type DisplayOptions, type Section } from "@infill/scene";
 import { Button } from "@infill/ui/components/button";
 import { request } from "@/api/client";
 import { meshQuery, useTimeline } from "@/api/projects";
@@ -28,7 +28,8 @@ function combine(left: MeshPayload, right: MeshPayload, d: Comparison) {
         [false, right],
     ] as const) {
         const prefix = before ? "before/" : "after/";
-        for (const [i, p] of source.parts.entries()) {
+        const sourceColors = colorsOf(source);
+        for (const p of source.parts) {
             const change = d.parts.find((c) => (before ? (c.previousName ?? c.name) : c.name) === p.name);
             const name = change?.name ?? p.name;
             const style = change?.kind === "added" || change?.kind === "removed" ? change.kind : change ? "changed" : "same";
@@ -39,7 +40,7 @@ function combine(left: MeshPayload, right: MeshPayload, d: Comparison) {
                 for (const copy of source.instances) if (copy.part === p.name && !changed.has(copy.name)) sharedCopies.push(copy.name);
             }
             layers[prefix + p.name] = { name, before, style, sharedCopies };
-            const color = p.color ?? PART_PALETTE[i % PART_PALETTE.length]!;
+            const color = sourceColors[p.name]!;
             partColors[name] = color;
             mesh.parts.push({ ...p, name: prefix + p.name, color });
         }
@@ -257,7 +258,7 @@ export function Changes({ review }: { review: Review }) {
                             <div key={c.id} className="space-y-1">
                                 <div className="flex flex-wrap justify-between gap-x-2 font-medium">
                                     <span>{c.title}</span>
-                                    <span className={c.kind === "regression" ? "text-destructive" : "text-muted-foreground"}>{label}</span>
+                                    <span className={c.regressed ? "text-destructive" : "text-muted-foreground"}>{label}</span>
                                 </div>
                                 <p className="text-muted-foreground">{target}</p>
                                 <p className={c.after?.result.status === "fail" || c.after?.result.status === "error" ? "text-destructive" : ""}>{result}</p>

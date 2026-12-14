@@ -34,16 +34,19 @@ function compareChecks(a: VersionSummary, b: VersionSummary, d: Comparison) {
         const x = old.get(id),
             y = next.get(id);
         let kind: Comparison["checks"][number]["kind"];
+        // A pass that now fails or errors is a regression whatever else changed. A reworded or retargeted check keeps
+        // its "changed" kind so a relaxed limit never reads as a recovery.
+        const regressed = x?.result.status === "pass" && (y?.result.status === "fail" || y?.result.status === "error");
         if (!x) kind = incomplete(a) ? "unverified" : "added";
         else if (!y) kind = incomplete(b) ? "unverified" : "removed";
         else if (x.title !== y.title || x.fingerprint !== y.fingerprint || checkLabel(x.check) !== checkLabel(y.check)) kind = "changed";
-        else if (x.result.status === "pass" && y.result.status === "fail") kind = "regression";
+        else if (regressed) kind = "regression";
         else if (x.result.status === "fail" && y.result.status === "pass") kind = "recovered";
         else if (x.result.status !== y.result.status || x.result.actual !== y.result.actual || x.result.detail !== y.result.detail) kind = "result";
         else continue;
-        d.checks.push({ id, title: (y ?? x)!.title, kind, before: side(x), after: side(y) });
+        d.checks.push({ id, title: (y ?? x)!.title, kind, regressed, before: side(x), after: side(y) });
     }
-    d.checks.sort((x, y) => Number(y.kind === "regression") - Number(x.kind === "regression"));
+    d.checks.sort((x, y) => Number(y.regressed) - Number(x.regressed));
 }
 
 // Compare placement sets first so renumbering identical copies isn't motion.
