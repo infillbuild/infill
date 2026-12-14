@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import Fastify from "fastify";
 import { DEFAULT_PROFILE } from "@infill/schemas";
 import { DOCS, DOC_TOPICS } from "../src/docs.ts";
+import { assess } from "../src/requirements.ts";
 import { GeometryWorker } from "../src/geometry.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -15,7 +16,48 @@ const worker = new GeometryWorker(Fastify({ logger: { level: "warn" } }).log);
 let failures = 0;
 
 for (const topic of DOC_TOPICS) {
-    const blocks = [...DOCS[topic].matchAll(/```python\n([\s\S]*?)```/g)].map((m) => m[1]!);
+    const blocks = [...DOCS[topic].matchAll(/```python\n([\s\S]*?)```/g)].map((m) => m[1]);
+    if (topic === "checks") {
+        // Execute the documented files together. Independently change each physical dimension
+        // to catch examples that always pass or that measure the wrong axis.
+        try {
+            if (blocks.length !== 2) throw new Error("Expected checks.py and checks/mounts.py examples");
+            for (const [width, depth, spacing, failed] of [
+                [100, 50, 60, ""],
+                [130, 50, 60, "recess-width"],
+                [100, 65, 60, "recess-depth"],
+                [100, 50, 62, "mounts"],
+            ] as const) {
+                const files = {
+                    "checks.py": blocks[0],
+                    "checks/mounts.py": blocks[1],
+                    "model.py": `from build123d import Box, Pos, Cylinder
+import infill
+def model():
+    plate = Box(${width}, ${depth}, 5)
+    for x in (-${spacing}/2, ${spacing}/2):
+        plate -= Pos(x,0,0) * Cylinder(1.7, 10)
+    return infill.Part("Base", plate)
+`,
+                };
+                const build = await worker.build("docs", files, {}, DEFAULT_PROFILE);
+                if (!build.ok || !build.geometryDigest) throw new Error(build.error?.message ?? "No geometry");
+                const declarations = await worker.checks("docs", files, DEFAULT_PROFILE, build.geometryDigest, performance.now() + 30000);
+                const report = assess(0, 1, build, undefined, declarations);
+                const expected = ["recess-width", "recess-depth", "printer", "mounts"];
+                if (
+                    report.items.length !== expected.length ||
+                    expected.some((id) => report.items.find((i) => i.id === id)?.result.status !== (id === failed ? "fail" : "pass"))
+                )
+                    throw new Error(JSON.stringify(report));
+                console.log("✓ checks.py + checks/mounts.py · " + (failed ? failed + " failed as expected" : "all passed"));
+            }
+        } catch (err) {
+            failures++;
+            console.log("✗ checks examples", err);
+        }
+        continue;
+    }
     for (const [i, code] of blocks.entries()) {
         const label = `${topic} #${i + 1}`;
         try {

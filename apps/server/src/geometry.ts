@@ -95,10 +95,7 @@ export class GeometryWorker {
 
     async checks(key: string, files: Record<string, string>, profile: PrinterProfile, geometryDigest: string, deadline: number) {
         const raw = await this.run(key, "checks", { files, profile, geometryDigest }, { deadline });
-        return z
-            .array(RequirementSchema.omit({ confirmed: true }))
-            .max(200)
-            .parse(raw);
+        return z.array(RequirementSchema).max(200).parse(raw);
     }
 
     /** Stable descriptions of picked entities. */

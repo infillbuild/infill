@@ -18,7 +18,6 @@ function measure(c: Extract<RequirementCheck, { kind: "measure" | "plates" }>, a
 
 export function evaluateBuiltin(c: RequirementCheck, v: CheckEvidence): CheckResult {
     if (c.kind === "python") return { status: "pending" };
-    if (c.kind === "manual") return { status: "manual" };
     if (c.kind === "joints") {
         if (!v.joints.length) return unknown("No joints declared");
         const failed = v.joints.find((j) => j.verdict === "fail");

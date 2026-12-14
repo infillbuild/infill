@@ -116,18 +116,19 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
 
     tool(
         "create_project",
-        "Create a project and build it. Returns its id: pass it as `project` to the other tools. The browser doesn't open it: give the user the viewer link. Pass `model` to start from your own model.py; otherwise a small starter model is used.",
+        "Create a project and build it. Returns its id: pass it as `project` to the other tools. The browser doesn't open it: give the user the viewer link. Include checks for durable design constraints. Pass `model` to start from your own model.py; otherwise a small starter model is used.",
         {
             name: z.string().describe("Human-readable project name, e.g. 'Pipe bracket 32 mm'."),
             model: z.string().optional().describe("Full contents of model.py."),
-            checks: z.string().optional().describe("Optional checks.py source. See docs(inspection) for examples."),
+            checks: z.string().optional().describe('Python checks.py source for lasting constraints. See docs(topic="checks") for examples.'),
         },
         async ({ name, model, checks }, call) => {
             const project = await ws.createProject(user, name, model, checks);
             call.touch(project.id);
             await ws.activity(user, project.id, "create_project", name);
             const outcome = await ws.build(user, project.id, model ? "Initial model" : "Starter model", "agent");
-            if (outcome.version?.requirements?.items.length) call.report(outcome.version.requirements);
+            if (outcome.version?.requirements && (outcome.version.requirements.items.length || outcome.version.requirements.changes?.length))
+                call.report(outcome.version.requirements);
             const text = `Created project "${project.name}" (id: ${project.id}). Viewer: ${viewerUrl(project.id)}\nRevision: 0\n\n${formatBuild(outcome)}`;
             return withRender(text, project.id, outcome);
         },
@@ -135,15 +136,14 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
 
     tool(
         "get_project",
-        "A project's viewer link, files, latest version and parts. Call it before working on a project you didn't create in this conversation; give the user the viewer link.",
+        "A project's viewer link, files, latest version, parts, design checks and unbuilt changes. Call it before working on a project you didn't create in this conversation; give the user the viewer link.",
         { project: projectArg },
         async ({ project }, call) => {
             const p = await call.project(project);
             await ws.activity(user, p.id, "get_project", p.name);
-            const working = await ws.files(p.id);
+            const { files: working, versions, profile, requirements: report } = await ws.detail(p.id);
             const files = Object.keys(working);
-            const latest = p.latestVersion ? await ws.version(p.id) : null;
-            const profile = await ws.projectProfile(p.id);
+            const latest = versions[0];
             const lines = [
                 `Project "${p.name}" (id: ${p.id}). Viewer: ${viewerUrl(p.id)}`,
                 `Files: ${files.join(", ")}`,
@@ -151,15 +151,9 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             ];
             if (latest) {
                 lines.push(`Latest version: v${latest.seq} "${latest.summary}"`);
-                const changed = [...new Set([...files, ...Object.keys(latest.files)])].filter((file) => working[file] !== latest.files[file]);
-                if (changed.length)
-                    lines.push(
-                        "Unbuilt changes in " + changed.join(", ") + ". The geometry and check results below describe the last build. Use view before editing.",
-                    );
                 lines.push(formatParts(latest.parts));
             } else lines.push("No successful build yet.");
-            const report = await ws.requirements(p.id);
-            if (report.items.length) {
+            if (report.items.length || report.changes?.length || report.unbuiltFiles?.length) {
                 lines.push(formatRequirements(report));
                 call.report(report);
             }
@@ -169,7 +163,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
 
     tool(
         "list_checks",
-        "Current targets and results on the latest saved geometry, including proposals, manual reviews and regressions. Pass version to read the original build snapshot instead.",
+        "Read design checks before editing and after building. Reports targets, measured results, regressions and changes. If unbuiltFiles is present the results are outdated. Pass version for a snapshot. See docs(topic='checks').",
         { project: projectArg, version: z.number().int().positive().optional() },
         async ({ project, version }, call) => {
             const p = await call.project(project);
@@ -269,7 +263,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
 
     tool(
         "build",
-        "Run model.py, save a version if it succeeds, run checks.py and checks/*.py, and update the browser. Inspect structuredContent.checks for failed, stale or changed approvals even when CAD succeeded. Returns errors with line numbers; a headline (OK, OK with N warnings, CHECKS INCOMPLETE, PROBLEMS); each part checked in its print orientation (size, fits build volume, supports, thinnest wall, locations in model coordinates); instances with position, rotation and bounds; a verdict per joint; the plates; parameters; and a 4-view render of the assembly (iso + orthographic front/top/right), plus plate 1 when it looks different. Call after each batch of edits.",
+        "Run model.py, save a version if it succeeds, run checks.py and checks/*.py, and update the browser. Inspect structuredContent.checks for failed, missing or changed design checks even when CAD succeeded. Returns errors with line numbers; a headline (OK, OK with N warnings, CHECKS INCOMPLETE, PROBLEMS); each part checked in its print orientation (size, fits build volume, supports, thinnest wall, locations in model coordinates); instances with position, rotation and bounds; a verdict per joint; the plates; parameters; and a 4-view render of the assembly (iso + orthographic front/top/right), plus plate 1 when it looks different. Call after each batch of edits.",
         {
             summary: z
                 .string()
@@ -281,7 +275,8 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             const p = await call.project(project);
             await ws.activity(user, p.id, "build", summary);
             const outcome = await ws.build(user, p.id, summary, "agent");
-            if (outcome.version?.requirements?.items.length) call.report(outcome.version.requirements);
+            if (outcome.version?.requirements && (outcome.version.requirements.items.length || outcome.version.requirements.changes?.length))
+                call.report(outcome.version.requirements);
             return render ? withRender(formatBuild(outcome), p.id, outcome) : formatBuild(outcome);
         },
     );
@@ -461,7 +456,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
 
     tool(
         "docs",
-        "Reference material: build123d cheat sheet, the infill helpers, FDM printing design rules, silent pitfalls, and how to inspect models. Call without a topic for the index.",
+        "Reference material: build123d cheat sheet, the infill helpers, FDM printing design rules, silent pitfalls, checking designs with checks.py (topic checks), and how to inspect models. Call without a topic for the index.",
         { topic: z.enum(DOC_TOPICS).optional() },
         async ({ topic }) => (topic ? DOCS[topic] : docsIndex()),
     );
@@ -647,7 +642,8 @@ export function formatBuild(outcome: BuildOutcome): string {
     }
     if (result.ok) {
         lines.push(headline(result));
-        if (version?.requirements?.items.length) lines.push(formatRequirements(version.requirements, true));
+        if (version?.requirements && (version.requirements.items.length || version.requirements.changes?.length))
+            lines.push(formatRequirements(version.requirements, true));
         if (version?.profile) lines.push(`Printer: ${version.profile.printer.name} · ${version.profile.material.name} · ${version.profile.nozzle} mm nozzle`);
         lines.push(formatParts(result.parts));
         lines.push(...formatAssembly(result));

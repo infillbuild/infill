@@ -19,7 +19,7 @@ def digest(value):
 
 
 BUILTINS = {"width", "depth", "height", "copies", "min_wall", "plate_count",
-            "no_supports", "fits_printer", "joints", "manual"}
+            "no_supports", "fits_printer", "joints"}
 
 
 def literal_helper(node):

@@ -1,55 +1,34 @@
 import { createHash } from "node:crypto";
 import { evaluateBuiltin, type CheckEvidence } from "@infill/schemas/checks";
-import { checkLabel, type Requirement, type RequirementInput, type RequirementReport, type CheckResult } from "@infill/schemas";
+import { checkLabel, type Requirement, type RequirementInput, type RequirementReport } from "@infill/schemas";
 
-export type Spec = {
-    revision: number;
-    approvals: Record<string, { fingerprint: string; title: string; target?: string }>;
-    reviews: Record<string, { seq: number; verdict: "pass" | "fail" }>;
-};
-export type Declaration = Omit<Requirement, "confirmed">;
-
-export function assess(spec: Spec, seq: number | null, v?: CheckEvidence, previous?: RequirementReport, declarations?: Declaration[]): RequirementReport {
-    const definitions = declarations ?? previous?.items.filter((i) => i.approval !== "removed" && i.approval !== "unverified") ?? [];
-    const incomplete = definitions.some((row) => row.discoveryError);
-    const items: RequirementReport["items"] = definitions.map((row) => {
-        const approval = Object.hasOwn(spec.approvals, row.id) ? spec.approvals[row.id] : undefined;
-        const confirmed = !!approval && approval.fingerprint === row.fingerprint;
-        const item: Requirement = {
-            ...row,
-            confirmed,
-            approval: approval && !confirmed ? "changed" : undefined,
-            previousTarget: approval && !confirmed ? approval.target : undefined,
-        };
-        let result: CheckResult = { status: "pending" };
-        if (v) {
-            const review = Object.hasOwn(spec.reviews, item.id) ? spec.reviews[item.id] : undefined;
-            if (item.check.kind === "manual" && review) {
-                result = review.seq === seq ? { status: review.verdict } : { status: "stale", detail: "Last reviewed on v" + review.seq };
-            } else result = item.execution ?? evaluateBuiltin(item.check, v);
-            const prior = previous?.items.find((p) => p.id === item.id && p.fingerprint === item.fingerprint);
-            if (result.status === "fail" && prior && previous?.seq) {
-                if (prior.result.regressionFrom) result = { ...result, regressionFrom: prior.result.regressionFrom };
-                else if (previous.seq !== seq && prior.result.status === "pass") result = { ...result, regressionFrom: previous.seq };
-            }
+export function assess(
+    revision: number,
+    seq: number,
+    v: CheckEvidence,
+    previous: RequirementReport | undefined,
+    declarations: Requirement[],
+): RequirementReport {
+    const prior = new Map(previous?.items.filter((i) => !i.discoveryError).map((i) => [i.id, i]));
+    const incomplete = declarations.some((i) => i.discoveryError);
+    const changes: NonNullable<RequirementReport["changes"]> = [];
+    const items = declarations.map((item) => {
+        const before = prior.get(item.id);
+        prior.delete(item.id);
+        const result = item.execution ?? evaluateBuiltin(item.check, v);
+        if (before && before.fingerprint !== item.fingerprint) {
+            changes.push({ id: item.id, title: before.title, previousTarget: checkLabel(before.check), kind: "changed" });
+        } else if (result.status === "fail" && before) {
+            const regressionFrom = before.result.status === "pass" ? previous?.seq : before.result.regressionFrom;
+            if (regressionFrom) return { ...item, result: { ...result, regressionFrom } };
         }
         return { ...item, result };
     });
-    for (const [id, approval] of Object.entries(spec.approvals)) {
-        if (!items.some((i) => i.id === id))
-            items.push({
-                id,
-                title: approval.title,
-                confirmed: false,
-                check: { kind: "python" },
-                approval: incomplete ? "unverified" : "removed",
-                previousTarget: approval.target,
-                result: incomplete
-                    ? { status: "inconclusive", detail: "Checks could not finish. This approval is still saved." }
-                    : { status: "stale", detail: "Approved check removed. Review this change." },
-            });
-    }
-    return { revision: spec.revision, seq, items };
+    // Carry a missing definition through interrupted runs. Only complete discovery proves removal.
+    const missing = [...prior.values()].map((i) => ({ id: i.id, title: i.title, previousTarget: checkLabel(i.check) }));
+    for (const c of previous?.changes ?? []) if (c.kind === "unverified" && !items.some((i) => i.id === c.id)) missing.push(c);
+    for (const c of missing) changes.push({ ...c, kind: incomplete ? "unverified" : "removed" });
+    return { revision, seq, items, ...(changes.length ? { changes } : {}) };
 }
 
 // The form writes a regular Python call. Python string literals share JSON's
@@ -66,9 +45,6 @@ export function helper(item: RequirementInput, id: string, prefix = "check") {
     switch (c.kind) {
         case "python":
             throw new Error("Custom checks are edited at their definition");
-        case "manual":
-            method = "manual";
-            break;
         case "joints":
             method = "joints";
             break;
@@ -87,18 +63,26 @@ export function helper(item: RequirementInput, id: string, prefix = "check") {
 }
 export function formatRequirements(report: RequirementReport, compact = false) {
     const { items, seq } = report;
-    if (!items.length) return "No design checks.";
+    const lines: string[] = [];
+    if (report.unbuiltFiles?.length)
+        lines.push(
+            "Unbuilt changes in " +
+                report.unbuiltFiles.join(", ") +
+                ". " +
+                (seq ? "Results describe the last build only." : "No successful build yet.") +
+                " Use view before editing and build before relying on results.",
+        );
     const passed = items.filter((i) => i.result.status === "pass").length;
-    const lines = ["Checks (" + (seq ? "v" + seq : "awaiting build") + ") · " + passed + "/" + items.length + " passed"];
+    lines.push(items.length ? "Checks (v" + seq + ") · " + passed + "/" + items.length + " passed" : "No design checks.");
+    for (const c of report.changes ?? []) lines.push(c.kind.toUpperCase() + " check " + JSON.stringify(c.title) + " · previously " + c.previousTarget);
     for (const i of items) {
         const r = i.result;
-        if (compact && r.status === "pass" && !i.approval) continue;
+        if (compact && r.status === "pass" && !report.changes?.some((c) => c.id === i.id)) continue;
         lines.push(
             [
                 r.status.toUpperCase(),
                 r.regressionFrom ? "regression from v" + r.regressionFrom : "",
-                i.approval ? "[approved check " + i.approval + "]" : i.confirmed ? "" : "[proposed]",
-                i.previousTarget ? "Previously approved " + i.previousTarget : "",
+                "key=" + JSON.stringify(i.id),
                 i.source ? i.source.file + ":" + i.source.line : "",
                 JSON.stringify(i.title),
                 "·",

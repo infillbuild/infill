@@ -21,7 +21,6 @@ const signatures = {
         "copies('Leg', exactly=4)",
         "plate_count(max=1)",
         "joints()",
-        "manual('Verify fit')",
         "at_least(actual, minimum)",
         "at_most(actual, maximum)",
         "equal(actual, expected)",

@@ -2,7 +2,7 @@ import { toast } from "sonner";
 import { useWorkbench } from "../store";
 import { evaluateBuiltin } from "@infill/schemas/checks";
 import { useState } from "react";
-import { Check, CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleX, ClipboardCheck, Pencil, Plus, Trash2 } from "lucide-react";
+import { CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleX, Pencil, Plus, Trash2 } from "lucide-react";
 import {
     checkLabel,
     measurements,
@@ -22,8 +22,6 @@ type Draft = { item?: Row; revision: number; seq: number | null };
 const statuses = {
     pass: [CircleCheck, "Passed", "text-success"],
     fail: [CircleX, "Failed", "text-destructive"],
-    manual: [ClipboardCheck, "Needs review", "text-muted-foreground"],
-    stale: [CircleAlert, "Review again", "text-warning"],
     pending: [CircleDashed, "Awaiting build", "text-muted-foreground"],
     inconclusive: [CircleHelp, "Inconclusive", "text-warning"],
     error: [CircleAlert, "Error", "text-destructive"],
@@ -72,12 +70,24 @@ export function RequirementsTab({
             <div className="flex items-center justify-between gap-1 px-3 pt-3">
                 <h3 className="text-sm font-medium">{draft ? (draft.item ? "Edit check" : "New check") : "Design checks"}</h3>
                 {!historical && !draft && (
-                    <Button size="xs" variant="outline" disabled={busy} onClick={() => open({ revision, seq: version?.seq ?? null })}>
+                    <Button
+                        size="xs"
+                        variant="outline"
+                        disabled={busy || !!report?.unbuiltFiles?.length}
+                        onClick={() => open({ revision, seq: version?.seq ?? null })}
+                    >
                         <Plus /> Add
                     </Button>
                 )}
             </div>
             {historical && <p className="px-3 pt-2 text-muted-foreground">Saved at build time. Return to the latest version to edit.</p>}
+            {!historical && !!report?.unbuiltFiles?.length && <p className="px-3 pt-2 text-warning">Unbuilt edits. Build to update these checks.</p>}
+            {!draft &&
+                report?.changes?.map((c) => (
+                    <p key={c.id} className="px-3 pt-2 text-muted-foreground">
+                        {c.kind === "removed" ? "Removed" : c.kind === "changed" ? "Changed" : "Could not verify"} · {c.title} (previously {c.previousTarget})
+                    </p>
+                ))}
             {!draft && items.length > 0 && (
                 <div className="space-y-2 p-3" aria-live="polite">
                     <div className="flex justify-between text-muted-foreground">
@@ -108,12 +118,12 @@ export function RequirementsTab({
                     save={(item) => submit({ action: "save", id: draft.item?.id, item })}
                 />
             )}
-            {!items.length && !draft && (
+            {!items.length && !draft && !report?.unbuiltFiles?.length && (
                 <div className="space-y-3 p-3 text-muted-foreground">
                     {historical ? (
                         <p>No checks saved with this build.</p>
                     ) : (
-                        <p>Ask your agent to add a check, or use Add to set a limit or record a fit test. Checks run on each build.</p>
+                        <p>Tell your agent what needs to fit, or use Add to set a limit. Checks run automatically on every build.</p>
                     )}
                 </div>
             )}
@@ -122,28 +132,25 @@ export function RequirementsTab({
                     const { result: r, check: c, id } = i;
                     const [Icon, label, color] = statuses[r.status];
                     const unit = c.kind === "measure" ? measurements[c.metric].unit : "";
-                    const editable = !historical && i.approval !== "unverified";
+                    const editable = !historical && !report?.unbuiltFiles?.length;
                     return (
                         <div key={id} className="flex items-start gap-2 border-t p-3">
                             <Icon aria-label={label} className={"mt-0.5 size-4 shrink-0 " + color} />
                             <div className="min-w-0 flex-1 space-y-1 wrap-anywhere">
                                 <div className="font-medium">{i.title}</div>
-                                {c.kind !== "python" && c.kind !== "manual" && checkLabel(c) !== i.title && (
-                                    <div className="text-muted-foreground">{checkLabel(c)}</div>
-                                )}
-                                {i.previousTarget && <p className="text-warning">Previously approved · {i.previousTarget}</p>}
+                                {c.kind !== "python" && checkLabel(c) !== i.title && <div className="text-muted-foreground">{checkLabel(c)}</div>}
                                 <div className={color}>
                                     {label}
                                     {r.actual != null && " · " + Number(r.actual.toPrecision(8)) + " " + unit}
                                     {r.detail && " · " + (r.status === "error" && !codeOpen ? "Ask your agent to review this check." : r.detail)}
                                 </div>
-                                {(["fail", "error", "inconclusive"].includes(r.status) || i.approval) && (
+                                {["fail", "error", "inconclusive"].includes(r.status) && (
                                     <Button
                                         size="xs"
                                         variant="outline"
                                         title="Copy a request to paste into your agent"
                                         onClick={async () => {
-                                            const message = `Please investigate the check ${JSON.stringify(i.title)} in Infill project ${projectId} on v${version?.seq}. Use get_project and list_checks to compare with the latest version, preserve approved targets, and verify the result with a build.`;
+                                            const message = `Please investigate the check ${JSON.stringify(i.title)} in Infill project ${projectId} on v${version?.seq}. Use get_project and list_checks to compare with the latest version, preserve the requested limits, and verify the result with a build.`;
                                             try {
                                                 await navigator.clipboard.writeText(message);
                                                 toast.success("Copied. Paste this request into your agent.");
@@ -161,46 +168,6 @@ export function RequirementsTab({
                                         {i.source.file} · {i.source.line}
                                     </Button>
                                 )}
-                                {i.approval === "removed" && editable && (
-                                    <Button size="xs" variant="outline" disabled={busy} onClick={() => submit({ action: "remove", id })}>
-                                        Accept removal
-                                    </Button>
-                                )}
-                                {!i.confirmed && i.approval !== "removed" && i.approval !== "unverified" && r.status !== "error" && (
-                                    <div className="flex items-center gap-2 text-muted-foreground">
-                                        {i.approval === "changed" ? "Approved check changed" : "Proposed check"}
-                                        {editable && (
-                                            <Button size="xs" variant="outline" disabled={busy} onClick={() => submit({ action: "confirm", id })}>
-                                                <Check /> Confirm
-                                            </Button>
-                                        )}
-                                    </div>
-                                )}
-                                {editable && c.kind === "manual" && version && (
-                                    <div className="flex gap-1 pt-1">
-                                        {(["pass", "fail"] as const).map((v) => (
-                                            <Button
-                                                key={v}
-                                                size="xs"
-                                                variant="outline"
-                                                disabled={busy || r.status === v}
-                                                onClick={() => submit({ action: "review", id, seq: version.seq, verdict: v })}
-                                            >
-                                                {v === "pass" ? "Pass" : "Fail"}
-                                            </Button>
-                                        ))}
-                                        {(r.status === "pass" || r.status === "fail") && (
-                                            <Button
-                                                size="xs"
-                                                variant="ghost"
-                                                disabled={busy}
-                                                onClick={() => submit({ action: "review", id, seq: version.seq, verdict: null })}
-                                            >
-                                                Clear
-                                            </Button>
-                                        )}
-                                    </div>
-                                )}
                                 {editable && removing === id && (
                                     <div className="flex gap-1">
                                         <Button variant="destructive" size="xs" disabled={busy} onClick={() => submit({ action: "remove", id })}>
@@ -212,7 +179,7 @@ export function RequirementsTab({
                                     </div>
                                 )}
                             </div>
-                            {editable && i.approval !== "removed" && c.kind !== "python" && (!i.source || i.source.expression) && (
+                            {editable && c.kind !== "python" && (!i.source || i.source.expression) && (
                                 <div className="flex text-muted-foreground">
                                     <Button
                                         size="icon-xs"
@@ -236,7 +203,7 @@ export function RequirementsTab({
 }
 
 const field = "mt-1 block h-8 w-full min-w-0 border bg-background px-2 text-xs text-foreground focus-visible:outline-ring";
-type Metric = keyof typeof measurements | keyof typeof rules | "manual";
+type Metric = keyof typeof measurements | keyof typeof rules;
 function metricOf(check?: RequirementCheck): Metric {
     if (!check || check.kind === "python") return "width";
     if (check.kind === "measure") return check.metric;
@@ -267,7 +234,7 @@ function RequirementForm({
     const [op, setOp] = useState(initial?.op ?? "lte");
     const [value, setValue] = useState(initial ? String(initial.value) : "");
     const [tolerance, setTolerance] = useState(initial?.op === "eq" ? String(initial.tolerance) : metric === "copies" || metric === "plates" ? "0" : "0.1");
-    const scoped = metric !== "plates" && metric !== "joints" && metric !== "manual";
+    const scoped = metric !== "plates" && metric !== "joints";
     const parts = version?.parts.map((p) => p.name) ?? [];
     const numeric = metric in measurements;
     const unit = numeric ? measurements[metric as keyof typeof measurements].unit : "";
@@ -275,8 +242,6 @@ function RequirementForm({
         const scope = part ? { part } : {};
         const target = op === "eq" ? { op, value: Number(value), tolerance: Number(tolerance) } : { op, value: Number(value) };
         switch (metric) {
-            case "manual":
-                return { kind: "manual" };
             case "joints":
                 return { kind: "joints" };
             case "supports":
@@ -291,11 +256,7 @@ function RequirementForm({
     const check = definition();
     const preview = version ? evaluateBuiltin(check, version) : undefined;
     const current = preview?.actual;
-    const fallback = numeric
-        ? measurements[metric as keyof typeof measurements].label
-        : metric === "manual"
-          ? "Manual review"
-          : rules[metric as keyof typeof rules];
+    const fallback = numeric ? measurements[metric as keyof typeof measurements].label : rules[metric as keyof typeof rules];
     return (
         <form
             className="my-2 space-y-3 border-y bg-muted/25 p-3"
@@ -327,7 +288,6 @@ function RequirementForm({
                             {label}
                         </option>
                     ))}
-                    <option value="manual">Manual review</option>
                 </select>
             </label>
             {scoped && (
@@ -400,7 +360,7 @@ function RequirementForm({
                     )}
                 </div>
             )}
-            {preview && metric !== "manual" && (!numeric || value || preview.detail) && (
+            {preview && (!numeric || value || preview.detail) && (
                 <p aria-live="polite" className={statuses[preview.status][2]}>
                     {preview.status === "pass" ? "Passes on this version" : preview.status === "fail" ? "Fails on this version" : statuses[preview.status][1]}
                     {preview.detail && " · " + preview.detail}
@@ -409,26 +369,16 @@ function RequirementForm({
             {scoped && part && ["width", "depth", "height"].includes(metric) && (
                 <p className="text-muted-foreground">Measured in the part’s own axes before placement.</p>
             )}
-            {metric === "manual" && (
-                <p className="text-muted-foreground">Mark pass or fail after reviewing the saved version. Each new version needs a fresh review.</p>
-            )}
             <label className="block">
-                {metric === "manual" ? "What needs checking?" : "Name (optional)"}
-                <input
-                    className={field}
-                    maxLength={200}
-                    required={metric === "manual"}
-                    value={title}
-                    placeholder={metric === "manual" ? "e.g. Fits the actual handle" : fallback}
-                    onChange={(e) => setTitle(e.target.value)}
-                />
+                Name (optional)
+                <input className={field} maxLength={200} value={title} placeholder={fallback} onChange={(e) => setTitle(e.target.value)} />
             </label>
             <div className="flex justify-end gap-1">
                 <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={cancel}>
                     Cancel
                 </Button>
-                <Button type="submit" size="sm" disabled={busy || (metric === "manual" && !title.trim())}>
-                    {item ? (item.confirmed ? "Save" : "Save & confirm") : "Add check"}
+                <Button type="submit" size="sm" disabled={busy}>
+                    {item ? "Save" : "Add check"}
                 </Button>
             </div>
         </form>

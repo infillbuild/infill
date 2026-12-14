@@ -1,4 +1,3 @@
-import type { Spec } from "./requirements.ts";
 import {
     profileKey,
     type BuildChecks,
@@ -264,31 +263,6 @@ export class Store {
     }
 
     // -- versions -------------------------------------------------------------
-
-    async spec(projectId: string): Promise<Spec> {
-        const row = await this.db.selectFrom("projects").select("requirements").where("id", "=", projectId).executeTakeFirstOrThrow();
-        return { revision: 0, reviews: {}, approvals: {}, ...(row.requirements ? JSON.parse(row.requirements) : {}) };
-    }
-
-    async saveSpec(projectId: string, spec: Spec, change?: { userId: string; text: string }, update?: Record<string, string>) {
-        await this.db.transaction().execute(async (trx) => {
-            await trx
-                .updateTable("projects")
-                .set({ requirements: JSON.stringify(spec) })
-                .where("id", "=", projectId)
-                .execute();
-            if (change && update) {
-                for (const [path, content] of Object.entries(update)) await this.putFile(projectId, path, content, trx);
-                await this.setLastEdit(projectId, "user", change.userId, trx);
-                await trx
-                    .updateTable("projects")
-                    .set({ revision: sql<number>`revision + 1` })
-                    .where("id", "=", projectId)
-                    .execute();
-            }
-            if (change) await this.addChange(projectId, change.userId, update ? "code" : "requirements", change.text, trx);
-        });
-    }
 
     /**
      * The mesh goes first, then the version that points at it: if the version fails, the mesh is left for the next one

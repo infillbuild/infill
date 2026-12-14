@@ -8,7 +8,7 @@ import { Migrator, type Migration } from "kysely/migration";
 import type { BlobStore } from "./blobs.ts";
 
 export type Author = "agent" | "user";
-export type ChangeKind = "param" | "code" | "revert" | "takeover" | "profile" | "rename" | "requirements";
+export type ChangeKind = "param" | "code" | "revert" | "takeover" | "profile" | "rename";
 
 /** Our tables. Better Auth's (`user`, `session`, …) live in the same database and are Better Auth's to read and write. */
 export interface Database {
@@ -22,7 +22,6 @@ export interface Database {
         /** Who changed the files last, as which user and when: the edit lock. */
         revision: Generated<number>;
         build_status: string | null;
-        requirements: string | null;
         last_edit_by: Author | null;
         last_edit_user_id: string | null;
         last_edit_at: string | null;
@@ -234,11 +233,6 @@ export const migrations = (blobs: BlobStore): Record<string, Migration> => ({
                 await trx.schema.alterTable("tool_calls").addColumn("payload_expires_at", "text").execute();
                 await trx.schema.createIndex("tool_calls_expiry").on("tool_calls").column("payload_expires_at").execute();
             });
-        },
-    },
-    "0006_requirements": {
-        async up(db: Kysely<any>) {
-            await db.schema.alterTable("projects").addColumn("requirements", "text").execute();
         },
     },
 });

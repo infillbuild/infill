@@ -1,6 +1,6 @@
 // Reference material served by the `docs` MCP tool. Code examples are executed by scripts/check-docs.ts.
 
-export const DOC_TOPICS = ["model", "orientation", "joints", "build123d", "infill", "printing", "pitfalls", "inspection"] as const;
+export const DOC_TOPICS = ["model", "orientation", "joints", "build123d", "infill", "printing", "pitfalls", "checks", "inspection"] as const;
 export type DocTopic = (typeof DOC_TOPICS)[number];
 
 export const DOCS: Record<DocTopic, string> = {
@@ -252,30 +252,55 @@ Assembly
 7. Fillet radius too large for the adjacent faces raises "Failed creating a fillet"; use a smaller radius or fillet fewer edges.
 `,
 
+    checks: `# Design checks before printing
+
+Capture lasting requirements without asking the user to write code. For a tray under a shelf with 45 mm of clearance, constrain its overall height. For a quick concept sketch, use the normal build report and skip persistent checks. For an existing project, read get_project, list_checks and the relevant source before editing. Keep existing limits and keys unless the user changes them. If a new request would violate a limit, explain the conflict and offer a fitting alternative. Never relax a limit just to get a pass.
+
+## Authoring
+Pass Python text as checks to create_project, or use create, insert and str_replace with the current revision, then build. Infill discovers checks.py and Python files under checks/ except __init__.py. Every script imports what it uses. Keep shared modules outside checks/. Use one top-level literal helper per line for visual editing. Give each check a unique, stable key (1–64 characters, e.g. "shelf-height") and a short, single-line description. Avoid the reserved infill: prefix and __proto__, constructor and prototype. Keep a key stable across builds, including after a title edit. Each build runs all checks automatically.
+
+For example, this plate must fit a 120 × 60 mm recess and needs two mounting holes 60 mm apart. The outer dimensions include the whole assembled design.
+
+\`\`\`python
+from infill import check
+
+check.width(max=120, description="Fits the recess width", key="recess-width")
+check.depth(max=60, description="Fits the recess depth", key="recess-depth")
+check.fits_printer(key="printer")
+\`\`\`
+
+## Helpers
+- width, depth and height use X, Y and Z in mm. With no part, they measure the placed assembly. Pass a part name first to measure its own axes before placement, e.g. check.height("Base", exactly=5, tolerance=0.2). The outside width of a holder cannot establish its usable opening.
+- min_wall uses sampled thickness in mm, e.g. check.min_wall(1.6) for the whole design or check.min_wall("Base", min=1.6). This is an estimate.
+- copies counts assembled instances excluding spares, e.g. check.copies("Leg", exactly=4). plate_count measures the whole layout, e.g. check.plate_count(max=1). Use whole numbers for counts.
+- Each measurement takes one of min, max or exactly. Optional tolerance applies only to exactly, defaults to zero and allows that much deviation on either side.
+- fits_printer() checks each part in print orientation. no_supports() requires no estimated supports, even optional ones. Both accept an optional part name. joints() requires every declared joint to pass. Missing parts, absent joints and incomplete evidence can be inconclusive.
+- Every helper accepts description and key. For custom functions, give the description as the first decorator argument.
+
+## Custom geometry
+For spacing, openings or clearances, measure the built shapes against independent targets. Avoid assertions on the same parameters used to construct the model. Here the plate is called Base and the mounting holes run along Z. This can live in checks/mounts.py.
+
+\`\`\`python
+from infill import check
+
+@check("Two mounting holes on 60 mm centers", key="mounts")
+def mounts(design):
+    holes = design.find_holes(design.parts["Base"], diameter=3.4, axis="Z")
+    check.equal(len(holes), 2)
+    check.close((holes[0] - holes[1]).length, 60, tolerance=0.2)
+\`\`\`
+
+Each callback receives its own copy of design.parts (names to modeled shapes), design.instances (names to placed shapes) and design.assembly. find_holes(shape, diameter=None, axis=None, tolerance=0.001) returns centers of full cylindrical bores in shape coordinates, ordered by X, Y, Z. Filter by X, Y or Z. Slots and partial bores need other measurements. Use assertions with a useful message, return a boolean or use check.equal(actual, expected), close(actual, expected, tolerance=0.001), at_least(actual, minimum) and at_most(actual, maximum).
+
+## Interpreting results
+Read the build summary and list_checks(project) before reporting success. A saved model can fail a check. If unbuiltFiles is present, read those files and build the intended revision first. list_checks(project, version=N) reads a saved snapshot. In structuredContent.checks, inspect items, result.status, actual, detail, regressionFrom, source and changes. Report changed or missing constraints. A discovery error can leave checks unverified. Repair the error and rebuild before inferring deletion.
+
+On failure, adjust the design, rebuild and verify. If evidence is inconclusive, use query or a section render to investigate. Explain what geometry cannot prove, such as the feel of a printed snap fit. Keep that uncertainty in your response. All project checks must run automatically before printing.
+`,
+
     inspection: `# Checking your work
 
-Infill discovers optional checks.py and checks/*.py on each successful build. Pass checks.py source as checks to create_project or edit these files like model.py. Each file imports the helpers it uses. Put shared support modules outside checks/. Start with simple literal calls, one per statement, so people can adjust them visually. Give repeated checks unique stable key= values. Examples:
-
-    from infill import check
-    check.height(max=100, description="Fits below shelf", key="shelf")
-    check.width("Lid", exactly=63, tolerance=0.2)
-    check.min_wall(1.6)
-    check.plate_count(max=1)
-    check.no_supports()
-    check.fits_printer()
-    check.joints()
-    check.copies("Leg", exactly=4)
-    check.manual("Try with the real phone")
-
-Use width/depth/height for X/Y/Z in mm, assembly axes or part-local axes. min_wall uses sampled thickness. Copies exclude spares. no_supports requires none, even optional. For custom checks measure the resulting shapes independently:
-
-    @check("Mounting holes align", key="mounts")
-    def mounts(design):
-        holes = design.find_holes(design.parts["Base"], diameter=3.4, axis="Z")
-        check.equal(len(holes), 2)
-        check.close((holes[0] - holes[1]).length, 60, tolerance=0.2)
-
-Each function gets its own copy. Access design.parts by part name, design.instances by placed name, or design.assembly. find_holes returns centers of full cylindrical bores ordered by X, Y, Z. Assert, use check.equal, close, at_most, at_least, or return a boolean. Missing data is inconclusive or an error. Read list_checks(project) for live reviews and results or pass version for the original snapshot. If discovery is incomplete, fix the reported error and rebuild before drawing conclusions about unverified approvals. Fix the geometry instead of weakening checks.
+See docs(topic="checks") for persistent design constraints, checks.py and custom geometry assertions.
 
 - build(summary) returns the checks (per part in print orientation, instances, joints, plates) and a 4-view render of the assembly, plus plate 1 when it looks different.
 - render(layout="plates", plate=1, overhangs=true) shows a plate as it prints, with unsupported overhangs in red. render(layout="assembled") (the default) shows the assembly. zoom=2 renders twice as close around the middle (plates are packed around their center).
@@ -308,6 +333,7 @@ export function docsIndex(): string {
         "- infill: param, clearance, profile, interference, distance",
         "- printing: FDM design rules (walls, overhangs, holes, fits, first layer)",
         "- pitfalls: build123d mistakes that fail silently",
+        "- checks: design constraints, checks.py helpers, custom geometry and interpreting list_checks",
         "- inspection: how to verify a model with build, render and query",
     ].join("\n");
 }

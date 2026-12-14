@@ -87,7 +87,8 @@ const slideBox = fs.readFileSync(path.join(root, "examples/slide_box.py"), "utf8
 
 // Reference tools
 await call("get_printer_profile", { project: undefined }, { includes: ["Clearance per side"] });
-await call("docs", {}, { includes: ["pitfalls"] });
+await call("docs", {}, { includes: ["pitfalls", "checks.py"] });
+await call("docs", { topic: "checks" }, { includes: ["check.width", "@check", "list_checks", "unbuiltFiles"] });
 await call("docs", { topic: "printing" }, { includes: ["Overhangs"] });
 await call("docs", { topic: "joints" }, { includes: ["hinge", "right-hand rule"] });
 check("2025-era handshake", client.getNegotiatedProtocolVersion()?.startsWith("2025-") ?? false, client.getNegotiatedProtocolVersion() ?? "none");
@@ -220,17 +221,33 @@ const reverted = await rest("POST", `/api/projects/${projectId}/revert`, { versi
 check("user revert", reverted.status === 200 && reverted.json?.version === 6, reverted.json);
 await call("view", { view_range: [13, 13] }, { includes: ["since_last", "reverted the files to v2 → v6", 'param("height", 18.0'] });
 
+const example = instructions.match(/from infill import check\ncheck\.width\(.*\)/)?.[0];
+if (!example) throw new Error("Missing standalone check in MCP instructions");
 const boxed = await call(
     "create_project",
     {
         name: "Smoke test box",
         model: box,
-        checks: "from infill import check\ncheck.manual('Try the lid')\n@check('Solid lid')\ndef solid(design):\n    check.equal(len(design.parts['Lid'].solids()), 1)",
+        checks: example + "\n@check('Solid lid')\ndef solid(design):\n    check.equal(len(design.parts['Lid'].solids()), 1)",
     },
-    { images: 1, includes: ["Box", "Lid", "Try the lid"] },
+    { images: 1, includes: ["Box", "Lid", "2/2 passed"] },
 );
 project = boxed.match(/\(id: ([^)]+)\)/)?.[1] ?? "";
-await call("list_checks", {}, { includes: ["Solid lid", "1/2 passed"] });
+await call("list_checks", {}, { includes: ["Solid lid", "2/2 passed", "Fits shelf"] });
+const initial = (await rest("GET", `/api/projects/${project}`)).json;
+check("handshake example is visually editable", initial.requirements.items[0].source.expression === example.split("\n")[1]);
+await call("str_replace", { revision: 0, old_str: 'param("length", 80.0', new_str: 'param("length", 130.0' });
+await call("list_checks", {}, { includes: ["Unbuilt changes in model.py", "v1"] });
+const pending = await client.callTool({ name: "list_checks", arguments: { project } });
+check(
+    "structured check results identify unbuilt files",
+    JSON.stringify((pending.structuredContent?.checks as { unbuiltFiles?: string[] })?.unbuiltFiles) === '["model.py"]',
+);
+await call("get_project", {}, { includes: ["Unbuilt changes in model.py"] });
+await call("build", { summary: "Wider box", render: false }, { includes: ["FAIL regression from v1", "1/2 passed"] });
+await call("list_checks", { version: 1 }, { includes: ["2/2 passed"], excludes: ["Unbuilt"] });
+await call("str_replace", { revision: 1, old_str: 'param("length", 130.0', new_str: 'param("length", 80.0' });
+await call("build", { summary: "Fits shelf", render: false }, { includes: ["2/2 passed"], excludes: ["regression from"] });
 await call(
     "query",
     {

@@ -17,7 +17,7 @@ def model():
 check.width("Body", max=50)  # keep comment
 check.min_wall(1.6)
 check.no_supports()
-check.manual("Check actual fit")
+check.height(max=6)
 """
         self.files["checks/fit.py"] = """from infill import check
 from build123d import Pos
@@ -51,7 +51,7 @@ expected = 20
         self.assertEqual(results[0]["execution"]["status"], "error")
         self.assertEqual(results[1]["source"]["file"], "checks/more.py")
 
-    def test_only_executable_changes_invalidate_custom_approval(self):
+    def test_only_executable_changes_change_custom_fingerprint(self):
         code = """from infill import check
 from limits import limit
 
@@ -81,7 +81,7 @@ def bounds(design):
                 self.files["checks.py"] = f"""from infill import check
 check.height(max=4)
 {expression}
-check.manual("Not reached")
+check.depth(max=40)
 """
                 self.files["checks/other.py"] = """from infill import check
 @check("Error in body")

@@ -31,7 +31,6 @@ export function Inspector({
 }) {
     const report = inspect.viewingSeq ? inspect.version?.requirements : inspect.project.requirements;
     const failed = report?.items.filter((i) => i.result.status === "fail" || i.result.status === "error").length ?? 0;
-    const proposed = report?.items.some((i) => !i.confirmed);
     return (
         <>
             <div className="border-b p-2">
@@ -44,8 +43,6 @@ export function Inspector({
                                 <span className="text-destructive" aria-label={failed + " need attention"}>
                                     {failed}
                                 </span>
-                            ) : proposed ? (
-                                <span className="size-1.5 rounded-full bg-brand" aria-label="New proposals" />
                             ) : null}
                         </TabsTrigger>
                         {/* The version on screen lives on the tab that shows and changes versions. */}

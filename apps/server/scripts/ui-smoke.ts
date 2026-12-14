@@ -101,13 +101,17 @@ try {
         await page.getByText("1 of 1 passed").waitFor({ timeout: 5000 });
         await page.getByRole("button", { name: "Remove Fits shelf" }).click();
         await page.getByRole("button", { name: "Remove check" }).click();
-        await page.getByText("Ask your agent", { exact: false }).first().waitFor({ timeout: 5000 });
+        await page.getByText("Tell your agent", { exact: false }).first().waitFor({ timeout: 5000 });
         const revision = (await rest("GET", `/api/projects/${projectId}`)).revision;
-        await callText("create", { project: projectId, revision, path: "checks.py", file_text: "from infill import check\ncheck.manual('Try a real screw')" });
-        await callText("build", { project: projectId, render: false, summary: "Manual check" });
-        await page.getByRole("button", { name: "Confirm", exact: true }).click({ timeout: 5000 });
-        await page.getByText("Proposed check").waitFor({ state: "hidden" });
-        await page.getByRole("button", { name: "Pass", exact: true }).click();
+        await callText("create", {
+            project: projectId,
+            revision,
+            path: "checks.py",
+            file_text: "from infill import check\ncheck.width(max=120, description='Fits shelf', key='shelf-width')",
+        });
+        await page.getByText("Unbuilt edits.", { exact: false }).first().waitFor({ timeout: 5000 });
+        await callText("build", { project: projectId, render: false, summary: "Shelf limit" });
+        await page.getByRole("button", { name: "Edit Fits shelf" }).waitFor({ timeout: 5000 });
         await page.getByText("1 of 1 passed").waitFor({ timeout: 5000 });
         await page.getByRole("tab", { name: "Inspect", exact: true }).click();
     });

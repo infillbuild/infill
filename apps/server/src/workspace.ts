@@ -1,7 +1,8 @@
-import { assess, helperFingerprint, helper, type Declaration, type Spec } from "./requirements.ts";
+import { assess, helperFingerprint, helper } from "./requirements.ts";
 import { isDeepStrictEqual } from "node:util";
 import {
-    checkLabel,
+    type Requirement,
+    type RequirementReport,
     type RequirementAction,
     DEFAULT_PROFILE,
     MATERIALS,
@@ -152,22 +153,22 @@ export class Workspace {
     }
 
     async detail(projectId: string): Promise<ProjectDetail> {
-        const [project, files, editLock, printer, state, spec] = await Promise.all([
+        const [project, files, editLock, printer, state] = await Promise.all([
             this.store.getProject(projectId),
             this.files(projectId),
             this.editLock(projectId),
             this.store.projectPrinter(projectId),
             this.store.workingState(projectId),
-            this.store.spec(projectId),
         ]);
         if (!project || !printer) throw new NotFoundError(`No project "${projectId}".`);
-        const versions = project.latestVersion ? [await this.versionSummary(projectId, project.latestVersion)] : [];
+        const latest = project.latestVersion ? await this.version(projectId, project.latestVersion) : null;
+        const versions = latest ? [summaryOf(latest)] : [];
         return {
             ...project,
             ...state,
             files,
             versions,
-            requirements: assess(spec, project.latestVersion, versions[0], versions[0]?.requirements),
+            requirements: workingReport(latest, files, state.revision),
             editLock,
             profile: makeProfile(printer.printer, printer.material),
         };
@@ -178,8 +179,8 @@ export class Workspace {
             const v = await this.version(projectId, seq);
             return v.requirements ?? { revision: 0, seq, items: [] };
         }
-        const [spec, version] = await Promise.all([this.store.spec(projectId), this.latestVersion(projectId)]);
-        return assess(spec, version?.seq ?? null, version ?? undefined, version?.requirements);
+        const [latest, files, state] = await Promise.all([this.latestVersion(projectId), this.files(projectId), this.store.workingState(projectId)]);
+        return workingReport(latest, files, state.revision);
     }
 
     // Definition edits write the same files as agents do. A stale source span
@@ -187,75 +188,47 @@ export class Workspace {
     editRequirements(user: User, projectId: string, revision: number, version: number | null, change: RequirementAction) {
         return this.withLock(projectId, async () => {
             const input = await this.withFiles(projectId, async () => {
-                const spec = await this.store.spec(projectId);
+                await this.requireRevision(projectId, revision, "user");
                 const latest = await this.latestVersion(projectId);
-                if (spec.revision !== revision || (latest?.seq ?? null) !== version)
-                    throw new RevisionConflictError("Checks or the model changed. Review the latest version.");
-                const report = assess(spec, version, latest ?? undefined, latest?.requirements);
-                const item = report.items.find((i) => i.id === change.id);
+                if ((latest?.seq ?? null) !== version) throw new RevisionConflictError("Checks or the model changed. Review the latest version.");
+                const item = latest?.requirements?.items.find((i) => i.id === change.id);
                 if (change.id && !item) throw new NotFoundError("Check no longer exists.");
-                if (item?.approval === "unverified" || item?.discoveryError) throw new UserFacingError("Rebuild successfully before changing this check.");
+                if (item?.discoveryError) throw new UserFacingError("Rebuild successfully before changing this check.");
                 const id = item?.id ?? newId();
-                let text: string;
-                let update: Record<string, string> | undefined;
-                if (change.action === "review") {
-                    if (!item || item.check.kind !== "manual" || change.seq !== version)
-                        throw new UserFacingError("Review a manual check on the current version.");
-                    if (change.verdict) spec.reviews[id] = { seq: change.seq, verdict: change.verdict };
-                    else delete spec.reviews[id];
-                    text = item.title + " · v" + version + " · " + (change.verdict ?? "review cleared");
-                } else if (change.action === "confirm") {
-                    if (!item?.fingerprint || item.execution?.status === "error") throw new UserFacingError("Resolve this check before confirming.");
-                    spec.approvals[id] = { fingerprint: item.fingerprint, title: item.title, target: checkLabel(item.check) };
-                    text = "Confirmed " + item.title;
-                } else if (change.action === "remove" && item?.approval === "removed") {
-                    delete spec.approvals[id];
-                    delete spec.reviews[id];
-                    text = "Accepted removal of " + item.title;
-                } else {
-                    await this.assertUnlocked(projectId);
-                    if (latest && (await this.hasUnbuiltEdits(projectId))) throw new RevisionConflictError("Build the pending changes before editing checks.");
-                    if (change.action === "save" && change.item.check.kind === "python")
-                        throw new UserFacingError("Custom checks must be edited in their file.");
-                    const files = await this.files(projectId);
-                    const file = item?.source?.file ?? "checks.py";
-                    let source = files[file] ?? "from infill import check\n";
-                    const replacement =
-                        change.action === "save" ? helper(change.item, id, item?.source?.expression?.startsWith("infill.") ? "infill.check" : "check") : "";
-                    if (item?.source) {
-                        const { expression, line } = item.source;
-                        if (!expression) throw new UserFacingError("Your agent can change this custom check.");
-                        const offset = source
-                            .split("\n")
-                            .slice(0, line - 1)
-                            .reduce((n, l) => n + l.length + 1, 0);
-                        if (!source.startsWith(expression, offset)) throw new RevisionConflictError("Check source changed. Rebuild before editing.");
-                        source = source.slice(0, offset) + replacement + source.slice(offset + expression.length);
-                    } else if (replacement) {
-                        if (!/^from infill import check\s*$/m.test(source)) source += "\nfrom infill import check\n";
-                        source += "\n" + replacement + "\n";
-                    }
-                    update = { [file]: source };
-                    delete spec.reviews[id];
-                    delete spec.approvals[id];
-                    if (change.action === "save")
-                        spec.approvals[id] = { title: change.item.title, fingerprint: helperFingerprint(change.item), target: checkLabel(change.item.check) };
-                    text = change.action === "save" ? "Saved " + change.item.title : "Removed " + item?.title;
+                await this.assertUnlocked(projectId);
+                if (latest && (await this.hasUnbuiltEdits(projectId))) throw new RevisionConflictError("Build the pending changes before editing checks.");
+                if (change.action === "save" && change.item.check.kind === "python") throw new UserFacingError("Custom checks must be edited in their file.");
+                const files = await this.files(projectId);
+                const file = item?.source?.file ?? "checks.py";
+                let source = files[file] ?? "from infill import check\n";
+                const replacement =
+                    change.action === "save" ? helper(change.item, id, item?.source?.expression?.startsWith("infill.") ? "infill.check" : "check") : "";
+                if (item?.source) {
+                    const { expression, line } = item.source;
+                    if (!expression) throw new UserFacingError("Your agent can change this custom check.");
+                    const offset = source
+                        .split("\n")
+                        .slice(0, line - 1)
+                        .reduce((n, l) => n + l.length + 1, 0);
+                    if (!source.startsWith(expression, offset)) throw new RevisionConflictError("Check source changed. Rebuild before editing.");
+                    source = source.slice(0, offset) + replacement + source.slice(offset + expression.length);
+                } else if (replacement) {
+                    if (!/^from infill import check\s*$/m.test(source)) source += "\nfrom infill import check\n";
+                    source += "\n" + replacement + "\n";
                 }
-                spec.revision++;
-                await this.store.saveSpec(projectId, spec, { userId: user.id, text: text + ". See list_checks for current targets." }, update);
-                if (update) this.clearUndo(projectId);
+                const text = change.action === "save" ? "Saved check " + change.item.title : "Removed check " + item?.title;
+                await this.store.commitFiles(projectId, { [file]: source }, "user", user.id, false, text + ". See list_checks for current targets.");
+                this.clearUndo(projectId);
                 events.emit({ type: "project.changed", projectId }, await this.audience(projectId));
-                return update ? this.capture(projectId) : null;
+                return this.capture(projectId);
             });
-            if (input) await this.buildNow(input, "Updated design checks", "user");
+            await this.buildNow(input, "Updated design checks", "user");
             return this.requirements(projectId);
         });
     }
 
     async versionSummary(projectId: string, seq: number) {
-        const { files: _files, overrides: _overrides, geometryDigest: _digest, savedPlates: _plates, ...summary } = await this.version(projectId, seq);
-        return summary;
+        return summaryOf(await this.version(projectId, seq));
     }
 
     private async requireRevision(projectId: string, expected: number, author: Author = "agent") {
@@ -524,8 +497,7 @@ export class Workspace {
 
     private async unbuiltPaths(projectId: string): Promise<string[]> {
         const [latest, files] = await Promise.all([this.latestVersion(projectId), this.store.getFiles(projectId)]);
-        const base = latest?.files ?? {};
-        return [...new Set([...Object.keys(files), ...Object.keys(base)])].filter((p) => files[p] !== base[p]).sort();
+        return changedFiles(files, latest?.files ?? {});
     }
 
     private async assertUnlocked(projectId: string): Promise<void> {
@@ -791,7 +763,7 @@ export class Workspace {
     /** Call with the file queue held. All inputs are detached from the working files. */
     private async capture(projectId: string) {
         const [files, profile, { revision }] = await Promise.all([this.files(projectId), this.projectProfile(projectId), this.store.workingState(projectId)]);
-        return { projectId, files, profile, revision, spec: await this.store.spec(projectId) };
+        return { projectId, files, profile, revision };
     }
 
     private async buildNow(input: Awaited<ReturnType<Workspace["capture"]>>, summary: string, author: Author): Promise<BuildOutcome> {
@@ -803,7 +775,7 @@ export class Workspace {
         try {
             const deadline = performance.now() + config.buildTimeoutMs;
             const result = await this.geometry.build(projectId, files, {}, profile);
-            outcome = await this.saveBuild(projectId, summary, author, files, profile, result, input.spec, deadline);
+            outcome = await this.saveBuild(projectId, summary, author, files, profile, result, revision, deadline);
             if (!outcome.version || outcome.unchanged)
                 await this.store.setBuildStatus(
                     projectId,
@@ -830,7 +802,7 @@ export class Workspace {
         files: Record<string, string>,
         profile: PrinterProfile,
         result: WorkerBuildResult,
-        spec: Spec,
+        revision: number,
         deadline: number,
     ): Promise<BuildOutcome> {
         if (!result.ok || !result.mesh) {
@@ -840,7 +812,7 @@ export class Workspace {
         if (!result.geometryDigest) throw new UserFacingError("The geometry worker is out of date. Update it before building.");
         const latest = await this.latestVersion(projectId);
         const hasChecks = Object.keys(files).some((p) => p === "checks.py" || (p.startsWith("checks/") && p.endsWith(".py")));
-        let declarations: Declaration[] = [];
+        let declarations: Requirement[] = [];
         if (hasChecks) {
             try {
                 declarations = await this.geometry.checks(projectId, files, profile, result.geometryDigest, deadline);
@@ -857,13 +829,11 @@ export class Workspace {
                 ];
             }
         }
-        const report = assess(spec, (latest?.seq ?? 0) + 1, result, latest?.requirements, declarations);
+        const report = assess(revision, (latest?.seq ?? 0) + 1, result, latest?.requirements, declarations);
         if (
             latest &&
             isDeepStrictEqual(
-                latest.requirements?.items
-                    .filter((i) => i.approval !== "removed" && i.approval !== "unverified")
-                    .map((i) => [i.id, i.fingerprint, i.execution, i.discoveryError]) ?? [],
+                latest.requirements?.items.map((i) => [i.id, i.fingerprint, i.execution, i.discoveryError]) ?? [],
                 declarations.map((i) => [i.id, i.fingerprint, i.execution, i.discoveryError]),
             ) &&
             sameFiles(latest.files, files) &&
@@ -877,7 +847,7 @@ export class Workspace {
             isDeepStrictEqual(latest.params, result.params) &&
             isDeepStrictEqual(latest.assembly, result.assembly)
         ) {
-            return { result, version: { ...latest, requirements: assess(spec, latest.seq, latest, latest.requirements) }, unchanged: true };
+            return { result, version: latest, unchanged: true };
         }
 
         const version = await this.store.addVersion({
@@ -1050,6 +1020,18 @@ function assertKnown(printerId: string, materialId: string): void {
     if (!MATERIALS.some((m) => m.id === materialId)) throw new UserFacingError(`Unknown material "${materialId}".`);
 }
 
+function summaryOf(v: VersionRecord) {
+    const { files: _files, overrides: _overrides, geometryDigest: _digest, savedPlates: _plates, ...summary } = v;
+    return summary;
+}
+
+function workingReport(latest: VersionRecord | null, files: Record<string, string>, revision: number): RequirementReport {
+    const unbuiltFiles = changedFiles(files, latest?.files ?? {});
+    return { ...(latest?.requirements ?? { seq: latest?.seq ?? null, items: [] }), revision, ...(unbuiltFiles.length ? { unbuiltFiles } : {}) };
+}
+function changedFiles(files: Record<string, string>, base: Record<string, string>) {
+    return [...new Set([...Object.keys(files), ...Object.keys(base)])].filter((p) => files[p] !== base[p]).toSorted();
+}
 function sameFiles(a: Record<string, string>, b: Record<string, string>): boolean {
     const ak = Object.keys(a).sort();
     const bk = Object.keys(b).sort();

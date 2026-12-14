@@ -22,9 +22,6 @@ class Checks:
             return fn
         return decorate
 
-    def manual(self, description, *, key=None):
-        self._add(description, key, {"kind": "manual"})
-
     def _metric(self, metric, part=None, *, min=None, max=None, exactly=None, tolerance=0, description=None, key=None):
         values = [(op, value) for op, value in (("lte", max), ("gte", min), ("eq", exactly)) if value is not None]
         if len(values) != 1 or (tolerance and exactly is None):

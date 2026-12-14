@@ -58,7 +58,7 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
         {
             schema: {
                 tags,
-                summary: "Update a requirement or record a manual review",
+                summary: "Edit a design check and build the updated files",
                 body: RequirementEditSchema,
                 response: replies({ 200: RequirementReportSchema }),
             },
