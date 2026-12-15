@@ -33,6 +33,7 @@ export function Landing({ signedIn = false }: { signedIn?: boolean }) {
                             <ArrowDownIcon />
                         </ButtonLink>
                     </div>
+                    {!signedIn && <EarlyAccess />}
                 </div>
                 <HeroPrint />
             </Section>
@@ -125,14 +126,22 @@ export function Landing({ signedIn = false }: { signedIn?: boolean }) {
                     <h2 id="closing-title" className="text-[clamp(36px,5vw,64px)] leading-none font-bold tracking-[-0.04em]">
                         What will you <span className="layers">make</span>?
                     </h2>
-                    <ButtonLink size="xl" href={APP_URL}>
-                        {cta}
-                    </ButtonLink>
+                    <div className="grid justify-items-start gap-3">
+                        <ButtonLink size="xl" href={APP_URL}>
+                            {cta}
+                        </ButtonLink>
+                        {!signedIn && <EarlyAccess />}
+                    </div>
                 </div>
                 <Wordmark />
             </Section>
         </>
     );
+}
+
+/** Under a call to action: what Infill costs now. The terms' "Price" section says what may change. */
+function EarlyAccess() {
+    return <p className="font-mono text-xs font-medium text-muted-foreground">Free during early access.</p>;
 }
 
 function Step({ n, title, children }: { n: string; title: string; children: string }) {
