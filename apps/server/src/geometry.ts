@@ -14,7 +14,7 @@ import {
     type WorkerBuildResult,
 } from "@infill/schemas";
 import { config } from "./config.ts";
-import { WorkerLost, type SandboxProvider, type WorkerHandle } from "./provider.ts";
+import { WorkerLost, type SandboxProvider, type UsageMeter, type WorkerHandle } from "./provider.ts";
 import { createProvider, type SandboxMode } from "./sandbox.ts";
 
 /** A rewritten param() default: the new file text, and the literal before and after as written in the code. */
@@ -52,6 +52,11 @@ export class WorkerError extends Error {
 export type WorkerOptions = {
     sandbox: SandboxMode;
     memoryMb: number;
+    /**
+     * Told what a project's worker was used for and for how long: a job by its method ("build", "preview" for a build
+     * without checks, "export", …) once it ends, however it ends, and "sandbox" for the time a hosted sandbox ran.
+     */
+    onUsage?: UsageMeter;
 };
 
 /**
@@ -69,7 +74,7 @@ export class GeometryWorker {
         options: Partial<WorkerOptions> = {},
     ) {
         this.options = { sandbox: config.sandbox, memoryMb: config.workerMemoryMb, ...options };
-        this.provider = createProvider(this.options.sandbox, this.options.memoryMb);
+        this.provider = createProvider(this.options.sandbox, this.options.memoryMb, this.options.onUsage);
     }
 
     get description(): string {
@@ -255,6 +260,7 @@ class WorkerProcess {
         // It can fail while the line is still on its way; that's handled below, where it's awaited.
         result.catch(() => undefined);
         const watch = handle.pid ? setInterval(() => this.checkMemory(handle, handle.pid!, id), 250) : undefined;
+        const startedAt = performance.now();
         try {
             try {
                 await handle.send(line);
@@ -278,6 +284,8 @@ class WorkerProcess {
             throw err instanceof WorkerError ? err : new WorkerError(`Could not reach the geometry worker: ${errorText(err)}`);
         } finally {
             clearInterval(watch);
+            const preview = method === "build" && (params as { preview?: boolean }).preview;
+            this.options.onUsage?.(this.project, preview ? "preview" : method, performance.now() - startedAt);
             if (this.handle === handle) handle.idle();
         }
     }

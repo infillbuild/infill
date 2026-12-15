@@ -7,7 +7,7 @@
 // a second. Paused sandboxes cost no compute, and don't count against the plan's concurrency.
 import type { CommandHandle, Sandbox } from "e2b";
 import { config } from "./config.ts";
-import { WorkerLost, WorkerOutput, type SandboxProvider, type WorkerEvents, type WorkerHandle } from "./provider.ts";
+import { WorkerLost, WorkerOutput, type SandboxProvider, type UsageMeter, type WorkerEvents, type WorkerHandle } from "./provider.ts";
 
 /** E2B pauses a sandbox itself after this long without a word from here, so a server that crashes leaves none running. */
 const unattendedMs = () => config.buildTimeoutMs + 60_000;
@@ -28,6 +28,9 @@ export class E2BProvider implements SandboxProvider {
     readonly isolated = true;
     private readonly running = new RunningSandboxes(config.maxSandboxes);
     private cleanUpTimer: NodeJS.Timeout | undefined;
+
+    /** `onUsage` hears how long each project's sandbox ran ("sandbox"): E2B bills a running sandbox by the second, a paused one not at all. */
+    constructor(private readonly onUsage?: UsageMeter) {}
 
     async prepare(): Promise<void> {
         this.cleanUpTimer = setInterval(() => void this.cleanUp().catch(() => undefined), CLEAN_UP_EVERY_MS).unref();
@@ -54,7 +57,7 @@ export class E2BProvider implements SandboxProvider {
             this.running.give();
             throw err;
         }
-        const worker = new E2BWorker(sandbox, events, this.running);
+        const worker = new E2BWorker(sandbox, events, this.running, (ms) => this.onUsage?.(project, "sandbox", ms));
         try {
             await worker.attach();
         } catch (err) {
@@ -158,11 +161,14 @@ class E2BWorker implements WorkerHandle {
     private working = false;
     /** Counted among the running sandboxes. */
     private hasPlace = true;
+    /** When it started running, or resumed: null while it's paused, and once it has ended. */
+    private runningSince: number | null = performance.now();
 
     constructor(
         private sandbox: Sandbox,
         private readonly events: WorkerEvents,
         private readonly running: RunningSandboxes,
+        private readonly onRan: (ms: number) => void,
     ) {}
 
     /** Finds the worker in the sandbox and takes hold of its stdin and stdout. */
@@ -234,6 +240,7 @@ class E2BWorker implements WorkerHandle {
                 this.paused = true;
                 this.command = null;
                 this.input = null;
+                this.ran();
                 this.givePlace();
             })
             .catch(() => {
@@ -265,6 +272,7 @@ class E2BWorker implements WorkerHandle {
             this.sandbox = await Sandbox.connect(this.sandbox.sandboxId, { timeoutMs: unattendedMs() });
             this.lastKeepRunning = Date.now();
             this.paused = false;
+            this.runningSince = performance.now();
             await this.attach();
         } catch (err) {
             // Removed since, or E2B could only keep its disk (it does when pausing fails for long), so the worker is gone.
@@ -285,8 +293,16 @@ class E2BWorker implements WorkerHandle {
         clearTimeout(this.idleTimer);
         this.output?.close();
         this.running.markBusy(this);
+        this.ran();
         this.givePlace();
         this.events.exit(code, signal);
+    }
+
+    /** It stopped running (paused or ended): reports for how long it ran. */
+    private ran(): void {
+        if (this.runningSince === null) return;
+        this.onRan(performance.now() - this.runningSince);
+        this.runningSince = null;
     }
 
     private givePlace(): void {

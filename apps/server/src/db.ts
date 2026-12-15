@@ -31,7 +31,23 @@ export interface Database {
     };
     files: { project_id: string; path: string; content: string };
     /** A successful build: the file snapshot, the overrides and the build result as JSON. */
-    versions: { project_id: string; seq: number; author: Author; summary: string; created_at: string; files: string; overrides: string; result: string };
+    versions: {
+        project_id: string;
+        seq: number;
+        author: Author;
+        summary: string;
+        created_at: string;
+        files: string;
+        overrides: string;
+        result: string;
+        /** What the version stores: its mesh blob and its JSON columns. */
+        bytes: Generated<number>;
+    };
+    /**
+     * What a user's projects used on a day (UTC, "2026-12-15"), by kind: a worker job by its method ("build", "preview",
+     * "export", …) with the time the worker took, or "sandbox" for the time a hosted sandbox ran for them.
+     */
+    usage_days: { user_id: string; day: string; kind: string; count: number; ms: number };
     links: { id: string; project_id: string; seq: number; created_at: string; label: string; entities: string; camera: string | null };
     /** What people changed in a project, for since_last. Ids sort by time. */
     changes: { id: string; project_id: string; user_id: string | null; at: string; kind: ChangeKind; text: string };
@@ -235,4 +251,36 @@ export const migrations = (blobs: BlobStore): Record<string, Migration> => ({
             });
         },
     },
+    // Usage per user and day, and each version's size. The sizes of the versions already there are counted one at a time;
+    // counting one again gives the same number, so a migration cut short just runs again.
+    "0006_usage": {
+        async up(db: Kysely<any>) {
+            await db.schema
+                .createTable("usage_days")
+                .addColumn("user_id", "text", (c) => c.notNull().references("user.id").onDelete("cascade"))
+                .addColumn("day", "text", (c) => c.notNull())
+                .addColumn("kind", "text", (c) => c.notNull())
+                .addColumn("count", "integer", (c) => c.notNull())
+                .addColumn("ms", "integer", (c) => c.notNull())
+                .addPrimaryKeyConstraint("usage_days_pk", ["user_id", "day", "kind"])
+                .execute();
+            await db.schema
+                .alterTable("versions")
+                .addColumn("bytes", "integer", (c) => c.notNull().defaultTo(0))
+                .execute();
+            const keys: { project_id: string; seq: number }[] = await db.selectFrom("versions").select(["project_id", "seq"]).execute();
+            for (const { project_id, seq } of keys) {
+                const version = db.selectFrom("versions").where("project_id", "=", project_id).where("seq", "=", seq);
+                const row = await version.select(["files", "overrides", "result"]).executeTakeFirstOrThrow();
+                const mesh = await blobs.stat(`meshes/${project_id}/${seq}.json`);
+                const bytes = (mesh?.bytes ?? 0) + versionJsonBytes(row.files, row.overrides, row.result);
+                await db.updateTable("versions").set({ bytes }).where("project_id", "=", project_id).where("seq", "=", seq).execute();
+            }
+        },
+    },
 });
+
+/** The size of a version's JSON columns. */
+export function versionJsonBytes(...columns: string[]): number {
+    return columns.reduce((sum, column) => sum + Buffer.byteLength(column), 0);
+}

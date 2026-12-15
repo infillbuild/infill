@@ -90,6 +90,16 @@ The script runs on the app's origin, so its hash pins it. After upgrading Umami 
 curl -s https://your.umami/script.js | openssl dgst -sha384 -binary | openssl base64 -A
 ```
 
+## See what people use
+
+The server counts, per user and day, the worker jobs their projects ran (builds, previews, exports and so on) with the time they took, and how long E2B sandboxes ran for them, which is what E2B bills. Each version records what it stores. This prints the totals per user for the last 30 days, heaviest first, with what each user keeps now:
+
+```bash
+cd /srv/infill && docker compose exec infill node_modules/.bin/tsx apps/server/scripts/usage.ts --days 30
+```
+
+It only reads the database, so it runs beside the server. In a checkout it's `npm run usage`.
+
 ## Send the account emails
 
 Infill emails a link to confirm each new address, links to reset a password, and a welcome once someone is in (GitHub and Google sign-ups too). It sends them through [Resend](https://resend.com):

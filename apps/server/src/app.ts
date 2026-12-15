@@ -62,8 +62,11 @@ export async function createApp(options: { web?: boolean } = {}): Promise<Infill
     // Below 2 GB of free disk, no new meshes or exports: they come from the worker, and the database needs room too.
     const blobs = new FsBlobStore(config.blobDir, 2 * 1024 ** 3);
     await migrate(db, blobs);
-    const geometry = new GeometryWorker(app.log);
     const store = new Store(db, blobs);
+    // Every worker job and every second a hosted sandbox runs counts towards its project's owner (`npm run usage`).
+    const geometry = new GeometryWorker(app.log, {
+        onUsage: (project, kind, ms) => void store.recordUsage(project, kind, ms).catch((err: unknown) => app.log.warn(err, "[usage] not recorded")),
+    });
     await store.recoverInterruptedBuilds();
     const workspace = new Workspace(store, geometry, blobs);
     const renderer = new AgentRenderer((projectId, seq) => workspace.meshJson(projectId, seq), app.log);
