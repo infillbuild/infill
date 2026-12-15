@@ -1099,13 +1099,13 @@ check("Bob still heard nothing", heard.bob === 1, heard); // his own printer cha
         today.count === before.count + 1 && today.ms === before.ms + 1500 && week.count === before.count + 2 && week.ms === before.ms + 1750,
         { before, today, week },
     );
-    const keeps = await store.storageByUser();
-    const alices = keeps.get(alice.id);
-    const kept = await workspace.listProjects(aliceUser);
+    const storedNow = await store.storageByUser();
+    const aliceStores = storedNow.get(alice.id);
+    const aliceHas = await workspace.listProjects(aliceUser);
     check(
         "what a user keeps: their projects, versions and bytes, and nobody else's",
-        alices?.projects === kept.length && alices.versions >= versions.length && alices.bytes >= first.bytes && !keeps.has(bob.id),
-        { alices, projects: kept.length },
+        aliceStores?.projects === aliceHas.length && aliceStores.versions >= versions.length && aliceStores.bytes >= first.bytes && !storedNow.has(bob.id),
+        { aliceStores, projects: aliceHas.length },
     );
     await kysely.destroy();
 }
