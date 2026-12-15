@@ -201,11 +201,21 @@ export function ComparisonLegend() {
     return (
         <div className="flex flex-wrap gap-x-3 gap-y-1 rounded-md border bg-card/95 px-2.5 py-2 text-xs font-medium text-foreground">
             <span className="flex items-center gap-1.5">
-                <Plus aria-hidden className="size-4 rounded-sm p-0.5 text-black" strokeWidth={3.5} style={{ backgroundColor: colors.added }} />
+                <Plus
+                    aria-hidden
+                    className="size-4 rounded-sm p-0.5 text-black"
+                    strokeWidth={3.5}
+                    style={{ backgroundColor: colors.added, backgroundImage: "repeating-linear-gradient(-45deg, transparent 0 4px, #00000033 4px 5.5px)" }}
+                />
                 Added
             </span>
             <span className="flex items-center gap-1.5">
-                <Minus aria-hidden className="size-4 rounded-sm p-0.5 text-black" strokeWidth={3.5} style={{ backgroundColor: colors.removed }} />
+                <Minus
+                    aria-hidden
+                    className="size-4 rounded-sm p-0.5 text-black"
+                    strokeWidth={3.5}
+                    style={{ backgroundColor: colors.removed, backgroundImage: "repeating-linear-gradient(45deg, transparent 0 4px, #50000040 4px 5.5px)" }}
+                />
                 Removed
             </span>
         </div>
