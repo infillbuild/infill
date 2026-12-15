@@ -17,6 +17,33 @@ import {
 } from "@infill/schemas";
 
 export const COMPARISON_COLORS = { added: "#32c967", removed: "#f15151" };
+type Change = keyof typeof COMPARISON_COLORS;
+
+// Hatch in the existing surface pass so shared patches stay solid and no extra faces compete for depth.
+function setChangeMaterial(material: THREE.MeshStandardMaterial, change: Change | null) {
+    if (!change) {
+        Reflect.deleteProperty(material, "onBeforeCompile");
+        Reflect.deleteProperty(material, "customProgramCacheKey");
+        return;
+    }
+    material.color.set(COMPARISON_COLORS[change]);
+    material.customProgramCacheKey = () => "hatch-" + change;
+    material.onBeforeCompile = (shader, renderer) => {
+        const added = change === "added";
+        shader.uniforms.hatchScale = { value: renderer.getPixelRatio() };
+        const ink = added ? "gl_FragColor.rgb *= 1.0 - 0.20 * stripe;" : "gl_FragColor.rgb *= 1.0 - 0.26 * stripe; gl_FragColor.a *= 1.0 + 0.25 * stripe;";
+        const hatch = `
+            // gl_FragCoord starts at the bottom left. Keep the spacing in CSS pixels.
+            float axis = (gl_FragCoord.x ${added ? "-" : "+"} gl_FragCoord.y) * 0.70710678 / hatchScale;
+            float distanceToLine = abs(mod(axis, 8.0) - 4.0);
+            float aa = 0.6 / hatchScale;
+            float stripe = 1.0 - smoothstep(0.9 - aa, 0.9 + aa, distanceToLine);
+            ${ink}
+            #include <dithering_fragment>
+        `;
+        shader.fragmentShader = "uniform float hatchScale;\n" + shader.fragmentShader.replace("#include <dithering_fragment>", hatch);
+    };
+}
 
 export type Theme = "light" | "dark";
 export type ViewName = "iso" | "front" | "back" | "top" | "bottom" | "right" | "left";
@@ -695,17 +722,24 @@ export class PartScene {
                     }
                     const group = new THREE.Group();
                     const { shared, unique } = intersect.split(part.geometry, !ghost);
-                    const add = (geometry: THREE.BufferGeometry, color: THREE.ColorRepresentation) => {
+                    const add = (geometry: THREE.BufferGeometry, change: Change | null) => {
                         const patch = new THREE.Mesh(
                             geometry,
-                            new THREE.MeshStandardMaterial({ color, roughness: 0.62, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
+                            new THREE.MeshStandardMaterial({
+                                color: part.originalColor,
+                                roughness: 0.62,
+                                polygonOffset: true,
+                                polygonOffsetFactor: 1,
+                                polygonOffsetUnits: 1,
+                            }),
                         );
+                        if (change) setChangeMaterial(patch.material, change);
                         patch.receiveShadow = true;
                         patch.userData.kind = "model";
                         group.add(patch);
                     };
-                    if (shared) add(shared, part.originalColor);
-                    if (unique) add(unique, ghost ? COMPARISON_COLORS.removed : COMPARISON_COLORS.added);
+                    if (shared) add(shared, null);
+                    if (unique) add(unique, ghost ? "removed" : "added");
                     if (ghost) {
                         for (const obj of part.group.children)
                             if (obj instanceof THREE.LineSegments) {
@@ -727,9 +761,10 @@ export class PartScene {
                     if (layer.before) for (const obj of part.group.children) if (obj instanceof THREE.LineSegments) obj.visible = !overlay;
                 }
                 const material = part.mesh.material as THREE.MeshStandardMaterial;
-                if (overlay && layer.style === "added") material.color.set(COMPARISON_COLORS.added);
-                else if (overlay && layer.style === "removed") material.color.set(COMPARISON_COLORS.removed);
-                else material.color.copy(part.originalColor);
+                if (layer.style === "added" || layer.style === "removed") {
+                    if (!overlay) material.color.copy(part.originalColor);
+                    setChangeMaterial(material, overlay ? layer.style : null);
+                }
             }
             part.group.traverse((obj) => {
                 if (obj instanceof THREE.Mesh || obj instanceof THREE.LineSegments) {
