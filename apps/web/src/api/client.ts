@@ -36,7 +36,7 @@ export async function request<T>(method: string, path: string, body?: unknown, s
         const problem = (await res.json().catch(() => ({}))) as Partial<Problem>;
         throw new ApiError(problem.detail ?? `${res.status} ${res.statusText}`, res.status, problem);
     }
-    // 204 No Content (a delete, a takeover) has no body.
+    // 204 No Content (a delete) has no body.
     return (res.status === 204 ? undefined : await res.json()) as T;
 }
 

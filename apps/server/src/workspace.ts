@@ -13,7 +13,7 @@ import {
     profileKey,
     type BuildError,
     type CameraSpec,
-    type EditLock,
+    type AgentEdits,
     type EntityDescriptor,
     type EntityMatch,
     type EntityRef,
@@ -54,8 +54,6 @@ export class ConflictError extends UserFacingError {
     }
 }
 
-/** The agent is mid-change; the user has to take over first. */
-export class LockedError extends UserFacingError {}
 export class RevisionConflictError extends UserFacingError {}
 
 export type ResolvedLink = {
@@ -155,10 +153,10 @@ export class Workspace {
     }
 
     async detail(projectId: string): Promise<ProjectDetail> {
-        const [project, files, editLock, printer, state] = await Promise.all([
+        const [project, files, agentEdits, printer, state] = await Promise.all([
             this.store.getProject(projectId),
             this.files(projectId),
-            this.editLock(projectId),
+            this.agentEdits(projectId),
             this.store.projectPrinter(projectId),
             this.store.workingState(projectId),
         ]);
@@ -171,7 +169,7 @@ export class Workspace {
             files,
             versions,
             requirements: workingReport(latest, files, state.revision),
-            editLock,
+            agentEdits,
             profile: makeProfile(printer.printer, printer.material),
         };
     }
@@ -197,7 +195,6 @@ export class Workspace {
                 if (change.id && !item) throw new NotFoundError("Check no longer exists.");
                 if (item?.discoveryError) throw new UserFacingError("Rebuild successfully before changing this check.");
                 const id = item?.id ?? newId();
-                await this.assertUnlocked(projectId);
                 if (latest && (await this.hasUnbuiltEdits(projectId))) throw new RevisionConflictError("Build the pending changes before editing checks.");
                 if (change.action === "save" && change.item.check.kind === "python") throw new UserFacingError("Custom checks must be edited in their file.");
                 const files = await this.files(projectId);
@@ -338,7 +335,7 @@ export class Workspace {
     rebuildForProfile(user: User, projectId: string): Promise<BuildOutcome | null> {
         return this.withLock(projectId, async () => {
             const input = await this.withFiles(projectId, async () => {
-                if (!(await this.store.getProject(projectId)) || !(await this.store.latestSeq(projectId)) || (await this.editLock(projectId))) return null;
+                if (!(await this.store.getProject(projectId)) || !(await this.store.latestSeq(projectId)) || (await this.agentEdits(projectId))) return null;
                 return this.capture(projectId);
             });
             if (!input) return null;
@@ -462,31 +459,29 @@ export class Workspace {
         this.undo.set(key, stack);
     }
 
-    // -- edit lock ----------------------------------------------------------------
-    // The agent is "mid-change" while it has edits that are not built into a version yet. The browser
-    // editor and sliders are read-only then, until the agent builds or the user takes over.
+    // -- agent edits in progress ---------------------------------------------------
+    // The agent is "mid-change" while it has edits that are not built into a version yet. The browser says so,
+    // and a person's next edit takes over: the agent's edits stay in the files, and it reads why on its next call.
 
-    async editLock(projectId: string): Promise<EditLock | null> {
+    async agentEdits(projectId: string): Promise<AgentEdits | null> {
         const last = await this.store.lastEdit(projectId);
-        if (!last || last.by !== "agent" || !(await this.hasUnbuiltEdits(projectId))) return null;
-        return { by: "agent", since: last.at };
+        if (!last || last.by !== "agent") return null;
+        const paths = await this.unbuiltPaths(projectId);
+        return paths.length ? { since: last.at, paths } : null;
     }
 
-    /** The user takes over editing from the agent. Its unbuilt edits stay in the files. */
-    async takeOver(user: User, projectId: string): Promise<void> {
-        return this.withFiles(projectId, async () => {
-            if (!(await this.editLock(projectId))) return;
-            const changed = await this.unbuiltPaths(projectId);
-            await this.store.setLastEdit(projectId, "user", user.id);
-            this.clearUndo(projectId);
-            await this.store.addChange(
-                projectId,
-                user.id,
-                "takeover",
-                `took over editing while you had unbuilt edits${changed.length ? ` (${changed.join(", ")})` : ""}. Your edits are still in the files, but the user may change or build them; view the files before editing again.`,
-            );
-            events.emit({ type: "project.changed", projectId }, await this.audience(projectId));
-        });
+    /** A person edits while the agent is mid-change: record the switch. Call inside withFiles, once the edit is sure to go ahead. */
+    private async takeOverIfMidChange(user: User, projectId: string): Promise<void> {
+        const pending = await this.agentEdits(projectId);
+        if (!pending) return;
+        await this.store.setLastEdit(projectId, "user", user.id);
+        this.clearUndo(projectId);
+        await this.store.addChange(
+            projectId,
+            user.id,
+            "takeover",
+            `took over editing while you had unbuilt edits (${pending.paths.join(", ")}). Your edits are still in the files, but the user may change or build them; view the files before editing again.`,
+        );
     }
 
     private clearUndo(projectId: string) {
@@ -500,10 +495,6 @@ export class Workspace {
     private async unbuiltPaths(projectId: string): Promise<string[]> {
         const [latest, files] = await Promise.all([this.latestVersion(projectId), this.store.getFiles(projectId)]);
         return changedFiles(files, latest?.files ?? {});
-    }
-
-    private async assertUnlocked(projectId: string): Promise<void> {
-        if (await this.editLock(projectId)) throw new LockedError("The agent is in the middle of a change (it has unbuilt edits). Take over to edit anyway.");
     }
 
     // -- human changes: sliders, code edits, reverts ------------------------------
@@ -522,10 +513,7 @@ export class Workspace {
     /** Slider release: rewrite the param() default in the code and build a version authored by the user. */
     setParam(user: User, projectId: string, name: string, value: unknown): Promise<BuildOutcome & { old: unknown }> {
         return this.withLock(projectId, async () => {
-            const { files, revision } = await this.withFiles(projectId, async () => {
-                await this.assertUnlocked(projectId);
-                return this.capture(projectId);
-            });
+            const { files, revision } = await this.withFiles(projectId, () => this.capture(projectId));
 
             let edit;
             try {
@@ -536,7 +524,7 @@ export class Workspace {
             const changed = edit.content !== files[edit.path];
             const input = await this.withFiles(projectId, async () => {
                 await this.requireRevision(projectId, revision, "user");
-                await this.assertUnlocked(projectId);
+                await this.takeOverIfMidChange(user, projectId);
                 if (changed) await this.writeFileNow(user, projectId, edit.path, edit.content, "user");
                 return this.capture(projectId);
             });
@@ -698,7 +686,6 @@ export class Workspace {
     // before a move/delete, which touches paths outside the active buffer.
     saveDraft(user: User, projectId: string, revision: number, edits: { path: string; content: string | null; base: string | null }[]) {
         return this.withFiles(projectId, async () => {
-            await this.assertUnlocked(projectId);
             await this.requireRevision(projectId, revision, "user");
             const files = await this.files(projectId);
             const changed = new Set<string>();
@@ -733,6 +720,7 @@ export class Workspace {
             }
             const detail = diffs.join("\n");
             const note = changes.join(", ") + " (saved draft, not built)" + (detail && detail.length <= 4000 ? ":\n" + detail : "");
+            await this.takeOverIfMidChange(user, projectId);
             await this.store.commitFiles(projectId, files, "user", user.id, true, note);
             this.clearUndo(projectId);
             events.emit({ type: "project.changed", projectId }, await this.audience(projectId));
@@ -745,8 +733,8 @@ export class Workspace {
             const input = await this.withFiles(projectId, async () => {
                 if (!(await this.store.getProject(projectId))) throw new NotFoundError(`No project "${projectId}". It may have been deleted.`);
                 if (expectedRevision !== undefined) {
-                    await this.assertUnlocked(projectId);
                     await this.requireRevision(projectId, expectedRevision, "user");
+                    await this.takeOverIfMidChange(user, projectId);
                 }
                 return this.capture(projectId);
             });
@@ -895,8 +883,8 @@ export class Workspace {
         return this.withLock(projectId, async () => {
             const input = await this.withFiles(projectId, async () => {
                 await this.requireRevision(projectId, revision, author);
-                if (author === "user") await this.assertUnlocked(projectId);
                 const v = await this.version(projectId, seq);
+                if (author === "user") await this.takeOverIfMidChange(user, projectId);
 
                 const current = await this.files(projectId);
                 await this.store.commitFiles(projectId, v.files, author, user.id, true);

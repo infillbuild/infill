@@ -33,7 +33,7 @@ export function HistoryTab({
     pair,
     onCompare,
     onRestore,
-    locked,
+    midChange,
     build,
     activity,
     now,
@@ -44,8 +44,8 @@ export function HistoryTab({
     pair?: Pair;
     onCompare?: (pair: Pair) => void;
     onRestore: (seq: number) => void;
-    /** The agent has unbuilt edits: restoring waits. */
-    locked: boolean;
+    /** The agent has unbuilt edits. */
+    midChange: boolean;
     build: BuildState;
     activity: ActivityItem[];
     now: number;
@@ -53,7 +53,7 @@ export function HistoryTab({
     const timeline = useTimeline(projectId);
     const versions = timeline.data?.pages.flat() ?? [];
     const recent = activity.slice(-4).toReversed();
-    const status = build.state === "building" ? "Building…" : locked ? "The agent is mid-change" : null;
+    const status = build.state === "building" ? "Building…" : midChange ? "The agent is mid-change" : null;
     return (
         <div className="p-2">
             {(status || recent.length > 0) && (
@@ -92,7 +92,6 @@ export function HistoryTab({
                     pair={pair}
                     onCompare={onCompare}
                     onRestore={onRestore}
-                    locked={locked}
                     now={now}
                 />
             )}
@@ -112,7 +111,6 @@ function VersionList({
     viewingSeq,
     onViewVersion,
     onRestore,
-    locked,
     now,
 }: {
     versions: TimelineEntry[];
@@ -121,7 +119,6 @@ function VersionList({
     viewingSeq: number | null;
     onViewVersion: (seq: number | null) => void;
     onRestore: (seq: number) => void;
-    locked: boolean;
     now: number;
 }) {
     const latest = versions[0]!.seq;
@@ -183,8 +180,7 @@ function VersionList({
                                 size="xs"
                                 variant="outline"
                                 className="mt-1 mb-1.5 ml-9"
-                                disabled={locked}
-                                title={locked ? "The agent is mid-change" : "Restore these files as a new version"}
+                                title="Restore these files as a new version"
                                 onClick={() => onRestore(v.seq)}
                             >
                                 <RotateCcw /> Restore v{v.seq}

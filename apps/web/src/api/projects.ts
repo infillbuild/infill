@@ -113,10 +113,6 @@ export function useSetParam(id: string) {
     });
 }
 
-export function useTakeOver(id: string) {
-    return useMutation({ mutationFn: () => request<void>("POST", `/api/projects/${id}/takeover`, {}) });
-}
-
 export function useRevert(id: string, revision: number) {
     return useMutation({ mutationFn: (version: number) => request<BuildReply>("POST", `/api/projects/${id}/revert`, { version, revision }) });
 }

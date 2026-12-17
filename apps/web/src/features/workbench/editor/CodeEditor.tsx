@@ -18,7 +18,7 @@ import { Button } from "@infill/ui/components/button";
 import { Spinner } from "@infill/ui/components/spinner";
 
 import type { monaco as Monaco } from "@/features/workbench/editor/monaco";
-import { LockBanner } from "@/features/workbench/LockBanner";
+import { AgentEditsBanner } from "@/features/workbench/AgentEditsBanner";
 import { MOD_KEY } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 
@@ -30,9 +30,9 @@ type MonacoApi = typeof Monaco;
 type Status = { kind: "saving" } | { kind: "saved"; text: string } | { kind: "error"; text: string } | null;
 
 /**
- * The project's files in Monaco. Save working files independently of the build. While the agent is mid-change
- * the editor is read-only (and shows the agent's edits live) until the user takes over. Each file remembers the
- * server text it was loaded from, so an edit that would overwrite someone else's change is caught.
+ * The project's files in Monaco. Save working files independently of the build. Files you haven't touched follow the
+ * agent's edits live; saving while it is mid-change takes over from it. Each file remembers the server text it was
+ * loaded from, so an edit that would overwrite someone else's change is caught.
  */
 export function CodeEditor({
     project,
@@ -57,7 +57,6 @@ export function CodeEditor({
     const [dirty, setDirty] = useState<string[]>([]);
     const [conflicts, setConflicts] = useState<Record<string, string>>({});
     const [status, setStatus] = useState<Status>(null);
-    const locked = Boolean(project.editLock);
     const [newFile, setNewFile] = useState<string | null>(null);
     const paths = [...Object.keys(project.files), ...dirty.filter((p) => !Object.hasOwn(project.files, p))];
     const path = paths.includes(selected) ? selected : (paths[0] ?? "model.py");
@@ -129,7 +128,7 @@ export function CodeEditor({
     const issues = stale ? [] : findings.filter((i) => ["fail", "error", "inconclusive"].includes(i.result.status));
     const issueCount = Number(!!buildError) + issues.length + (project.versions[0]?.warnings.length ?? 0) + (project.versions[0]?.problems.length ?? 0);
     async function move(to?: string) {
-        if (locked || busy || path === "model.py" || dirty.includes(path)) return;
+        if (busy || path === "model.py" || dirty.includes(path)) return;
         if (!to && !window.confirm("Delete " + path + " from the working files? Saved versions keep their copies.")) return;
         const content = project.files[path];
         if (content == null) return;
@@ -192,7 +191,7 @@ export function CodeEditor({
     }, [m]);
 
     function addFile() {
-        if (!m || locked || !newFile) return;
+        if (!m || !newFile) return;
         const p = newFile.trim();
         if (!/^(?:[a-zA-Z_]\w*\/)*[a-zA-Z_]\w*\.(py|txt|md|json)$/.test(p)) {
             setStatus({ kind: "error", text: "Use a path such as components/base.py, notes.md, notes.txt or data.json." });
@@ -267,10 +266,6 @@ export function CodeEditor({
     }, [m, path, project.files]);
 
     useEffect(() => {
-        editor.current?.updateOptions({ readOnly: locked, readOnlyMessage: { value: "The agent is mid-change. Take over to edit." } });
-    }, [locked, m]);
-
-    useEffect(() => {
         if (!m || !editor.current) return;
         const model = models.current.get(path);
         if (!model || editor.current.getModel() !== model) return;
@@ -328,7 +323,7 @@ export function CodeEditor({
     });
 
     async function save(build: boolean) {
-        if (locked || busy || (!build && !dirty.length) || Object.keys(conflicts).length) return;
+        if (busy || (!build && !dirty.length) || Object.keys(conflicts).length) return;
         const pending = dirty.filter((p) => models.current.has(p));
         const files = pending.map((p) => ({ path: p, content: models.current.get(p)!.getValue(), base: base.current.get(p) ?? null }));
         setBusy(true);
@@ -400,7 +395,7 @@ export function CodeEditor({
         path,
         dirty,
         changed,
-        locked: locked || busy || !m,
+        locked: busy || !m,
         open,
         create: () => {
             setRename(false);
@@ -470,7 +465,7 @@ export function CodeEditor({
                             </Button>
                         )}
                     </div>
-                    {newFile !== null && !locked && (
+                    {newFile !== null && (
                         <form
                             className="flex items-center gap-2 border-b p-2"
                             onSubmit={(e) => {
@@ -497,7 +492,7 @@ export function CodeEditor({
                             </Button>
                         </form>
                     )}
-                    {project.editLock && <LockBanner projectId={project.id} lock={project.editLock} now={now} className="mx-3 mt-2" />}
+                    {project.agentEdits && <AgentEditsBanner edits={project.agentEdits} now={now} />}
                     {conflictPaths.map((p) => (
                         <Alert key={p} variant="warning" className="mx-3 mt-2 w-auto px-3 py-2 text-xs">
                             <TriangleAlert />
@@ -572,7 +567,7 @@ export function CodeEditor({
                     {dirty.length ? " · " + dirty.length + " unsaved" : changed.length ? " · Unbuilt" : ""}
                 </span>
                 <StatusText status={status} />
-                {dirty.length > 0 && !locked && (
+                {dirty.length > 0 && (
                     <Button size="xs" variant="ghost" disabled={busy} onClick={discard}>
                         Discard
                     </Button>
@@ -582,12 +577,12 @@ export function CodeEditor({
                     size="xs"
                     title={MOD_KEY + "S"}
                     onClick={() => void save(false)}
-                    disabled={!dirty.length || locked || busy || conflictPaths.length > 0}
+                    disabled={!dirty.length || busy || conflictPaths.length > 0}
                 >
                     <Save />
                     Save
                 </Button>
-                <Button size="xs" title={MOD_KEY + "Enter"} onClick={() => void save(true)} disabled={locked || busy || conflictPaths.length > 0}>
+                <Button size="xs" title={MOD_KEY + "Enter"} onClick={() => void save(true)} disabled={busy || conflictPaths.length > 0}>
                     {busy ? <Spinner /> : <Play />}Build
                 </Button>
             </div>

@@ -364,8 +364,9 @@ export const VersionSummarySchema = BuildChecksSchema.extend({
 });
 export type VersionSummary = z.infer<typeof VersionSummarySchema>;
 
-export const EditLockSchema = z.object({ by: z.literal("agent"), since: z.string() });
-export type EditLock = z.infer<typeof EditLockSchema>;
+/** The agent's edits that are not built into a version yet: since its last edit, and the files they touch. */
+export const AgentEditsSchema = z.object({ since: z.string(), paths: z.array(z.string()) });
+export type AgentEdits = z.infer<typeof AgentEditsSchema>;
 
 export const TimelineEntrySchema = VersionSummarySchema.pick({ seq: true, author: true, summary: true, createdAt: true });
 export type TimelineEntry = z.infer<typeof TimelineEntrySchema>;
@@ -380,8 +381,8 @@ export const ProjectDetailSchema = ProjectSummarySchema.extend({
     versions: z.array(VersionSummarySchema),
     revision: z.number(),
     build: BuildStatusSchema,
-    /** Set while the agent has unbuilt edits: the browser editor and sliders are read-only until it builds or the user takes over. */
-    editLock: EditLockSchema.nullable(),
+    /** Set while the agent has unbuilt edits. A person's next edit takes over from it; its edits stay in the files. */
+    agentEdits: AgentEditsSchema.nullable(),
     /** The printer and material the project builds for. */
     profile: PrinterProfileSchema,
 });
@@ -560,7 +561,7 @@ export function bambuStudioLink(fileUrl: string, platform: "macos" | "other"): s
 export const DescribeReplySchema = z.object({ entities: z.array(EntityDescriptorSchema) });
 export type DescribeReply = z.infer<typeof DescribeReplySchema>;
 
-export const PROBLEM_CODES = ["bad_request", "invalid_request", "sign_in_required", "forbidden", "not_found", "conflict", "locked", "internal"] as const;
+export const PROBLEM_CODES = ["bad_request", "invalid_request", "sign_in_required", "forbidden", "not_found", "conflict", "internal"] as const;
 export type ProblemCode = (typeof PROBLEM_CODES)[number];
 
 /**

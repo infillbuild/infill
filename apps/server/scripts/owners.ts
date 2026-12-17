@@ -210,7 +210,6 @@ const forBob: Inject[] = [
     { method: "POST", url: `${p}/params`, payload: { name: "wall", value: 3 } },
 
     { method: "POST", url: `${p}/requirements`, payload: {} },
-    { method: "POST", url: `${p}/takeover`, payload: {} },
     { method: "POST", url: `${p}/revert`, payload: { version: 1 } },
     { method: "POST", url: `${p}/describe`, payload: { version: 1, entities: [{ part, kind: "face", id: 0 }] } },
     { method: "POST", url: `${p}/links`, payload: { version: 1, entities: [{ part, kind: "face", id: 0 }] } },
@@ -249,8 +248,6 @@ for (const url of ["/api/projects", `/api/projects/${project.id}`, "/api/profile
 const created = await as(alice.cookie, { method: "POST", url: `${p}/links`, payload: { version: 1, entities: [{ part, kind: "face", id: 0 }] } });
 const createdId = (created.json() as { id?: string }).id;
 check("a new link is 201 with its Location", created.statusCode === 201 && created.headers.location === `/api/links/${createdId}`, created.headers);
-const takeover = await as(alice.cookie, { method: "POST", url: `${p}/takeover`, payload: {} });
-check("takeover is 204 with no body", takeover.statusCode === 204 && takeover.body === "", takeover.statusCode);
 const renamed = await as(alice.cookie, { method: "PATCH", url: p, payload: { name: "Alice bracket" } });
 check("rename answers the project itself", renamed.statusCode === 200 && renamed.json().id === project.id && !("ok" in renamed.json()), renamed.body);
 const invalid = await as(alice.cookie, { method: "PATCH", url: p, payload: { name: "" } });
@@ -278,7 +275,6 @@ const expected = [
     "/api/projects/{id}/profile",
     "/api/projects/{id}/requirements",
     "/api/projects/{id}/revert",
-    "/api/projects/{id}/takeover",
     "/api/projects/{id}/versions",
     "/api/projects/{id}/versions/{seq}",
     "/api/projects/{id}/versions/{seq}/files",
@@ -589,11 +585,10 @@ check(
         "build publishes only its captured files",
         !saved.version?.files["model.py"]?.includes("# next") &&
             (await workspace.readFile(id, "model.py")).includes("# next") &&
-            !!(await workspace.editLock(id)),
+            !!(await workspace.agentEdits(id)),
     );
-    await workspace.takeOver(aliceUser, id);
     await workspace.setProjectProfile(aliceUser, id, "bambu-a1-mini", "pla");
-    check("takeover and printer choice keep the file revision", (await workspace.snapshot(id, "model.py")).revision === 1);
+    check("printer choice keeps the file revision", (await workspace.snapshot(id, "model.py")).revision === 1);
     const staleRestore = await as(alice.cookie, { method: "POST", url: `/api/projects/${id}/revert`, payload: { version: 1, revision: 0 } });
     check(
         "browser restore conflict is actionable",

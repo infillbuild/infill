@@ -333,7 +333,7 @@ function WorkbenchView({ pair, onCompare, projectId, seq, tab, link, onTabChange
                                                 size="xs"
                                                 variant="outline"
                                                 aria-label="Restore"
-                                                disabled={Boolean(project.editLock) || revert.isPending}
+                                                disabled={revert.isPending}
                                                 onClick={() => restore(viewingSeq)}
                                             >
                                                 <RotateCcw />
@@ -482,7 +482,7 @@ function WorkbenchView({ pair, onCompare, projectId, seq, tab, link, onTabChange
                             pair,
                             onCompare,
                             onRestore: restore,
-                            locked: Boolean(project.editLock),
+                            midChange: Boolean(project.agentEdits),
                             build,
                             activity,
                             now,
