@@ -201,20 +201,19 @@ const stale = await rest("PATCH", `/api/projects/${projectId}/files`, {
 check("stale save is refused (409)", stale.status === 409 && stale.json?.code === "conflict" && stale.json?.conflict?.path === "model.py", stale.json);
 await call("list_versions", {}, { includes: ["since_last", "edited model.py line", "+ screw_d = 3.5", "built working revision 5 → v4", "v4 · user"] });
 
-// M3: while the agent has unbuilt edits, browser edits are locked until the user takes over.
+// M3: while the agent has unbuilt edits, the browser says so, and the user's next edit takes over.
 await call("changes_since", {}, { includes: ["edited model.py"] });
 await call("changes_since", {}, { includes: ["edited model.py"] });
 await call("create", { revision: 4, file_text: "stale" }, { error: true, includes: ["Stale revision"] });
 await call("undo_edit", { revision: 5 }, { error: true, includes: ["No edits"] });
 await call("str_replace", { revision: 5, old_str: "head_d = 6.6", new_str: "head_d = 6.8" });
-const lockedProject = (await rest("GET", `/api/projects/${projectId}`)).json;
-check("agent edit locks the editor", lockedProject.editLock?.by === "agent", lockedProject.editLock);
-const blocked = await rest("POST", `/api/projects/${projectId}/params`, { name: "wall", value: 3.6 });
-check("slider is refused while locked (423)", blocked.status === 423 && blocked.json?.code === "locked", blocked.json);
-await rest("POST", `/api/projects/${projectId}/takeover`, {});
+const midChange = (await rest("GET", `/api/projects/${projectId}`)).json;
+check("agent edit shows as mid-change", midChange.agentEdits?.paths?.includes("model.py"), midChange.agentEdits);
+const slider = await rest("POST", `/api/projects/${projectId}/params`, { name: "wall", value: 3.6 });
+check("a slider mid-change takes over and builds the agent's edits too", slider.status === 200 && slider.json?.version === 5, slider.json);
 const unlocked = (await rest("GET", `/api/projects/${projectId}`)).json;
-check("take over unlocks", unlocked.editLock === null, unlocked.editLock);
-await call("build", { summary: "Bigger countersink heads", render: false }, { includes: ["since_last", "took over editing", "v5"] });
+check("taking over clears mid-change", unlocked.agentEdits === null, unlocked.agentEdits);
+await call("view", { view_range: [1, 1] }, { includes: ["since_last", "took over editing", "set param wall"] });
 
 // M3: the user reverts in the timeline.
 const reverted = await rest("POST", `/api/projects/${projectId}/revert`, { version: 2, revision: unlocked.revision });

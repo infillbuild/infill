@@ -13,7 +13,7 @@ import { Badge } from "@infill/ui/components/badge";
 import { Button } from "@infill/ui/components/button";
 import { ProjectPrinterPicker } from "@/features/profile/PrinterPicker";
 import { Params } from "@/features/workbench/inspector/Params";
-import { LockBanner } from "@/features/workbench/LockBanner";
+import { AgentEditsBanner } from "@/features/workbench/AgentEditsBanner";
 import { SelectionDetails } from "@/features/workbench/viewport/ViewportPanels";
 import { cn, mm } from "@/lib/utils";
 
@@ -43,11 +43,7 @@ export function InspectTab(props: Props) {
     if (!version) return <Placeholder title="No successful build yet" className="h-auto py-10" />;
     return (
         <>
-            {project.editLock && !viewingSeq && (
-                <div className="px-3 pt-3">
-                    <LockBanner projectId={project.id} lock={project.editLock} now={now} />
-                </div>
-            )}
+            {project.agentEdits && !viewingSeq && <AgentEditsBanner edits={project.agentEdits} now={now} />}
             {mode === "print" ? (
                 <PlateSection {...props} version={version} />
             ) : part ? (
@@ -71,13 +67,9 @@ export function InspectTab(props: Props) {
     );
 }
 
-function ParamsSection({ project, version, viewingSeq, onPreviewParam, onCommitParam }: Props & { version: VersionSummary }) {
+function ParamsSection({ version, viewingSeq, onPreviewParam, onCommitParam }: Props & { version: VersionSummary }) {
     if (version.params.length === 0) return null;
-    const disabled = viewingSeq
-        ? `Viewing v${viewingSeq}. Go back to the latest version to change parameters.`
-        : project.editLock
-          ? "Read-only while the agent is mid-change."
-          : null;
+    const disabled = viewingSeq ? `Viewing v${viewingSeq}. Go back to the latest version to change parameters.` : null;
     return (
         <PanelSection title="Parameters" count={version.params.length}>
             <Params params={version.params} disabled={disabled} onPreview={onPreviewParam} onCommit={onCommitParam} />

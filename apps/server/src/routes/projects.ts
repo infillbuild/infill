@@ -291,15 +291,6 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
     );
 
     app.post(
-        "/takeover",
-        { schema: { tags, summary: "Take over editing from the agent; its unbuilt edits stay in the files", response: replies({ 204: z.undefined() }) } },
-        async (req, reply) => {
-            await workspace.takeOver(req.user, req.project.id);
-            return reply.code(204).send();
-        },
-    );
-
-    app.post(
         "/revert",
         {
             schema: {
