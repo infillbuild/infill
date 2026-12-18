@@ -11,6 +11,8 @@ export * from "./requirements.ts";
 export const PartMeshSchema = z.object({
     name: z.string(),
     color: z.string().nullable(),
+    /** A reference part (infill.Reference): drawn see-through, on no plate. Only set on those. */
+    reference: z.boolean().optional(),
     /** Float32Array, xyz triplets in mm. Each face has its own vertices (sharp edges between faces). */
     positions: z.string(),
     /** Uint32Array, triangle vertex indices. */
@@ -58,6 +60,8 @@ export type MeshPayload = z.infer<typeof MeshPayloadSchema>;
 
 /** Default colors for parts the model doesn't color itself. */
 export const PART_PALETTE = ["#4C8BF5", "#F59E0B", "#10B981", "#EF4444", "#8B5CF6", "#EC4899"];
+/** Reference parts the model doesn't color are a neutral grey: the palette is for what gets printed. */
+export const REFERENCE_COLOR = "#7C8794";
 type Colored = Pick<MeshPayload, "parts" | "colors">;
 
 function automaticColor(mesh: Colored, name: string, index: number) {
@@ -66,14 +70,14 @@ function automaticColor(mesh: Colored, name: string, index: number) {
 
 /** Model colors override the saved palette. Older versions use the part's position. */
 export function partColors(mesh: Colored): Record<string, string> {
-    return Object.fromEntries(mesh.parts.map((p, i) => [p.name, p.color ?? automaticColor(mesh, p.name, i)]));
+    return Object.fromEntries(mesh.parts.map((p, i) => [p.name, p.color ?? (p.reference ? REFERENCE_COLOR : automaticColor(mesh, p.name, i))]));
 }
 
 /** Reserve existing automatic colors first. Removing an explicit color returns the part to the palette. */
 export function assignPartColors(mesh: Colored, previous: Colored | null): Record<string, string> {
     const inherited = new Map<string, string>();
     previous?.parts.forEach((p, i) => {
-        if (p.color == null) inherited.set(p.name, automaticColor(previous, p.name, i));
+        if (p.color == null && !p.reference) inherited.set(p.name, automaticColor(previous, p.name, i));
     });
     const colors = new Map<string, string>();
     const uses = new Map<string, number>();
@@ -83,11 +87,13 @@ export function assignPartColors(mesh: Colored, previous: Colored | null): Recor
         const key = color.toUpperCase();
         uses.set(key, count(key) + 1);
     }
-    for (const p of mesh.parts) {
+    // Reference parts take no palette color, and theirs doesn't keep one from the printed parts.
+    const printed = mesh.parts.filter((p) => !p.reference);
+    for (const p of printed) {
         const color = p.color ?? inherited.get(p.name);
         if (color !== undefined) assign(p.name, color);
     }
-    for (const p of mesh.parts) {
+    for (const p of printed) {
         if (!colors.has(p.name))
             assign(
                 p.name,
@@ -104,7 +110,8 @@ export type Layout = { kind: "assembled" } | { kind: "plate"; index: number };
 // Build results
 // ---------------------------------------------------------------------------
 
-export const PartSummarySchema = z.object({
+/** A part's shape as modeled, printed or not. */
+const PartGeometrySchema = z.object({
     source: z.object({ file: z.string(), line: z.number() }).optional(),
     name: z.string(),
     bboxMin: Vec3Schema,
@@ -116,6 +123,10 @@ export const PartSummarySchema = z.object({
     solids: z.number(),
     faces: z.number(),
     edges: z.number(),
+});
+
+/** A printed part (infill.Part), with what the checks in its print orientation found. */
+export const PartSummarySchema = PartGeometrySchema.extend({
     /** Downward-facing area steeper than the profile's overhang limit, in print orientation, mm². */
     overhangArea: z.number().optional(),
     /** Thinnest wall found by ray sampling, mm (null when not measured). */
@@ -145,6 +156,21 @@ export const PartSummarySchema = z.object({
     narrowWidth: z.number().optional(),
 });
 export type PartSummary = z.infer<typeof PartSummarySchema>;
+
+/**
+ * A reference part (infill.Reference): something the design fits around that isn't printed. It is in the assembly, its
+ * joints and its overlap checks; it has no print orientation, print checks, plate or export, and isn't among `parts`.
+ */
+export const ReferencePartSummarySchema = PartGeometrySchema.extend({
+    /** Instances in the assembly. */
+    count: z.number(),
+});
+export type ReferencePartSummary = z.infer<typeof ReferencePartSummarySchema>;
+
+/** Tells a printed part from a reference part where both are at hand (the tree, the inspector, a comparison). */
+export function isPrintedPart(part: PartSummary | ReferencePartSummary): part is PartSummary {
+    return "printDown" in part;
+}
 
 export const ParamSchema = z.object({
     name: z.string(),
@@ -177,6 +203,8 @@ export const InstanceSummarySchema = z.object({
     rotation: Vec3Schema,
     boundsMin: Vec3Schema,
     boundsMax: Vec3Schema,
+    /** An instance of a reference part. Only set on those. */
+    reference: z.boolean().optional(),
 });
 export type InstanceSummary = z.infer<typeof InstanceSummarySchema>;
 
@@ -221,6 +249,7 @@ export const WorkerBuildResultSchema = BuildChecksSchema.extend({
     geometryDigest: z.string().optional(),
     ok: z.boolean(),
     parts: z.array(PartSummarySchema),
+    referenceParts: z.array(ReferencePartSummarySchema).default([]),
     params: z.array(ParamSchema),
     warnings: z.array(z.string()),
     stdout: z.string(),
@@ -355,7 +384,10 @@ export const VersionSummarySchema = BuildChecksSchema.extend({
     author: AuthorSchema,
     summary: z.string(),
     createdAt: z.string(),
+    /** The printed parts. */
     parts: z.array(PartSummarySchema),
+    /** What the design fits around: shown and checked in the assembly, never printed. */
+    referenceParts: z.array(ReferencePartSummarySchema).default([]),
     params: z.array(ParamSchema),
     warnings: z.array(z.string()),
     /** "printer/material" the version was built for, e.g. "bambu-p1s/pla". */

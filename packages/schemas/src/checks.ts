@@ -2,7 +2,7 @@
 // server computes the authoritative version snapshot from the same measurements.
 import type { VersionSummary } from "./index.ts";
 import type { RequirementCheck, CheckResult } from "./requirements.ts";
-export type CheckEvidence = Pick<VersionSummary, "instances" | "parts" | "plates" | "joints">;
+export type CheckEvidence = Pick<VersionSummary, "instances" | "parts" | "referenceParts" | "plates" | "joints">;
 const unknown = (detail: string): CheckResult => ({ status: "inconclusive", detail });
 const verdict = (pass: boolean, detail?: string): CheckResult => ({ status: pass ? "pass" : "fail", detail });
 
@@ -29,8 +29,14 @@ export function evaluateBuiltin(c: RequirementCheck, v: CheckEvidence): CheckRes
         if (!v.plates.length || v.parts.some((p) => !p.fitsBuildVolume)) return unknown("Incomplete plate layout");
         return measure(c, v.plates.length);
     }
+    // The checks are about what gets printed. A reference part can still be measured by name: its size and copies.
     const parts = c.part ? v.parts.filter((p) => p.name === c.part) : v.parts;
-    if (!parts.length) return unknown("Part missing · " + c.part);
+    if (!parts.length) {
+        const reference = v.referenceParts.find((p) => p.name === c.part);
+        if (!reference) return unknown("Part missing · " + c.part);
+        if (c.kind !== "measure" || c.metric === "wall") return unknown("Not printed · " + c.part + " is a reference part");
+        return measure(c, c.metric === "copies" ? reference.count : reference.size[{ width: 0, depth: 1, height: 2 }[c.metric]]!);
+    }
     if (c.kind === "rule") {
         const bad = parts.find((p) => (c.rule === "fits" ? !p.fitsBuildVolume : p.supports && p.supports !== "none"));
         if (bad) return verdict(false, bad.name + " · " + (c.rule === "fits" ? "Too large" : bad.supports + " supports"));
@@ -49,8 +55,9 @@ export function evaluateBuiltin(c: RequirementCheck, v: CheckEvidence): CheckRes
     }
     const axis = { width: 0, depth: 1, height: 2 }[c.metric];
     if (c.part) return measure(c, parts[0]!.size[axis]!);
-    if (!v.instances.length) return unknown("Missing assembly bounds");
-    const min = Math.min(...v.instances.map((i) => i.boundsMin[axis]!));
-    const max = Math.max(...v.instances.map((i) => i.boundsMax[axis]!));
+    const instances = v.instances.filter((i) => !i.reference);
+    if (!instances.length) return unknown("Missing assembly bounds");
+    const min = Math.min(...instances.map((i) => i.boundsMin[axis]!));
+    const max = Math.max(...instances.map((i) => i.boundsMax[axis]!));
     return measure(c, Number((max - min).toFixed(3)));
 }

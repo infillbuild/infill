@@ -28,6 +28,7 @@ MODELING CONVENTIONS (docs topics "model", "orientation", "joints")
 - Units are mm. Z is up.  from build123d import *  and  import infill
 - Define model() returning infill.Assembly("Name", items, joints=[...]). Items: infill.Part("Body", shape, print_down="-Z", spares=0, color="#4C8BF5") (one instance where modeled) or part.at(Pos(...) * Rot(...)) for copies. Count = instances.
 - Model parts anywhere: in place in the assembly, or once and placed with .at(). Each copy is put on the plate automatically.
+- Designing around something that exists (a device to hold, a rail to clip onto, a shelf)? Model it as infill.Reference("Phone", shape) and put it in the assembly where it sits. Overlaps and joints with it are checked like any part's; it is never print-checked, plated, exported or counted. Never use infill.Part for it or hide it behind a parameter.
 - print_down is the part's own axis that faces the build plate: "-Z" as modeled, "+Z" upside down, "-X"/"+X"/"-Y"/"+Y" on a side. Choose it for overhangs, a flat face on the plate and strength.
 - Declare an infill.Joint for parts that touch: "press" | "snug" | "sliding" | "loose" fits (size holes and slots with infill.clearance(kind); it follows the project's printer and material), "glue", "screw", "rest", or "hinge" with axis= and range=. Fix joints the build reports as wrong.
 - Declare dimensions the user may tune with infill.param("wall", 2.4, unit="mm", min=1.2, max=6, doc="...").

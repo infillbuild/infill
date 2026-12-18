@@ -41,19 +41,23 @@ def check_assembly(design: Design, profile: Any, *, preview: bool) -> AssemblyRe
                 "rotation": _rot(inst.location),
                 "boundsMin": _vec(bb.min),
                 "boundsMax": _vec(bb.max),
+                **({"reference": True} if inst.part.reference else {}),
             }
         )
     if preview:
         report.joints = [{"a": j.a.name, "b": j.b.name, "kind": j.kind, "ok": False, "verdict": "skipped", "state": "not checked in a preview"} for j in design.joints]
         return report
 
-    # Overlaps between any two instances.
+    # Overlaps between any two instances. Two reference parts are the world as it is: only a declared joint has them checked.
     insts = design.instances
+    joined = {frozenset((id(j.a), id(j.b))) for j in design.joints}
     uncertain: set[frozenset[int]] = set()
     overlap: dict[frozenset[int], float] = {}
     for x in range(len(insts)):
         for y in range(x + 1, len(insts)):
             a, b = insts[x], insts[y]
+            if a.part.reference and b.part.reference and frozenset((id(a), id(b))) not in joined:
+                continue
             if not _boxes_near(boxes[id(a)], boxes[id(b)], CONTACT):
                 continue
             try:
@@ -65,12 +69,14 @@ def check_assembly(design: Design, profile: Any, *, preview: bool) -> AssemblyRe
             if vol <= MIN_OVERLAP:
                 continue
             overlap[frozenset((id(a), id(b)))] = vol
-            report.problems.append(
-                f"{a.name} and {b.name} overlap by {vol:.3f} mm³ in the assembly ({where}). Printed parts can't occupy the same space."
-            )
+            if a.part.reference == b.part.reference:
+                why = "Printed parts can't occupy the same space." if not a.part.reference else "Reference parts can't occupy the same space."
+            else:
+                ref, printed = (a, b) if a.part.reference else (b, a)
+                why = f"{ref.name} is a reference part: {printed.name} has to make room for it."
+            report.problems.append(f"{a.name} and {b.name} overlap by {vol:.3f} mm³ in the assembly ({where}). {why}")
 
     # Joints.
-    joined = {frozenset((id(j.a), id(j.b))) for j in design.joints}
     for j in design.joints:
         try:
             if frozenset((id(j.a), id(j.b))) in uncertain:
@@ -94,6 +100,8 @@ def check_assembly(design: Design, profile: Any, *, preview: bool) -> AssemblyRe
         for y in range(x + 1, len(insts)):
             a, b = insts[x], insts[y]
             pair = frozenset((id(a), id(b)))
+            if a.part.reference and b.part.reference:
+                continue
             if pair in uncertain or pair in joined or pair in overlap or not _boxes_near(boxes[id(a)], boxes[id(b)], NEAR):
                 continue
             d, pa, pb = shapes[id(a)].distance_to_with_closest_points(shapes[id(b)])

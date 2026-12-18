@@ -9,6 +9,7 @@ import {
     type LatestBuild,
     type Param,
     type PartSummary,
+    type ReferencePartSummary,
     type PrinterProfile,
     type ProjectSummary,
     type VersionSummary,
@@ -274,6 +275,7 @@ export class Store {
             geometryDigest: v.geometryDigest,
             requirements: v.requirements,
             parts: v.parts,
+            referenceParts: v.referenceParts,
             params: v.params,
             warnings: v.warnings,
             profile: v.profile,
@@ -479,6 +481,8 @@ function toVersion(r: Selectable<Database["versions"]>): VersionRecord {
         requirements?: VersionSummary["requirements"];
         savedPlates?: MeshPayload["plates"];
         parts: PartSummary[];
+        /** Missing on versions saved before reference parts existed. */
+        referenceParts?: ReferencePartSummary[];
         params: Param[];
         warnings: string[];
         profile: PrinterProfile;
@@ -507,6 +511,7 @@ function toVersion(r: Selectable<Database["versions"]>): VersionRecord {
         files: JSON.parse(r.files) as Record<string, string>,
         overrides: JSON.parse(r.overrides) as Record<string, unknown>,
         parts: result.parts,
+        referenceParts: result.referenceParts ?? [],
         params: result.params,
         warnings: result.warnings,
         profile: result.profile,

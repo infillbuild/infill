@@ -161,6 +161,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             if (latest) {
                 lines.push(`Latest version: v${latest.seq} "${latest.summary}"`);
                 lines.push(formatParts(latest.parts));
+                if (latest.referenceParts.length) lines.push(formatReferenceParts(latest.referenceParts));
             } else lines.push("No successful build yet.");
             if (report.items.length || report.changes?.length || report.unbuiltFiles?.length) {
                 lines.push(formatRequirements(report));
@@ -272,7 +273,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
 
     tool(
         "build",
-        "Run model.py, save a version if it succeeds, run checks.py and checks/*.py, and update the browser. Inspect structuredContent.checks for failed, missing or changed design checks even when CAD succeeded. Returns errors with line numbers; a headline (OK, OK with N warnings, CHECKS INCOMPLETE, PROBLEMS); each part checked in its print orientation (size, fits build volume, supports, thinnest wall, locations in model coordinates); instances with position, rotation and bounds; a verdict per joint; the plates; parameters; and a 4-view render of the assembly (iso + orthographic front/top/right), plus plate 1 when it looks different. New versions include a short comparison and review URL in structuredContent.comparison. Call after each batch of edits.",
+        "Run model.py, save a version if it succeeds, run checks.py and checks/*.py, and update the browser. Inspect structuredContent.checks for failed, missing or changed design checks even when CAD succeeded. Returns errors with line numbers; a headline (OK, OK with N warnings, CHECKS INCOMPLETE, PROBLEMS); each part checked in its print orientation (size, fits build volume, supports, thinnest wall, locations in model coordinates); reference parts (infill.Reference: in the assembly checks, never printed); instances with position, rotation and bounds; a verdict per joint; the plates; parameters; and a 4-view render of the assembly (iso + orthographic front/top/right), plus plate 1 when it looks different. New versions include a short comparison and review URL in structuredContent.comparison. Call after each batch of edits.",
         {
             summary: z
                 .string()
@@ -397,7 +398,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
 
     tool(
         "query",
-        "Run Python against a version (default: latest build) and return printed output plus the value of the last expression. Available: parts (name → shape as modeled), instances (name → shape placed in the assembly), printed (name → shape in print orientation), assembly (what model() returned), the model's own functions and constants, all of build123d, interference(a, b), distance(a, b), clearance(fit), profile(). Use it to measure, check fits, try helpers and find face ids. Nothing is saved.",
+        "Run Python against a version (default: latest build) and return printed output plus the value of the last expression. Available: parts (name → shape as modeled), instances (name → shape placed in the assembly), printed (name → shape in print orientation; no reference parts), assembly (what model() returned), the model's own functions and constants, all of build123d, interference(a, b), distance(a, b), clearance(fit), profile(). Use it to measure, check fits, try helpers and find face ids. Nothing is saved.",
         {
             code: z.string().describe("e.g. 'b = parts[\"Body\"]\\nb.faces().sort_by(Axis.Z)[-1].area'"),
             version: z.number().int().optional(),
@@ -531,7 +532,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
 
     tool(
         "export",
-        "Export a version (default: latest) to a file. 3MF and STL hold one plate, laid out in print orientation (default plate 1); STEP holds the assembly as placed (or one plate with plate=n). For a Bambu printer the 3MF is a Bambu Studio project with the printer, process and filament preselected. Returns a download link that needs no sign-in and lasts a day: give it to the user, or fetch it.",
+        "Export a version (default: latest) to a file. 3MF and STL hold one plate, laid out in print orientation (default plate 1); STEP holds the assembly as placed (or one plate with plate=n). Reference parts are in no export. For a Bambu printer the 3MF is a Bambu Studio project with the printer, process and filament preselected. Returns a download link that needs no sign-in and lasts a day: give it to the user, or fetch it.",
         {
             format: z.enum(["3mf", "stl", "step"]).default("3mf"),
             plate: z.number().int().min(1).optional().describe("Which plate (1-based). See the build output's Plates section."),
@@ -543,7 +544,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             const p = await call.project(project);
             await ws.activity(user, p.id, "export", plate ? `${format}, plate ${plate}` : format);
             const out = await ws.export(user, p.id, format, version, parts, plate);
-            return `Exported v${out.version} ${exportScope(out)} (${out.parts.join(", ")}), ${Math.round(out.bytes / 1024)} KB: ${out.url}${presetNote(out)}${tooBigNote(out)}`;
+            return `Exported v${out.version} ${exportScope(out)} (${out.parts.join(", ")}), ${Math.round(out.bytes / 1024)} KB: ${out.url}${presetNote(out)}${tooBigNote(out)}${referenceNote(out)}`;
         },
     );
 
@@ -561,7 +562,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             await ws.activity(user, p.id, "open_in_slicer", plate ? `Bambu Studio, plate ${plate}` : "Bambu Studio");
             const out = await ws.export(user, p.id, "3mf", version, parts, plate);
             return [
-                `v${out.version} ${exportScope(out)} is ready for Bambu Studio.${presetNote(out)}${tooBigNote(out)} Give the user the link for their computer (it lasts a day):`,
+                `v${out.version} ${exportScope(out)} is ready for Bambu Studio.${presetNote(out)}${tooBigNote(out)}${referenceNote(out)} Give the user the link for their computer (it lasts a day):`,
                 `- macOS: ${bambuStudioLink(out.url, "macos")}`,
                 `- Windows or Linux: ${bambuStudioLink(out.url, "other")}`,
                 `Bambu Studio downloads the file (it asks first whether to trust this site). The file itself: ${out.url}`,
@@ -708,6 +709,7 @@ export function formatBuild(outcome: BuildOutcome): string {
             lines.push(formatRequirements(version.requirements, true));
         if (version?.profile) lines.push(`Printer: ${version.profile.printer.name} · ${version.profile.material.name} · ${version.profile.nozzle} mm nozzle`);
         lines.push(formatParts(result.parts));
+        if (result.referenceParts.length) lines.push(formatReferenceParts(result.referenceParts));
         lines.push(...formatAssembly(result));
         if (result.params.length) {
             lines.push("Params: " + result.params.map((p) => `${p.name}=${p.value}${p.unit ? ` ${p.unit}` : ""}`).join(", "));
@@ -732,6 +734,7 @@ function headline(r: BuildOutcome["result"]): string {
             ? `OK with ${n(r.warnings.length, "warning")}`
             : "OK";
     const contents = [n(r.parts.length, "part")];
+    if (r.referenceParts.length) contents.push(n(r.referenceParts.length, "reference part"));
     if (r.instances.length) contents.push(n(r.instances.length, "instance"));
     if (r.joints.length) contents.push(n(r.joints.length, "joint"));
     if (r.plates.length) contents.push(n(r.plates.length, "plate"));
@@ -765,6 +768,16 @@ function formatPart(p: BuildOutcome["result"]["parts"][number], showMaterial: bo
     return `- ${p.name} ${count}: ${facts.join("; ")}`;
 }
 
+/** What the design fits around: its size and where it is defined, and that nothing about printing applies to it. */
+function formatReferenceParts(parts: BuildOutcome["result"]["referenceParts"]): string {
+    const lines = parts.map((p) => {
+        const facts = [`${p.size.map(f).join(" × ")} mm as modeled`, `${(p.volume / 1000).toFixed(2)} cm³`];
+        if (p.source) facts.push("defined at " + p.source.file + ":" + p.source.line);
+        return `- ${p.name} ×${p.count}: ${facts.join("; ")}`;
+    });
+    return "Reference parts (not printed: no print checks, plates or exports; overlaps and joints with them are checked):\n" + lines.join("\n");
+}
+
 function formatAssembly(r: BuildOutcome["result"]): string[] {
     const lines: string[] = [];
     if (r.instances.length) {
@@ -773,7 +786,8 @@ function formatAssembly(r: BuildOutcome["result"]): string[] {
             const at = `at (${i.position.map(f).join(", ")})`;
             const rot = i.rotation.some((a) => a !== 0) ? `, rotated (${i.rotation.map(f).join(", ")})°` : "";
             const occ = ["x", "y", "z"].map((axis, k) => `${axis} ${f(i.boundsMin[k]!)}..${f(i.boundsMax[k]!)}`).join(", ");
-            lines.push(`- ${i.name}${i.name === i.part ? "" : ` (${i.part})`} ${at}${rot}; occupies ${occ}`);
+            const of = [i.name === i.part ? "" : i.part, i.reference ? "reference" : ""].filter(Boolean).join(", ");
+            lines.push(`- ${i.name}${of ? ` (${of})` : ""} ${at}${rot}; occupies ${occ}`);
         }
     }
     if (r.joints.length) {
@@ -798,6 +812,11 @@ function exportScope(out: ExportResult): string {
 function tooBigNote(out: { tooBig: string[]; printer: string }): string {
     if (!out.tooBig.length) return "";
     return ` NOT on the plate: ${out.tooBig.join(", ")}, too big for the ${out.printer}'s build volume (see the version's problems).`;
+}
+
+/** The version's reference parts, so nobody looks for them in the file. */
+function referenceNote(out: { references: string[] }): string {
+    return out.references.length ? ` Not exported (reference part${out.references.length === 1 ? "" : "s"}): ${out.references.join(", ")}.` : "";
 }
 
 function presetNote(out: ExportResult & { name: string }): string {

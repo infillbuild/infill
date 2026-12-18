@@ -114,6 +114,28 @@ export function ModelTree({
                     ))}
                 </ul>
             </PanelSection>
+            {version.referenceParts.length > 0 && (
+                <PanelSection
+                    title="Reference"
+                    count={version.referenceParts.length}
+                    actions={<span className="text-xs text-muted-foreground">Not printed</span>}
+                >
+                    <ul>
+                        {version.referenceParts.map((p) => (
+                            <TreeRow
+                                key={p.name}
+                                reference
+                                change={comparison?.parts.find((c) => c.name === p.name)?.kind}
+                                name={p.name}
+                                color={partColors[p.name]}
+                                count={`×${p.count}`}
+                                selected={selectedPart === p.name}
+                                onClick={() => toggle(p.name)}
+                            />
+                        ))}
+                    </ul>
+                </PanelSection>
+            )}
             {version.joints.length > 0 && (
                 <PanelSection title="Joints" count={version.joints.length} collapsible>
                     <ul>
@@ -152,6 +174,7 @@ function TreeRow({
     onClick,
     warning,
     change,
+    reference = false,
 }: {
     name: string;
     color: string | undefined;
@@ -160,6 +183,8 @@ function TreeRow({
     onClick: () => void;
     warning?: string;
     change?: Comparison["parts"][number]["kind"];
+    /** A reference part: an outlined swatch, as it is see-through on the stage. */
+    reference?: boolean;
 }) {
     return (
         <li>
@@ -172,7 +197,11 @@ function TreeRow({
                     selected && "bg-brand/10 hover:bg-brand/15",
                 )}
             >
-                <span className="size-2.5 shrink-0 ring-1 ring-black/10 ring-inset" style={{ background: color }} />
+                {reference ? (
+                    <span className="size-2.5 shrink-0 border-[1.5px]" style={{ borderColor: color }} />
+                ) : (
+                    <span className="size-2.5 shrink-0 ring-1 ring-black/10 ring-inset" style={{ background: color }} />
+                )}
                 <span className="min-w-0 flex-1 truncate" title={name}>
                     {name}
                 </span>

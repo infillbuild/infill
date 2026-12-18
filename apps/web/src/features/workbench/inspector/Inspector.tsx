@@ -1,6 +1,7 @@
 import { Changes, type Review } from "../Comparison";
 import { RequirementsTab } from "./RequirementsTab";
 import type { ComponentProps } from "react";
+import { isPrintedPart } from "@infill/schemas";
 import { Spinner } from "@infill/ui/components/spinner";
 import { Tabs, TabsList, TabsTrigger } from "@infill/ui/components/tabs";
 import { HistoryTab } from "@/features/workbench/inspector/HistoryTab";
@@ -73,7 +74,7 @@ export function Inspector({
                         version={inspect.version}
                         comparison={review?.delta}
                         historical={!!inspect.viewingSeq}
-                        selected={inspect.part?.name}
+                        selected={inspect.part && isPrintedPart(inspect.part) ? inspect.part.name : undefined}
                     />
                 ) : tab === "history" ? (
                     <HistoryTab {...history} />

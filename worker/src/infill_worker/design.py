@@ -21,6 +21,7 @@ class BuiltPart:
     spares: int = 0
     material: str | None = None
     where: tuple[str, int] | None = None
+    reference: bool = False  # infill.Reference: in the assembly and its checks, never printed
 
 
 @dataclass(eq=False)
@@ -53,6 +54,11 @@ class Design:
     notes: list[str] = field(default_factory=list)  # warnings about the script's use of the API
     assembly: Any = None  # what model() returned, for query
 
+    @property
+    def printed(self) -> list[BuiltPart]:
+        """The parts that get printed: everything but the reference parts."""
+        return [p for p in self.parts if not p.reference]
+
 
 class DesignError(Exception):
     """Wrong use of the model API, reported like a model error at the line that caused it."""
@@ -63,7 +69,7 @@ class DesignError(Exception):
 
 
 def from_model(result: Any, ctx: Any) -> Design:
-    """Normalize what model() returned."""
+    """Normalize what model() returned. A single infill.Reference is a model too: the thing to design around, before its mount."""
     from build123d import Location
 
     if isinstance(result, infill.Part):
@@ -85,14 +91,17 @@ def from_model(result: Any, ctx: Any) -> Design:
             src, loc, name = item.part, item.location, item.name
         else:
             raise DesignError(
-                f"Assembly items must be infill.Part objects or part.at(...) instances, got {type(item).__name__}.", result._where
+                f"Assembly items must be infill.Part or infill.Reference objects, or part.at(...) instances, got {type(item).__name__}.",
+                result._where,
             )
         if id(item) in by_item:
             raise DesignError(f"{item!r} is listed twice in the Assembly items. Use part.at(...) once per copy.", result._where)
         if id(src) not in part_of:
             if any(p.name == src.name for p in parts):
-                raise DesignError(f"Two different infill.Part objects are both named {src.name!r}. Part names must be unique.", src._where)
-            built = BuiltPart(src.name, src.color, src.shape, src.print_down, src.spares, src.material, src._where)
+                raise DesignError(
+                    f"Two different parts are both named {src.name!r}. Names must be unique across parts and reference parts.", src._where
+                )
+            built = BuiltPart(src.name, src.color, src.shape, src.print_down, src.spares, src.material, src._where, reference=not src.printed)
             parts.append(built)
             part_of[id(src)] = built
         counts[id(src)] = counts.get(id(src), 0) + 1
@@ -118,9 +127,9 @@ def from_model(result: Any, ctx: Any) -> Design:
             if len(mine) == 1:
                 return mine[0]
             if not mine:
-                raise DesignError(f"A joint refers to infill.Part {end.name!r}, which isn't in the Assembly items.", joint._where)
+                raise DesignError(f"A joint refers to {end!r}, which isn't in the Assembly items.", joint._where)
             raise DesignError(
-                f"A joint refers to infill.Part {end.name!r}, which has {len(mine)} instances. Pass the specific part.at(...) instance.",
+                f"A joint refers to {end!r}, which has {len(mine)} instances. Pass the specific part.at(...) instance.",
                 joint._where,
             )
         if isinstance(end, infill.Placed):
@@ -139,11 +148,13 @@ def from_model(result: Any, ctx: Any) -> Design:
     notes: list[str] = []
     for p in ctx.created_parts:
         if id(p) not in part_of:
-            notes.append(f"infill.Part {p.name!r} was created{_at(p)} but never put in the Assembly, so it won't be printed.")
+            lost = "so it won't be printed" if p.printed else "so nothing is checked against it"
+            notes.append(f"{p!r} was created{_at(p)} but never put in the Assembly, {lost}.")
     stray = [p for p in ctx.created_placed if id(p) not in by_item]
     if stray:
         names_ = ", ".join(sorted({p.name or p.part.name for p in stray}))
-        notes.append(f"{len(stray)} instance(s) created with .at() but not put in the Assembly ({names_}); they won't be printed.")
+        lost = "they won't be printed" if any(p.part.printed for p in stray) else "nothing is checked against them"
+        notes.append(f"{len(stray)} instance(s) created with .at() but not put in the Assembly ({names_}); {lost}.")
     return Design(result.name, parts, instances, joints, notes, assembly=result)
 
 
