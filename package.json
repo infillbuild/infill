@@ -23,6 +23,7 @@
         "ui-smoke": "tsx apps/server/scripts/ui-smoke.ts",
         "owners": "tsx apps/server/scripts/owners.ts",
         "usage": "tsx apps/server/scripts/usage.ts",
+        "limits": "tsx apps/server/scripts/limits.ts",
         "examples": "tsx apps/server/scripts/examples.ts",
         "check-docs": "tsx apps/server/scripts/check-docs.ts",
         "isolation": "tsx apps/server/scripts/isolation.ts",

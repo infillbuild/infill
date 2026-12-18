@@ -100,6 +100,16 @@ cd /srv/infill && docker compose exec infill node_modules/.bin/tsx apps/server/s
 
 It only reads the database, so it runs beside the server. In a checkout it's `npm run usage`.
 
+What one user may use is limited, so that nobody's use crowds out everyone else's: 25 projects, 30 builds started in any 10 minutes, 1 GB of versions and 2 sandboxes running at once. Each is a setting in `.env` (`INFILL_LIMIT_PROJECTS`, `INFILL_LIMIT_BUILDS`, `INFILL_LIMIT_STORAGE_MB`, `INFILL_LIMIT_SANDBOXES`; `0` turns one off), read when the app starts. The usage report shows how close people come.
+
+The limits are there against abuse, so anyone with a real use for more should get it. The account page shows a user their limits and lets them ask for higher ones: that sends an email to `INFILL_EMAIL_REPLY_TO` (or `INFILL_LIMIT_REQUESTS_TO`, to send these elsewhere) with who asks, their note and what they keep, and replying to it writes to them. To lift the limits for an account, which takes effect at once:
+
+```bash
+cd /srv/infill && docker compose exec infill node_modules/.bin/tsx apps/server/scripts/limits.ts lift <email>
+```
+
+`restore <email>` puts them back, and without arguments it lists the accounts that have none. In a checkout it's `npm run limits`.
+
 ## Send the account emails
 
 Infill emails a link to confirm each new address, links to reset a password, and a welcome once someone is in (GitHub and Google sign-ups too). It sends them through [Resend](https://resend.com):

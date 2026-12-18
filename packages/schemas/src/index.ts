@@ -545,6 +545,27 @@ export const ServerConfigSchema = z.object({
 });
 export type ServerConfig = z.infer<typeof ServerConfigSchema>;
 
+/**
+ * GET /api/limits: what the caller may use and what they keep. `limits` is null where nothing limits them; in it, `0`
+ * means no limit of that kind. `canRequest`: they can ask for higher ones.
+ */
+export const LimitStateSchema = z.object({
+    limits: z
+        .object({
+            projects: z.number(),
+            /** Builds that save a version, started within `buildMinutes`. */
+            builds: z.number(),
+            buildMinutes: z.number(),
+            storageMb: z.number(),
+            /** Projects building at the same time. */
+            sandboxes: z.number(),
+        })
+        .nullable(),
+    used: z.object({ projects: z.number(), storageMb: z.number() }),
+    canRequest: z.boolean(),
+});
+export type LimitState = z.infer<typeof LimitStateSchema>;
+
 /** GET /api/profile: the caller's default printer and material, which new projects start with, and what can be picked. */
 export const ProfileStateSchema = z.object({ profile: PrinterProfileSchema, printers: z.array(PrinterSchema), materials: z.array(MaterialSchema) });
 export type ProfileState = z.infer<typeof ProfileStateSchema>;
@@ -601,7 +622,7 @@ export function bambuStudioLink(fileUrl: string, platform: "macos" | "other"): s
 export const DescribeReplySchema = z.object({ entities: z.array(EntityDescriptorSchema) });
 export type DescribeReply = z.infer<typeof DescribeReplySchema>;
 
-export const PROBLEM_CODES = ["bad_request", "invalid_request", "sign_in_required", "forbidden", "not_found", "conflict", "internal"] as const;
+export const PROBLEM_CODES = ["bad_request", "invalid_request", "sign_in_required", "forbidden", "not_found", "conflict", "limited", "internal"] as const;
 export type ProblemCode = (typeof PROBLEM_CODES)[number];
 
 /**

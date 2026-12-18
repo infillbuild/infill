@@ -66,6 +66,11 @@ export async function createApp(options: { web?: boolean } = {}): Promise<Infill
     // Every worker job and every second a hosted sandbox runs counts towards its project's owner (`npm run usage`).
     const geometry = new GeometryWorker(app.log, {
         onUsage: (project, kind, ms) => void store.recordUsage(project, kind, ms).catch((err: unknown) => app.log.warn(err, "[usage] not recorded")),
+        // An account the limits don't apply to has no owner to count its sandboxes under.
+        ownerOf: async (project) => {
+            const owner = await store.projectOwner(project);
+            return owner && (await store.isExempt(owner)) ? null : owner;
+        },
     });
     await store.recoverInterruptedBuilds();
     const workspace = new Workspace(store, geometry, blobs);

@@ -1,13 +1,15 @@
-// The account page (with sign-in required): the name, the email and the password, and how to delete the account. Changes
+// The account page (with sign-in required): the name, the email and the password, what the account may use, and how to
+// delete the account. Changes
 // go through Better Auth. A new email is approved from the old address first and then confirmed from the new one; both
 // links land back here (`email`), the second one signed in with the new address.
 import { useState, type FormEvent, type ReactNode } from "react";
-import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { CircleCheck, CircleAlert } from "lucide-react";
 import { LEGAL } from "@infill/site/legal";
 import { configQuery } from "@/api/app";
 import { changeEmail, changePassword, requestPasswordReset, sessionQuery, signInMethodsQuery, updateName } from "@/api/auth";
 import { errorMessage } from "@/api/client";
+import { limitsQuery, requestHigherLimits } from "@/api/limits";
 import { Alert, AlertDescription, AlertTitle } from "@infill/ui/components/alert";
 import { Button } from "@infill/ui/components/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@infill/ui/components/card";
@@ -15,6 +17,7 @@ import { Checkbox } from "@infill/ui/components/checkbox";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@infill/ui/components/field";
 import { Input } from "@infill/ui/components/input";
 import { Spinner } from "@infill/ui/components/spinner";
+import { Textarea } from "@infill/ui/components/textarea";
 import { TextLink } from "@infill/ui/components/text-link";
 import { DashboardNav } from "@/features/projects/DashboardNav";
 
@@ -41,6 +44,7 @@ export function AccountPage({ email: step, error: linkError }: AccountSearch) {
                     <NameSection name={user.name} />
                     {config.signIn.email && <EmailSection email={user.email} />}
                     {config.signIn.email && <PasswordSection email={user.email} hasPassword={methods.includes("credential")} providers={providers} />}
+                    <LimitsSection email={user.email} />
                     {/* Only on the hosted service, whose privacy policy says how: a self-hosted copy has its own admin. */}
                     {config.site && <DeleteSection email={user.email} />}
                 </div>
@@ -282,6 +286,63 @@ function PasswordSection({ email, hasPassword, providers }: { email: string; has
                     </FieldLabel>
                 </Field>
             </FieldGroup>
+        </Section>
+    );
+}
+
+const megabytes = (mb: number) => (mb >= 1024 ? `${Math.round((mb / 1024) * 10) / 10} GB` : `${mb} MB`);
+
+/** What the account may use, where the server limits it, and a way to ask for more: the limits are there against abuse. */
+function LimitsSection({ email }: { email: string }) {
+    const { data } = useQuery(limitsQuery);
+    const [note, setNote] = useState("");
+    const { busy, message, run } = useStatus();
+    if (!data?.limits) return null;
+    const { limits, used, canRequest } = data;
+    const rows: [string, string][] = [];
+    if (limits.projects) rows.push(["Projects", `${used.projects} of ${limits.projects}`]);
+    if (limits.storageMb) rows.push(["Saved versions", `${megabytes(used.storageMb)} of ${megabytes(limits.storageMb)}`]);
+    if (limits.builds) rows.push(["Builds", `${limits.builds} in any ${limits.buildMinutes} minutes`]);
+    if (limits.sandboxes) rows.push(["Building at once", `${limits.sandboxes} projects`]);
+    const submit = (e: FormEvent<HTMLFormElement>) => {
+        e.preventDefault();
+        void run(async () => {
+            await requestHigherLimits(note.trim());
+            setNote("");
+            return `Sent. We'll reply to ${email}.`;
+        });
+    };
+    return (
+        <Section
+            title="Limits"
+            description={
+                canRequest
+                    ? "Every account has limits, so that nobody's use crowds out everyone else's. If they get in your way, tell us what you're making and we'll raise them."
+                    : "Every account has limits, so that nobody's use crowds out everyone else's."
+            }
+            onSubmit={submit}
+            status={message}
+            action={canRequest && <SubmitButton busy={busy}>Ask for higher limits</SubmitButton>}
+        >
+            <div className="flex flex-col gap-4">
+                <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
+                    {rows.map(([name, value]) => (
+                        <div key={name} className="contents">
+                            <dt className="text-muted-foreground">{name}</dt>
+                            <dd className="font-mono text-xs/5 tabular-nums">{value}</dd>
+                        </div>
+                    ))}
+                </dl>
+                {canRequest && (
+                    <Textarea
+                        aria-label="What you need more of"
+                        placeholder="What are you making, and what do you need more of?"
+                        value={note}
+                        onChange={(e) => setNote(e.target.value)}
+                        maxLength={2000}
+                    />
+                )}
+            </div>
         </Section>
     );
 }

@@ -60,6 +60,7 @@ const port = numberSetting("INFILL_PORT", 7777);
 const host = setting("INFILL_HOST") ?? "127.0.0.1";
 const publicUrl = (setting("INFILL_PUBLIC_URL") ?? `http://localhost:${port}`).replace(/\/+$/, "");
 const publicHost = new URL(publicUrl).hostname;
+const hosted = !LOOPBACK_HOSTS.includes(publicHost);
 const extraHosts = hostList(setting("INFILL_ALLOWED_HOSTS"));
 const dataDir = setting("INFILL_HOME") ?? defaultDataDir("Infill");
 const webDist = setting("INFILL_WEB_DIST") ?? path.join(repoRoot, "apps", "web", "dist");
@@ -69,7 +70,7 @@ export const config = {
     host,
     publicUrl,
     /** Reached from elsewhere than this machine, so whoever signs up runs code here (sandbox.ts refuses an unisolated sandbox). */
-    hosted: !LOOPBACK_HOSTS.includes(publicHost),
+    hosted,
     /** Host names a request's Host header may carry: the public URL's, this machine's (the agent renderer), and INFILL_ALLOWED_HOSTS. */
     allowedHosts: new Set([publicHost, ...LOOPBACK_HOSTS, ...extraHosts]),
     /** The origin a request's Origin may name besides its own Host's (for a proxy that passes another Host). */
@@ -106,6 +107,19 @@ export const config = {
     sandboxIdleMs: numberSetting("INFILL_SANDBOX_IDLE_MS", 30_000),
     /** With INFILL_SANDBOX=e2b: how many sandboxes run at once, under the plan's limit, so E2B never refuses someone's build. */
     maxSandboxes: numberSetting("INFILL_MAX_SANDBOXES", 16),
+    /**
+     * What one user may use, so that nobody's use crowds out everyone else's (limits.ts, workspace.ts, e2b.ts). Each is a
+     * setting, and 0 means no limit. A server only its own machine reaches has none unless they're set.
+     */
+    limits: {
+        /** With INFILL_SANDBOX=e2b: how many of a user's projects have a sandbox running at once. */
+        sandboxes: numberSetting("INFILL_LIMIT_SANDBOXES", hosted ? 2 : 0),
+        /** Builds that save a version, started in any 10 minutes. Previews don't count. */
+        builds: numberSetting("INFILL_LIMIT_BUILDS", hosted ? 30 : 0),
+        projects: numberSetting("INFILL_LIMIT_PROJECTS", hosted ? 25 : 0),
+        /** What a user's versions store, in MB (versions.bytes). Past it, their projects build no new versions. */
+        storageMb: numberSetting("INFILL_LIMIT_STORAGE_MB", hosted ? 1024 : 0),
+    },
     /** Sign-in required (INFILL_SIGN_IN=1): the browser API needs a session. Off, every request is the built-in local user. */
     signIn: setting("INFILL_SIGN_IN") === "1",
     /** Email and password, sign-up included; INFILL_EMAIL_SIGN_IN=0 leaves only the OAuth apps. Needs no outside service, so it's on unless turned off. */
@@ -123,6 +137,8 @@ export const config = {
     emailFrom: setting("INFILL_EMAIL_FROM") ?? "Infill <hello@mail.infill.build>",
     /** Where replies to them go: an inbox someone reads (the sending subdomain receives nothing). Unset, they have no Reply-To. */
     emailReplyTo: setting("INFILL_EMAIL_REPLY_TO") ?? null,
+    /** Who hears that someone asked for higher limits: the inbox replies go to, unless another is named. Unset, nobody can ask. */
+    limitRequestsTo: setting("INFILL_LIMIT_REQUESTS_TO") ?? setting("INFILL_EMAIL_REPLY_TO") ?? null,
     /** OAuth apps for "Continue with GitHub" and "with Google", where configured. */
     oauthApps: { github: oauthApp("github"), google: oauthApp("google") },
     /** Signs sessions and OAuth requests. Unset, auth.ts generates one into the data folder. */

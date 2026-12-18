@@ -48,6 +48,8 @@ export interface Database {
      * "export", …) with the time the worker took, or "sandbox" for the time a hosted sandbox ran for them.
      */
     usage_days: { user_id: string; day: string; kind: string; count: number; ms: number };
+    /** Accounts the limits on what one user may use (config.limits) don't apply to, and since when. */
+    limit_exemptions: { user_id: string; since: string };
     links: { id: string; project_id: string; seq: number; created_at: string; label: string; entities: string; camera: string | null };
     /** What people changed in a project, for since_last. Ids sort by time. */
     changes: { id: string; project_id: string; user_id: string | null; at: string; kind: ChangeKind; text: string };
@@ -276,6 +278,15 @@ export const migrations = (blobs: BlobStore): Record<string, Migration> => ({
                 const bytes = (mesh?.bytes ?? 0) + versionJsonBytes(row.files, row.overrides, row.result);
                 await db.updateTable("versions").set({ bytes }).where("project_id", "=", project_id).where("seq", "=", seq).execute();
             }
+        },
+    },
+    "0007_limit_exemptions": {
+        async up(db: Kysely<any>) {
+            await db.schema
+                .createTable("limit_exemptions")
+                .addColumn("user_id", "text", (c) => c.primaryKey().references("user.id").onDelete("cascade"))
+                .addColumn("since", "text", (c) => c.notNull())
+                .execute();
         },
     },
 });

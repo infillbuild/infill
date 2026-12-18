@@ -14,7 +14,7 @@ import {
     type ProjectSummary,
     type VersionSummary,
 } from "@infill/schemas";
-import { sql, type Selectable } from "kysely";
+import { sql, type Kysely, type Selectable } from "kysely";
 import type { BlobStore } from "./blobs.ts";
 import { versionJsonBytes, type Author, type ChangeKind, type Database, type Db } from "./db.ts";
 import { newId } from "./ids.ts";
@@ -465,12 +465,13 @@ export class Store {
         return rows.map((r) => ({ userId: r.user_id, kind: r.kind, count: Number(r.count), ms: Number(r.ms) }));
     }
 
-    /** What each user keeps here: their projects, and the versions and bytes in them. */
-    async storageByUser(): Promise<Map<string, StoredTotal>> {
+    /** What each user keeps here: their projects, and the versions and bytes in them. With `only`, just that user. */
+    async storageByUser(only?: string): Promise<Map<string, StoredTotal>> {
         const projects = await this.db
             .selectFrom("projects")
             .select("owner_id")
             .select((eb) => eb.fn.countAll().as("projects"))
+            .$if(only !== undefined, (q) => q.where("owner_id", "=", only!))
             .groupBy("owner_id")
             .execute();
         const versions = await this.db
@@ -478,11 +479,51 @@ export class Store {
             .innerJoin("projects as p", "p.id", "v.project_id")
             .select("p.owner_id")
             .select((eb) => [eb.fn.countAll().as("versions"), eb.fn.sum("v.bytes").as("bytes")])
+            .$if(only !== undefined, (q) => q.where("p.owner_id", "=", only!))
             .groupBy("p.owner_id")
             .execute();
         const totals = new Map<string, StoredTotal>(projects.map((r) => [r.owner_id, { projects: Number(r.projects), versions: 0, bytes: 0 }]));
         for (const r of versions) Object.assign(totals.get(r.owner_id)!, { versions: Number(r.versions), bytes: Number(r.bytes) });
         return totals;
+    }
+
+    /** What one user keeps here. */
+    async storedBy(userId: string): Promise<StoredTotal> {
+        return (await this.storageByUser(userId)).get(userId) ?? { projects: 0, versions: 0, bytes: 0 };
+    }
+
+    // -- accounts the limits don't apply to ---------------------------------------
+
+    async isExempt(userId: string): Promise<boolean> {
+        return Boolean(await this.db.selectFrom("limit_exemptions").select("user_id").where("user_id", "=", userId).executeTakeFirst());
+    }
+
+    /** Lifts the limits for a user, or puts them back. Lifting twice keeps the first date. */
+    async setExempt(userId: string, exempt: boolean, now = new Date()): Promise<void> {
+        if (!exempt) {
+            await this.db.deleteFrom("limit_exemptions").where("user_id", "=", userId).execute();
+            return;
+        }
+        await this.db
+            .insertInto("limit_exemptions")
+            .values({ user_id: userId, since: now.toISOString() })
+            .onConflict((oc) => oc.column("user_id").doNothing())
+            .execute();
+    }
+
+    async exemptions(): Promise<{ userId: string; since: string }[]> {
+        const rows = await this.db.selectFrom("limit_exemptions").select(["user_id", "since"]).orderBy("since").execute();
+        return rows.map((r) => ({ userId: r.user_id, since: r.since }));
+    }
+
+    /** A user's name and address, from Better Auth's table: only read here, to say who is asking. */
+    async contact(userId: string): Promise<{ name: string; email: string } | null> {
+        const row: { name: string; email: string } | undefined = await (this.db as Kysely<any>)
+            .selectFrom("user")
+            .select(["name", "email"])
+            .where("id", "=", userId)
+            .executeTakeFirst();
+        return row ?? null;
     }
 
     // -- human changes (since_last) ---------------------------------------------

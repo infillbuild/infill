@@ -26,11 +26,17 @@ const sdk = () => import("e2b");
 export class E2BProvider implements SandboxProvider {
     readonly description = `E2B sandboxes from template ${config.e2bTemplate}, one per project`;
     readonly isolated = true;
-    private readonly running = new RunningSandboxes(config.maxSandboxes);
+    private readonly running = new RunningSandboxes(config.maxSandboxes, config.limits.sandboxes);
     private cleanUpTimer: NodeJS.Timeout | undefined;
 
-    /** `onUsage` hears how long each project's sandbox ran ("sandbox"): E2B bills a running sandbox by the second, a paused one not at all. */
-    constructor(private readonly onUsage?: UsageMeter) {}
+    /**
+     * `onUsage` hears how long each project's sandbox ran ("sandbox"): E2B bills a running sandbox by the second, a paused
+     * one not at all. `ownerOf` says whose a project is, for how many a user may have running (config.limits.sandboxes); null for no such limit.
+     */
+    constructor(
+        private readonly onUsage?: UsageMeter,
+        private readonly ownerOf?: (project: string) => Promise<string | null>,
+    ) {}
 
     async prepare(): Promise<void> {
         this.cleanUpTimer = setInterval(() => void this.cleanUp().catch(() => undefined), CLEAN_UP_EVERY_MS).unref();
@@ -42,7 +48,9 @@ export class E2BProvider implements SandboxProvider {
 
     async start(project: string, events: WorkerEvents): Promise<WorkerHandle> {
         const { Sandbox } = await sdk();
-        await this.running.take();
+        // A project with no owner to count it under (gone since, or an account without limits) counts for itself.
+        const owner = (await this.ownerOf?.(project)) ?? project;
+        await this.running.take(owner);
         let sandbox: Sandbox;
         try {
             sandbox = await Sandbox.create(config.e2bTemplate, {
@@ -54,14 +62,14 @@ export class E2BProvider implements SandboxProvider {
                 metadata: { ...metadata(), project },
             });
         } catch (err) {
-            this.running.give();
+            this.running.give(owner);
             throw err;
         }
-        const worker = new E2BWorker(sandbox, events, this.running, (ms) => this.onUsage?.(project, "sandbox", ms));
+        const worker = new E2BWorker(sandbox, events, this.running, owner, (ms) => this.onUsage?.(project, "sandbox", ms));
         try {
             await worker.attach();
         } catch (err) {
-            this.running.give();
+            this.running.give(owner);
             await sandbox.kill().catch(() => undefined);
             throw err;
         }
@@ -94,54 +102,90 @@ export class E2BProvider implements SandboxProvider {
     }
 }
 
+/** A running sandbox, as far as the room among them goes: whose it is, and that it can be paused. */
+type Placed = { readonly owner: string; pause: () => void };
+
 /**
- * Room among the running sandboxes (config.maxSandboxes, under the plan's limit), so that one busy project or user can't
- * make E2B refuse everyone else's. A sandbox with no job gives its place up early to one that needs it; a job that finds
- * none waits a while.
+ * Room among the running sandboxes: `max` in all (config.maxSandboxes, under the plan's limit), so that E2B never refuses
+ * a build, and `maxPerOwner` of them for one user (config.limits.sandboxes, 0 for no limit), so that one busy user can't
+ * take everyone else's. A sandbox with no job gives its place up early to a job that needs it; a job that finds none
+ * waits a while.
  */
-class RunningSandboxes {
+export class RunningSandboxes {
     private used = 0;
-    private waiting: (() => void)[] = [];
+    private readonly usedBy = new Map<string, number>();
+    private waiting: { owner: string; wake: () => void }[] = [];
     /** Running with no job, longest first. */
-    private readonly idle = new Set<E2BWorker>();
+    private readonly idle = new Set<Placed>();
 
-    constructor(private readonly max: number) {}
+    constructor(
+        private readonly max: number,
+        private readonly maxPerOwner: number,
+        private readonly waitMs = BUSY_WAIT_MS,
+    ) {}
 
-    async take(): Promise<void> {
-        if (this.used < this.max) {
-            this.used++;
-            return;
-        }
+    async take(owner: string): Promise<void> {
+        if (this.hasRoom(owner)) return this.place(owner);
+        const ownersFull = this.full(owner);
         await new Promise<void>((resolve, reject) => {
-            const wake = () => {
-                clearTimeout(timer);
-                resolve();
+            const waiter = {
+                owner,
+                wake: () => {
+                    clearTimeout(timer);
+                    resolve();
+                },
             };
             const timer = setTimeout(() => {
-                this.waiting = this.waiting.filter((w) => w !== wake);
-                reject(new Error("Infill is very busy right now. Try again in a minute."));
-            }, BUSY_WAIT_MS);
-            this.waiting.push(wake);
-            const [longest] = this.idle;
-            longest?.pause();
+                this.waiting = this.waiting.filter((w) => w !== waiter);
+                const reason = ownersFull
+                    ? `${this.maxPerOwner} of your projects are building at once, which is the most an account can run. Wait for one to finish.`
+                    : "Infill is very busy right now. Try again in a minute.";
+                reject(new Error(reason));
+            }, this.waitMs);
+            this.waiting.push(waiter);
+            // The one idle longest whose place this job could have: any, or one of the owner's own when they're at their limit.
+            for (const sandbox of this.idle) {
+                if (ownersFull && sandbox.owner !== owner) continue;
+                sandbox.pause();
+                break;
+            }
         });
     }
 
-    /** A place is free: the first job waiting has it. */
-    give(): void {
-        const next = this.waiting.shift();
-        if (next) next();
-        else this.used--;
+    /** A place of the owner's is free: the first job waiting that can have one now gets it. */
+    give(owner: string): void {
+        this.used--;
+        const left = (this.usedBy.get(owner) ?? 1) - 1;
+        if (left > 0) this.usedBy.set(owner, left);
+        else this.usedBy.delete(owner);
+        const next = this.waiting.findIndex((w) => this.hasRoom(w.owner));
+        if (next < 0) return;
+        const [waiter] = this.waiting.splice(next, 1);
+        this.place(waiter!.owner);
+        waiter!.wake();
     }
 
-    /** Says whether a job is waiting for its place right now. */
-    markIdle(worker: E2BWorker): boolean {
-        this.idle.add(worker);
-        return this.waiting.length > 0;
+    /** Says whether a job is waiting right now that could have this sandbox's place. */
+    markIdle(sandbox: Placed): boolean {
+        this.idle.add(sandbox);
+        return this.waiting.some((w) => w.owner === sandbox.owner || !this.full(w.owner));
     }
 
-    markBusy(worker: E2BWorker): void {
-        this.idle.delete(worker);
+    markBusy(sandbox: Placed): void {
+        this.idle.delete(sandbox);
+    }
+
+    private full(owner: string): boolean {
+        return this.maxPerOwner > 0 && (this.usedBy.get(owner) ?? 0) >= this.maxPerOwner;
+    }
+
+    private hasRoom(owner: string): boolean {
+        return this.used < this.max && !this.full(owner);
+    }
+
+    private place(owner: string): void {
+        this.used++;
+        this.usedBy.set(owner, (this.usedBy.get(owner) ?? 0) + 1);
     }
 }
 
@@ -168,6 +212,8 @@ class E2BWorker implements WorkerHandle {
         private sandbox: Sandbox,
         private readonly events: WorkerEvents,
         private readonly running: RunningSandboxes,
+        /** Whose project it runs: the user its place counts towards. */
+        readonly owner: string,
         private readonly onRan: (ms: number) => void,
     ) {}
 
@@ -261,7 +307,7 @@ class E2BWorker implements WorkerHandle {
 
     private async resume(): Promise<void> {
         const { Sandbox } = await sdk();
-        await this.running.take();
+        await this.running.take(this.owner);
         this.hasPlace = true;
         // Stopped while it waited for its place.
         if (this.ended) {
@@ -308,6 +354,6 @@ class E2BWorker implements WorkerHandle {
     private givePlace(): void {
         if (!this.hasPlace) return;
         this.hasPlace = false;
-        this.running.give();
+        this.running.give(this.owner);
     }
 }

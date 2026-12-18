@@ -16,9 +16,17 @@ const run = promisify(execFile);
 
 export type SandboxMode = "off" | "macos" | "docker" | "e2b";
 
-/** `onUsage` hears how long hosted sandboxes ran, which is what they cost. A worker on this machine costs nothing by the second. */
-export function createProvider(mode: SandboxMode, memoryMb: number, onUsage?: UsageMeter): SandboxProvider {
-    const provider = mode === "e2b" ? new E2BProvider(onUsage) : new LocalProvider(mode, memoryMb);
+/**
+ * `onUsage` hears how long hosted sandboxes ran, which is what they cost, and `ownerOf` says whose a project is, for how
+ * many sandboxes a user may have running. A worker on this machine costs nothing by the second, so neither applies to it.
+ */
+export function createProvider(
+    mode: SandboxMode,
+    memoryMb: number,
+    onUsage?: UsageMeter,
+    ownerOf?: (project: string) => Promise<string | null>,
+): SandboxProvider {
+    const provider = mode === "e2b" ? new E2BProvider(onUsage, ownerOf) : new LocalProvider(mode, memoryMb);
     if (config.hosted && !provider.isolated) {
         throw new Error(`${config.publicUrl} would let anyone run code on this machine with INFILL_SANDBOX=${mode}. Use e2b (or docker).`);
     }
