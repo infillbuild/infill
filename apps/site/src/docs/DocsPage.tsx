@@ -48,7 +48,12 @@ export function DocsPage({ doc }: { doc: Doc }) {
     const { previous, next } = neighbors(doc);
     return (
         <Section aria-labelledby="doc-title" className="gap-8 lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-12 xl:grid-cols-[200px_minmax(0,1fr)_180px]">
-            <nav aria-label="Docs" className="lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:self-start lg:overflow-y-auto lg:pr-2">
+            {/* Stuck, it runs from the header's rule to the bottom of the window, with the section's own padding inside it, so
+                a long list scrolls out of sight under the header and at the window's edge, not in the middle of the sheet. */}
+            <nav
+                aria-label="Docs"
+                className="lg:sticky lg:top-[65px] lg:-my-[clamp(48px,7vw,88px)] lg:max-h-[calc(100vh-65px)] lg:[scrollbar-width:thin] lg:self-start lg:overflow-y-auto lg:py-[clamp(48px,7vw,88px)] lg:pr-2"
+            >
                 <details className="group border border-border lg:hidden">
                     <summary className="cursor-pointer px-3.5 py-2.5 text-sm font-medium">Docs · {doc.title}</summary>
                     <div className="border-t border-border px-3.5 py-4">
