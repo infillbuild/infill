@@ -46,7 +46,7 @@ const { app, workspace, auth, localUser } = infill;
     const applied = (db.prepare(`SELECT name FROM kysely_migration ORDER BY name`).all() as { name: string }[]).map((r) => r.name);
     check(
         "a new database gets every migration",
-        applied.join() === "0001_initial,0002_project_printer,0003_tool_calls,0004_mesh_blobs,0005_working_state",
+        applied.join() === "0001_initial,0002_project_printer,0003_tool_calls,0004_mesh_blobs,0005_working_state,0006_usage",
         applied,
     );
     db.close();
@@ -103,6 +103,29 @@ const { app, workspace, auth, localUser } = infill;
         error instanceof Error ? error.message : `meshes tables left: ${tables.rows.length}`,
     );
     await db.destroy();
+
+    // A database from before 0006, with versions in it: one with its mesh, one whose mesh is gone.
+    const sized = await openDatabase(path.join(home, "unsized.db"));
+    await sql`CREATE TABLE user (id text PRIMARY KEY)`.execute(sized);
+    const upTo = new Migrator({ db: sized, provider: { getMigrations: async () => migrations(blobs) } });
+    await upTo.migrateTo("0005_working_state");
+    for (const [seq, files, result] of [
+        [1, '{"model.py":"é"}', '{"parts":[]}'],
+        [2, "{}", "{}"],
+    ] as const) {
+        await sql`INSERT INTO versions (project_id, seq, author, summary, created_at, files, overrides, result)
+            VALUES ('p2', ${seq}, 'agent', 'Built', '2026-12-01', ${files}, '{}', ${result})`.execute(sized);
+    }
+    await blobs.put("meshes/p2/1.json", "0123456789");
+    const sizing = await upTo.migrateToLatest();
+    const sizes = await sql<{ bytes: number }>`SELECT bytes FROM versions ORDER BY seq`.execute(sized);
+    check(
+        "0006 counts what the versions already there store: the mesh and the JSON, in bytes",
+        !sizing.error && sizes.rows.map((r) => r.bytes).join() === [10 + Buffer.byteLength('{"model.py":"é"}{}{"parts":[]}'), 6].join(),
+        sizing.error instanceof Error ? sizing.error.message : sizes.rows,
+    );
+    await sized.destroy();
+    await blobs.deletePrefix("meshes/p2/");
 }
 // The local user owns a project too, which no signed-in user may see.
 await workspace.createProject(localUser, "Local bracket");
@@ -1018,6 +1041,68 @@ check("Bob still heard nothing", heard.bob === 1, heard); // his own printer cha
     const set = await http("/api/auth/reset-password", json({ token, newPassword: firstPassword }));
     const erinIn = await http("/api/auth/sign-in/email", json({ email: erin.email, password: firstPassword }));
     check("and signs in with it", set.ok && erinIn.ok, [set.status, erinIn.status]);
+}
+
+// -- usage: what each user's projects used, and what they keep -----------------------------------------
+
+{
+    // Recorded as each job ends, beside its answer: the last ones get a moment.
+    await new Promise((r) => setTimeout(r, 300));
+    type Used = { user_id: string; day: string; kind: string; count: number; ms: number };
+    type Sized = { seq: number; bytes: number; files: string; overrides: string; result: string };
+    const db = new DatabaseSync(path.join(home, "infill.db"), { readOnly: true });
+    const used = db.prepare(`SELECT user_id, day, kind, count, ms FROM usage_days`).all() as Used[];
+    const versions = db.prepare(`SELECT seq, bytes, files, overrides, result FROM versions WHERE project_id = ?`).all(project.id) as Sized[];
+    db.close();
+    const of = (userId: string, kind: string) => used.filter((u) => u.user_id === userId && u.kind === kind);
+    const builds = of(alice.id, "build");
+    check(
+        "Alice's builds count towards her, on today's date, with the time they took",
+        builds.length === 1 && builds[0]?.day === new Date().toISOString().slice(0, 10) && builds[0].count >= 8 && builds[0].ms > 0,
+        builds,
+    );
+    check("so do her exports", (of(alice.id, "export")[0]?.count ?? 0) >= 2, of(alice.id, "export"));
+    check(
+        "Bob, who built nothing, used nothing",
+        !used.some((u) => u.user_id === bob.id),
+        used.filter((u) => u.user_id === bob.id),
+    );
+    check("a worker on this machine isn't counted as a hosted sandbox", !used.some((u) => u.kind === "sandbox"));
+    const first = versions.find((v) => v.seq === 1)!;
+    const meshBytes = fs.statSync(path.join(home, "blobs", "meshes", project.id, "1.json")).size;
+    check(
+        "a version records what it stores: its mesh and its JSON",
+        first.bytes === meshBytes + Buffer.byteLength(first.files + first.overrides + first.result),
+        [first.bytes, meshBytes],
+    );
+
+    const { Store, usageDay } = await import("../src/store.ts");
+    const { FsBlobStore } = await import("../src/blobs.ts");
+    const { openDatabase } = await import("../src/db.ts");
+    const kysely = await openDatabase(path.join(home, "infill.db"));
+    const store = new Store(kysely, new FsBlobStore(path.join(home, "blobs")));
+    const aliceBuilds = async (daysBack: number) =>
+        (await store.usageSince(usageDay(new Date(Date.now() - daysBack * 86_400_000)))).find((u) => u.userId === alice.id && u.kind === "build")!;
+    const before = await aliceBuilds(0);
+    await store.recordUsage(project.id, "build", 1500);
+    await store.recordUsage(project.id, "build", 250.4, new Date(Date.now() - 3 * 86_400_000));
+    await store.recordUsage("no-such-project", "build", 99);
+    const today = await aliceBuilds(0);
+    const week = await aliceBuilds(7);
+    check(
+        "usage adds up per user, kind and day, and a project that's gone adds nothing",
+        today.count === before.count + 1 && today.ms === before.ms + 1500 && week.count === before.count + 2 && week.ms === before.ms + 1750,
+        { before, today, week },
+    );
+    const storedNow = await store.storageByUser();
+    const aliceStores = storedNow.get(alice.id);
+    const aliceHas = await workspace.listProjects(aliceUser);
+    check(
+        "what a user keeps: their projects, versions and bytes, and nobody else's",
+        aliceStores?.projects === aliceHas.length && aliceStores.versions >= versions.length && aliceStores.bytes >= first.bytes && !storedNow.has(bob.id),
+        { aliceStores, projects: aliceHas.length },
+    );
+    await kysely.destroy();
 }
 
 await infill.close();

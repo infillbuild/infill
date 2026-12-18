@@ -16,7 +16,7 @@ import {
 } from "@infill/schemas";
 import { sql, type Selectable } from "kysely";
 import type { BlobStore } from "./blobs.ts";
-import type { Author, ChangeKind, Database, Db } from "./db.ts";
+import { versionJsonBytes, type Author, type ChangeKind, type Database, type Db } from "./db.ts";
 import { newId } from "./ids.ts";
 
 export type VersionRecord = VersionSummary & {
@@ -42,6 +42,17 @@ export type ChangeRecord = { id: string; projectId: string; at: string; kind: Ch
 
 /** Who changed a project's files last: the agent or a person, as which user, and when. Drives the edit lock. */
 export type LastEdit = { by: Author; userId: string | null; at: string };
+
+/** A user's total of one kind of usage (db.ts, `usage_days`) over some days. */
+export type UsageTotal = { userId: string; kind: string; count: number; ms: number };
+
+/** What a user keeps here. */
+export type StoredTotal = { projects: number; versions: number; bytes: number };
+
+/** The day usage counts towards, in UTC. */
+export function usageDay(at: Date): string {
+    return at.toISOString().slice(0, 10);
+}
 
 /** A printer and material, by id: a project's, or a user's default for new projects. */
 export type PrinterChoice = { printer: string; material: string };
@@ -285,7 +296,10 @@ export class Store {
             plates: v.plates,
         });
         const seq = (await this.latestSeq(v.projectId)) + 1;
-        await this.blobs.put(meshKey(v.projectId, seq), JSON.stringify(v.mesh));
+        const mesh = JSON.stringify(v.mesh);
+        const files = JSON.stringify(v.files);
+        const overrides = JSON.stringify(v.overrides);
+        await this.blobs.put(meshKey(v.projectId, seq), mesh);
         await this.db.transaction().execute(async (trx) => {
             await trx
                 .insertInto("versions")
@@ -295,9 +309,10 @@ export class Store {
                     author: v.author,
                     summary: v.summary,
                     created_at: new Date().toISOString(),
-                    files: JSON.stringify(v.files),
-                    overrides: JSON.stringify(v.overrides),
+                    files,
+                    overrides,
                     result,
+                    bytes: Buffer.byteLength(mesh) + versionJsonBytes(files, overrides, result),
                 })
                 .execute();
             await this.touchProject(v.projectId, trx);
@@ -417,6 +432,57 @@ export class Store {
                 duration_ms: Math.round(call.durationMs),
             })
             .execute();
+    }
+
+    // -- usage ------------------------------------------------------------------
+
+    /**
+     * Adds to what the project's owner used today: one more of `kind`, and the time it took. The owner, whoever asked for
+     * the work: it's their project's worker that ran. Nothing for a project that is gone.
+     */
+    async recordUsage(projectId: string, kind: string, ms: number, now = new Date()): Promise<void> {
+        const owner = await this.projectOwner(projectId);
+        if (!owner) return;
+        const spent = Math.max(0, Math.round(ms));
+        await this.db
+            .insertInto("usage_days")
+            .values({ user_id: owner, day: usageDay(now), kind, count: 1, ms: spent })
+            .onConflict((oc) =>
+                oc.columns(["user_id", "day", "kind"]).doUpdateSet((eb) => ({ count: eb("usage_days.count", "+", 1), ms: eb("usage_days.ms", "+", spent) })),
+            )
+            .execute();
+    }
+
+    /** What each user used from `fromDay` on ("2026-12-01"), by kind. */
+    async usageSince(fromDay: string): Promise<UsageTotal[]> {
+        const rows = await this.db
+            .selectFrom("usage_days")
+            .select(["user_id", "kind"])
+            .select((eb) => [eb.fn.sum("count").as("count"), eb.fn.sum("ms").as("ms")])
+            .where("day", ">=", fromDay)
+            .groupBy(["user_id", "kind"])
+            .execute();
+        return rows.map((r) => ({ userId: r.user_id, kind: r.kind, count: Number(r.count), ms: Number(r.ms) }));
+    }
+
+    /** What each user keeps here: their projects, and the versions and bytes in them. */
+    async storageByUser(): Promise<Map<string, StoredTotal>> {
+        const projects = await this.db
+            .selectFrom("projects")
+            .select("owner_id")
+            .select((eb) => eb.fn.countAll().as("projects"))
+            .groupBy("owner_id")
+            .execute();
+        const versions = await this.db
+            .selectFrom("versions as v")
+            .innerJoin("projects as p", "p.id", "v.project_id")
+            .select("p.owner_id")
+            .select((eb) => [eb.fn.countAll().as("versions"), eb.fn.sum("v.bytes").as("bytes")])
+            .groupBy("p.owner_id")
+            .execute();
+        const totals = new Map<string, StoredTotal>(projects.map((r) => [r.owner_id, { projects: Number(r.projects), versions: 0, bytes: 0 }]));
+        for (const r of versions) Object.assign(totals.get(r.owner_id)!, { versions: Number(r.versions), bytes: Number(r.bytes) });
+        return totals;
     }
 
     // -- human changes (since_last) ---------------------------------------------

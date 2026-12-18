@@ -34,6 +34,9 @@ export interface SandboxProvider {
     close: () => void;
 }
 
+/** Takes note of what a project used, and for how long (store.ts, recordUsage). It must not throw. */
+export type UsageMeter = (project: string, kind: string, ms: number) => void;
+
 /** The worker was gone before it received a job, so the job can simply go to a new one. */
 export class WorkerLost extends Error {}
 

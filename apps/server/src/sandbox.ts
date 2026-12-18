@@ -10,14 +10,15 @@ import readline from "node:readline";
 import { promisify } from "node:util";
 import { config } from "./config.ts";
 import { E2BProvider } from "./e2b.ts";
-import { WorkerOutput, type SandboxProvider, type WorkerEvents, type WorkerHandle } from "./provider.ts";
+import { WorkerOutput, type SandboxProvider, type UsageMeter, type WorkerEvents, type WorkerHandle } from "./provider.ts";
 
 const run = promisify(execFile);
 
 export type SandboxMode = "off" | "macos" | "docker" | "e2b";
 
-export function createProvider(mode: SandboxMode, memoryMb: number): SandboxProvider {
-    const provider = mode === "e2b" ? new E2BProvider() : new LocalProvider(mode, memoryMb);
+/** `onUsage` hears how long hosted sandboxes ran, which is what they cost. A worker on this machine costs nothing by the second. */
+export function createProvider(mode: SandboxMode, memoryMb: number, onUsage?: UsageMeter): SandboxProvider {
+    const provider = mode === "e2b" ? new E2BProvider(onUsage) : new LocalProvider(mode, memoryMb);
     if (config.hosted && !provider.isolated) {
         throw new Error(`${config.publicUrl} would let anyone run code on this machine with INFILL_SANDBOX=${mode}. Use e2b (or docker).`);
     }
