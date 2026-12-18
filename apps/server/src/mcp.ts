@@ -593,7 +593,12 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             const labels = r.instances.length > 1 || r.parts.length > 1;
             const png = await renderer.render({ projectId, seq, display: { labels } });
             const out: Content[] = [{ type: "text", text }, image(png)];
-            const differs = printedParts(r.parts).some((p) => p.printDown !== "-Z") || r.instances.some((i) => i.rotation.some((a) => a !== 0));
+            // Only what is on a plate can look different there: a rotated reference part isn't.
+            const printed = new Map(printedParts(r.parts).map((p) => [p.name, p]));
+            const differs = r.instances.some((i) => {
+                const part = printed.get(i.part);
+                return part !== undefined && (part.printDown !== "-Z" || i.rotation.some((a) => a !== 0));
+            });
             if (differs && r.plates.length) {
                 const plate = await renderer.render({ projectId, seq, views: ["iso", "top"], display: { labels }, layout: { kind: "plate", index: 1 } });
                 const more = r.plates.length > 1 ? ` (of ${r.plates.length}; render(layout="plates", plate=n) for the others)` : "";

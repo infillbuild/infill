@@ -99,6 +99,8 @@ export function compare(a: VersionSummary, b: VersionSummary, left: MeshPayload,
         const changes: ValueChange[] = [];
         if (!x) {
             add(changes, "Copies", 0, y.count);
+            // Say so when what came (or, below, went) isn't one more thing to print.
+            if (!isPrintedPart(y)) add(changes, "Kind", null, y.kind);
             d.parts.push({ name: y.name, kind: "added", moved: false, rotated: false, changes });
             continue;
         }
@@ -140,8 +142,11 @@ export function compare(a: VersionSummary, b: VersionSummary, left: MeshPayload,
         }
     }
     for (const x of a.parts)
-        if (!paired.has(x.name))
-            d.parts.push({ name: x.name, kind: "removed", moved: false, rotated: false, changes: [{ name: "Copies", before: x.count, after: 0 }] });
+        if (!paired.has(x.name)) {
+            const changes: ValueChange[] = [{ name: "Copies", before: x.count, after: 0 }];
+            if (!isPrintedPart(x)) add(changes, "Kind", x.kind, null);
+            d.parts.push({ name: x.name, kind: "removed", moved: false, rotated: false, changes });
+        }
     if (d.parts.some((p) => p.geometry === "mesh differs"))
         d.notes.push("Mesh differences may reflect a shape change or different tessellation. Inspect before drawing conclusions.");
     for (const name of new Set([...a.params, ...b.params].map((p) => p.name))) {

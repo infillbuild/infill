@@ -216,12 +216,16 @@ class ReferencePart(Part):
     kind = "reference"
     _example = "Phone"
 
-    def __init__(self, name: str, shape: Any, *, color: str | None = None, **print_options: Any) -> None:
-        if print_options:
+    def __init__(self, name: str, shape: Any, *, color: str | None = None, **other: Any) -> None:
+        # Options of infill.Part get an answer that says why they don't apply; anything else is a slip of the keyboard.
+        printing = [k for k in other if k in ("print_down", "spares", "material")]
+        if printing:
             raise TypeError(
-                f"infill.ReferencePart({name!r}) isn't printed, so it takes no {', '.join(print_options)}. "
+                f"infill.ReferencePart({name!r}) isn't printed, so it takes no {', '.join(printing)}. "
                 "Use infill.Part for something that gets printed."
             )
+        if other:
+            raise TypeError(f"infill.ReferencePart({name!r}) got an unexpected option {next(iter(other))!r}; it takes name, shape and color.")
         super().__init__(name, shape, color=color)
 
 

@@ -187,6 +187,22 @@ def _hinge(j: BuiltJoint, design: Design, shapes: dict[int, Any], boxes: dict[in
     moving = _fixed_group(j.a, j.b, design)
     moving_ids = {id(i) for i in moving}
     others = [i for i in design.instances if id(i) not in moving_ids]
+    joined = {frozenset((id(x.a), id(x.b))) for x in design.joints}
+    placed_overlap: dict[frozenset[int], bool] = {}
+
+    def as_modeled(m: BuiltInstance, o: BuiltInstance) -> bool:
+        """Two reference parts no joint connects that overlap where they are placed: the world as it was modeled, which
+        check_assembly leaves alone. The sweep leaves that pair alone too. A reference part the motion carries into
+        another one is a collision like any other: the phone in a dock that swings up against the shelf above."""
+        if not (m.part.reference and o.part.reference):
+            return False
+        pair = frozenset((id(m), id(o)))
+        if pair in joined:
+            return False
+        if pair not in placed_overlap:
+            near = _boxes_near(boxes[id(m)], boxes[id(o)], 0.0)
+            placed_overlap[pair] = near and _common(shapes[id(m)], shapes[id(o)])[0] > MIN_OVERLAP
+        return placed_overlap[pair]
     lo, hi = float(j.range[0]), float(j.range[1])  # type: ignore[index]
     step = HINGE_STEP if hi >= lo else -HINGE_STEP
     angles: list[float] = []
@@ -199,16 +215,16 @@ def _hinge(j: BuiltJoint, design: Design, shapes: dict[int, Any], boxes: dict[in
     direction = _start_direction(j, shapes[id(j.a)], step)
     span = f"{_deg(lo)}° to {_deg(hi)}°"
 
-    def collision(angle: float) -> tuple[BuiltInstance, float] | None:
+    def collision(angle: float) -> tuple[BuiltInstance, BuiltInstance, float] | None:
         for m in moving:
             swung = shapes[id(m)].rotate(j.axis, angle)
             sbb = swung.bounding_box()
             for o in others:
-                if not _boxes_near(sbb, boxes[id(o)], 0.0):
+                if not _boxes_near(sbb, boxes[id(o)], 0.0) or as_modeled(m, o):
                     continue
                 vol, _ = _common(swung, shapes[id(o)])
                 if vol > 0.01:
-                    return o, vol
+                    return m, o, vol
         return None
 
     free_to = None
@@ -217,7 +233,9 @@ def _hinge(j: BuiltJoint, design: Design, shapes: dict[int, Any], boxes: dict[in
         if hit is None:
             free_to = angle
             continue
-        other, vol = hit
+        mover, other, vol = hit
+        # What hit may be something fixed to the hinged part, not the part itself.
+        who = j.a.name if mover is j.a else f"{mover.name} (moving with {j.a.name})"
         hint = ""
         if i <= 1 and len(angles) > 1:
             # Blocked right away: suggest flipping only if the other direction is actually free.
@@ -236,7 +254,7 @@ def _hinge(j: BuiltJoint, design: Design, shapes: dict[int, Any], boxes: dict[in
             "ok": False,
             "_problem": True,
             "freeTo": free_to,
-            "state": f"{j.a.name} collides with {other.name} at {_deg(angle)}° ({vol:.1f} mm³ overlap); {free} of the declared {span}. "
+            "state": f"{who} collides with {other.name} at {_deg(angle)}° ({vol:.1f} mm³ overlap); {free} of the declared {span}. "
             f"At the start {j.a.name} moves toward {direction}.{hint}",
         }
     return {"ok": True, "freeTo": hi, "state": f"swings freely from {span} ✓; at the start {j.a.name} moves toward {direction}"}

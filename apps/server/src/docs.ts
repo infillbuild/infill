@@ -136,6 +136,7 @@ infill.Joint(a, b, kind) says how two items of the assembly connect. Each joint 
 
 - Order only matters for hinge (a moves). Several joints per pair are fine: a lid gets "hinge" and "rest".
 - An end can be a reference part (infill.ReferencePart): a holder gets "rest" or a fit against the thing it holds, checked the same way.
+- What is fixed to a hinged part (press, snug, glue, screw) swings with it, a reference part included: the verdict names what hit, e.g. "Phone (moving with Dock) collides with Shelf". Two reference parts that overlap as modeled, with no joint between them, are left alone.
 - Angles follow the right-hand rule about the axis direction. If the start collides and the other direction is free, the build says so: flip the range or the axis direction. A lid hinged along its back edge (y = max) opens upward with axis direction (-1, 0, 0) and range=(0, 110); "at the start Lid moves toward +Z (up)" confirms it.
 - Overlapping instances are a problem whether or not they have a joint. Size every fit with clearance.
 

@@ -476,6 +476,45 @@ await call(
         { summary: "Print the sensor too", render: false },
         { includes: ["2 parts, 2 instances", "Sensor · Modified · Kind reference → printed", "FAIL"] },
     );
+
+    // Only the thing to design around, before anything is designed: it builds, a check that names it measures it, and
+    // there is nothing to export.
+    const onPlate = "on_plate = (Align.CENTER, Align.CENTER, Align.MIN)";
+    const shelfOnly = `from build123d import *\nimport infill\n\ndef model():\n    return infill.ReferencePart("Shelf", Box(300, 200, 18))\n`;
+    const shelved = await call(
+        "create_project",
+        { name: "Smoke test shelf", model: shelfOnly, checks: 'from infill import check\ncheck.height("Shelf", max=20, key="shelf")\n' },
+        { images: 1, includes: ["OK · 0 parts, 1 reference part, 1 instance", "Parts: none", "Checks (v1) · 1/1 passed"] },
+    );
+    project = shelved.match(/\(id: ([^)]+)\)/)?.[1] ?? "";
+    await call("export", { format: "step" }, { error: true, includes: ["only reference parts"] });
+    // A tray on it, and a wall beside it that is turned. The added wall is named for what it is, and a turned reference
+    // part is no reason to show the plate: the tray prints as modeled.
+    const trayOnShelf = `from build123d import *
+import infill
+${onPlate}
+
+def model():
+    shelf = infill.ReferencePart("Shelf", Box(300, 200, 18))
+    wall = infill.ReferencePart("Wall", Box(200, 10, 100, align=on_plate))
+    tray = infill.Part("Tray", Pos(0, 0, 9) * Box(60, 40, 3, align=on_plate))
+    return infill.Assembly("Tray on a shelf", [shelf, tray, wall.at(Pos(-155, 0, 9) * Rot(0, 0, 90))],
+                           joints=[infill.Joint(tray, shelf, "rest")])
+`;
+    await call("create", { revision: 0, file_text: trayOnShelf });
+    await call(
+        "build",
+        { summary: "A tray on the shelf" },
+        {
+            images: 1,
+            includes: [
+                "OK · 1 part, 2 reference parts",
+                "- Wall (reference) at (-155, 0, 9), rotated (0, 0, 90)°",
+                "Wall · Added · Copies 0 → 1 · Kind — → reference",
+            ],
+            excludes: ["Plate 1, every copy", "Tray · Added · Copies 0 → 1 · Kind"],
+        },
+    );
 }
 
 // Deleting is browser-only: the agent has no tool for it, and can't keep using a deleted project.

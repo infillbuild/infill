@@ -95,7 +95,7 @@ Added December 2026, after a session that modeled a dummy device to check a wall
 - **`infill.ReferencePart(name, shape)` is a part, and in the assembly like any other:** `.at()` places copies, an overlap with it is an error, joints to it get a verdict, hinges are swept against it, and `query` and custom checks measure it.
 - **It is not printed.** It takes no `print_down`, spares or material and gets no print checks; it is on no plate and in no export. Built-in design checks (`check.width()` and the rest) are about the printed parts.
 - **It is shown see-through,** in the viewport and in the agent's renders, and listed among the parts with a Reference tag.
-- **Two reference parts aren't checked against each other** unless a joint says so: a device against the wall it hangs on is the world as it is.
+- **Two reference parts aren't checked against each other as placed** unless a joint says so: a device against the wall it hangs on is the world as it is. A hinge sweep leaves a pair that already overlaps as placed alone too, but a reference part the motion carries into another one is a collision: the phone in a dock that swings up against the shelf above. The verdict names what hit ("Phone (moving with Dock) collides with Shelf").
 - **A kind of part, not a flag.** `infill.ReferencePart` is a thin subclass of `infill.Part`, and every part in a build has a kind (`printed`, `reference`). `printed=False` was considered: it would also have to mean bought hardware (screws, magnets, bearings), which isn't printed either but is part of what gets made, so it counts toward the assembly's size, is drawn solid and belongs on a list of things to buy. That would be a third kind with its own rules, not the same flag.
 
 ## 4. Joints

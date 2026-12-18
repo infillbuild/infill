@@ -73,6 +73,34 @@ class ReferenceParts(unittest.TestCase):
         self.assertFalse(hinge["ok"])
         self.assertIn("Lid collides with Shelf above", hinge["state"])
 
+    def test_hinge_sweep_leaves_reference_parts_as_modeled(self):
+        def dock(more, items):
+            return model(f'''    base = infill.Part("Base", Box(60, 60, 4, align=on_plate))
+    dock = infill.Part("Dock", Pos(0, 0, 4) * Box(60, 60, 4, align=on_plate))
+    phone = infill.ReferencePart("Phone", Pos(0, 0, 8) * Box(40, 40, 10, align=on_plate))
+    plug = infill.ReferencePart("Plug", Pos(0, -15, 17) * Box(10, 10, 5, align=on_plate))
+{more}    return infill.Assembly("Dock", [base, dock, phone, plug{items}], joints=[
+        infill.Joint(dock, base, "rest"),
+        infill.Joint(phone, dock, "glue"),
+        infill.Joint(dock, base, "hinge", axis=Axis((0, 30, 4), (-1, 0, 0)), range=(0, 10)),
+    ])''')
+
+        def hinge(args):
+            result = build.run_build(*args)
+            return result, next(j for j in result["joints"] if j["kind"] == "hinge")
+
+        # The plug reaches into the phone as modeled and no joint says how: not a problem as placed, nor for the hinge
+        # that swings the phone away from it. (The dock itself stays below the plug.)
+        result, swing = hinge(dock("", ""))
+        self.assertEqual(result["problems"], [])
+        self.assertTrue(swing["ok"], swing["state"])
+        # The phone the dock carries does swing into the shelf above, and the verdict names the phone.
+        shelf = '    shelf = infill.ReferencePart("Shelf", Pos(0, 0, 26) * Box(200, 200, 10, align=on_plate))\n'
+        result, swing = hinge(dock(shelf, ", shelf"))
+        self.assertFalse(swing["ok"])
+        self.assertIn("Phone (moving with Dock) collides with Shelf at 10°", swing["state"])
+        self.assertEqual(swing["freeTo"], 5)
+
     def test_exports_and_query(self):
         args = model(BALL_IN_RING)
         self.assertEqual(export(*args, "step")["parts"], ["Ring"])
@@ -95,6 +123,8 @@ class ReferenceParts(unittest.TestCase):
         printed = build.run_build(*model('    return infill.ReferencePart("Ball", Sphere(20), print_down="+Z", spares=1)'))
         self.assertFalse(printed["ok"])
         self.assertIn("isn't printed, so it takes no print_down, spares", printed["error"]["message"])
+        typo = build.run_build(*model('    return infill.ReferencePart("Ball", Sphere(20), colour="#333333")'))
+        self.assertIn("unexpected option 'colour'; it takes name, shape and color", typo["error"]["message"])
         same_name = build.run_build(*model('''    a = infill.Part("Body", Box(10, 10, 10))
     b = infill.ReferencePart("Body", Pos(30, 0, 0) * Box(10, 10, 10))
     return infill.Assembly("Twins", [a, b])'''))

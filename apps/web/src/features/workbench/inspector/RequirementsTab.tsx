@@ -256,8 +256,10 @@ function RequirementForm({
     const [value, setValue] = useState(initial ? String(initial.value) : "");
     const [tolerance, setTolerance] = useState(initial?.op === "eq" ? String(initial.tolerance) : metric === "copies" || metric === "plates" ? "0" : "0.1");
     const scoped = metric !== "plates" && metric !== "joints";
-    // The form's checks are about printed parts.
+    // The form's checks are about printed parts. A check an agent wrote for a part of another kind keeps its part, named
+    // for what it is; only a name no part has is missing.
     const parts = version ? printedParts(version.parts).map((p) => p.name) : [];
+    const other = part && !parts.includes(part) ? version?.parts.find((p) => p.name === part) : undefined;
     const numeric = metric in measurements;
     const unit = numeric ? measurements[metric as keyof typeof measurements].unit : "";
     function definition(): RequirementCheck {
@@ -317,7 +319,11 @@ function RequirementForm({
                     Apply to
                     <select className={field} value={part ?? ""} onChange={(e) => setPart(e.target.value)}>
                         <option value="">{["width", "depth", "height", "copies"].includes(metric) ? "Whole assembly" : "All parts"}</option>
-                        {part && !parts.includes(part) && <option value={part}>{part} (missing)</option>}
+                        {part && !parts.includes(part) && (
+                            <option value={part}>
+                                {part} ({other ? other.kind : "missing"})
+                            </option>
+                        )}
                         {parts.map((p) => (
                             <option key={p} value={p}>
                                 {p}

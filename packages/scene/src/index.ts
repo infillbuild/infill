@@ -793,7 +793,9 @@ export class PartScene {
                         m.transparent = dim || seeThrough;
                         const solid = reference ? (isHighlighted ? REFERENCE_OPACITY.selected : REFERENCE_OPACITY.surface) : 1;
                         m.opacity = unfocused ? 0.1 : dim ? 0.22 : ghost ? 0.32 : solid;
-                        m.depthWrite = !dim && !seeThrough;
+                        // In a section a reference part's surfaces do write depth: they then hide its cut face (the cap below)
+                        // everywhere but at the cut, as a printed part's opaque surfaces do.
+                        m.depthWrite = !dim && (!seeThrough || (reference && !ghost && this.clipPlanes.length > 0));
                         m.needsUpdate = true;
                     }
                     if (obj.userData.kind === "edges") {
@@ -805,10 +807,12 @@ export class PartScene {
             });
 
             if (this.clipPlanes.length && !dim && !ghost) {
-                // Back faces seen through the cut read as a solid cross-section. A reference part's stays see-through.
+                // Back faces seen through the cut read as a solid cross-section. A reference part's stays see-through, and
+                // is drawn after its surfaces, which have written the depth that keeps it to the cut.
                 const material = new THREE.MeshBasicMaterial({ color: THEMES[this.theme].cap, side: THREE.BackSide, clippingPlanes: this.clipPlanes });
                 if (reference) Object.assign(material, { transparent: true, opacity: REFERENCE_OPACITY.cap, depthWrite: false });
                 const cap = new THREE.Mesh(part.geometry, material);
+                if (reference) cap.renderOrder = 0.5;
                 cap.userData = { kind: "overlay", sharedGeometry: true };
                 this.addOverlay(part, cap);
             }
