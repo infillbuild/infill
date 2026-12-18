@@ -35,11 +35,13 @@ import { events } from "./events.ts";
 import type { BlobStore } from "./blobs.ts";
 import { Exports } from "./exports.ts";
 import { newId } from "./ids.ts";
+import { RollingCount } from "./limits.ts";
 import { GeometryWorker, WorkerError } from "./geometry.ts";
 import { Store, type ChangeRecord, type StoredLink, type VersionRecord } from "./store.ts";
 import type { Author } from "./db.ts";
 import { STARTER_MODEL } from "./templates.ts";
 import type { User } from "./users.ts";
+import type { LimitState } from "@infill/schemas";
 
 export class UserFacingError extends Error {}
 
@@ -57,6 +59,8 @@ export class ConflictError extends UserFacingError {
     }
 }
 
+/** The user is at one of their limits (config.limits). The message says which, and what gets them going again. */
+export class LimitError extends UserFacingError {}
 export class RevisionConflictError extends UserFacingError {}
 
 export type ResolvedLink = {
@@ -74,6 +78,23 @@ export type BuildOutcome = {
 };
 
 const MAX_UNDO = 50;
+/** The stretch of time config.limits.builds counts builds over. */
+const BUILD_WINDOW_MS = 10 * 60_000;
+/** How often one account may ask for higher limits in a day: each asking is an email to a person. */
+const LIMIT_REQUESTS_A_DAY = 3;
+
+/** No limit on anything, for an account they don't apply to. */
+const NO_LIMITS: Readonly<typeof config.limits> = { sandboxes: 0, builds: 0, projects: 0, storageMb: 0 };
+
+/** Whether someone can ask for higher limits here: there is a limit, somewhere to send the request, and a way to send it. */
+export function canRequestLimits(): boolean {
+    return Object.values(config.limits).some(Boolean) && Boolean(config.limitRequestsTo) && (Boolean(config.resendApiKey) || !config.hosted);
+}
+
+/** What a refusal adds, where asking is possible: the limits are there against abuse, not to hold anyone's work back. */
+function orAskForMore(): string {
+    return canRequestLimits() ? ` If you need more, ask for higher limits at ${config.publicUrl}/account.` : "";
+}
 
 /**
  * The workspace service: the one place that reads and writes projects.
@@ -90,6 +111,9 @@ export class Workspace {
     private undo = new Map<string, string[]>();
     private fileLocks = new Map<string, Promise<unknown>>();
     private locks = new Map<string, Promise<unknown>>();
+    /** Builds that save a version, by the owner of the project they ran for (config.limits.builds). */
+    private readonly buildStarts = new RollingCount(BUILD_WINDOW_MS);
+    private readonly limitRequests = new RollingCount(86_400_000);
 
     readonly exports: Exports;
 
@@ -146,6 +170,11 @@ export class Workspace {
     async createProject(user: User, name: string, model?: string, checks?: string): Promise<ProjectSummary> {
         const trimmed = name.trim();
         if (!trimmed) throw new UserFacingError("Project name must not be empty.");
+        const most = (await this.limitsOf(user.id)).projects;
+        if (most && (await this.store.storedBy(user.id)).projects >= most)
+            throw new LimitError(
+                `You have ${most} projects, which is the most an account can hold. Delete one you no longer need to make another.${orAskForMore()}`,
+            );
         const id = newId();
         const { printer, material } = await this.defaultProfile(user);
         const project = await this.store.createProject(id, user.id, trimmed, { printer: printer.id, material: material.id });
@@ -516,6 +545,7 @@ export class Workspace {
     /** Slider release: rewrite the param() default in the code and build a version authored by the user. */
     setParam(user: User, projectId: string, name: string, value: unknown): Promise<BuildOutcome & { old: unknown }> {
         return this.withLock(projectId, async () => {
+            await this.assertMayBuild(projectId);
             const { files, revision } = await this.withFiles(projectId, () => this.capture(projectId));
 
             let edit;
@@ -735,6 +765,7 @@ export class Workspace {
         return this.withLock(projectId, async () => {
             const input = await this.withFiles(projectId, async () => {
                 if (!(await this.store.getProject(projectId))) throw new NotFoundError(`No project "${projectId}". It may have been deleted.`);
+                await this.assertMayBuild(projectId);
                 if (expectedRevision !== undefined) {
                     await this.requireRevision(projectId, expectedRevision, "user");
                     await this.takeOverIfMidChange(user, projectId);
@@ -751,6 +782,63 @@ export class Workspace {
             if (author === "user") await this.recordHumanBuild(user, projectId, "code", "built working revision " + input.revision, outcome);
             return outcome;
         });
+    }
+
+    /**
+     * Before a build that saves a version, and before anything it would change: the limits of the project's owner
+     * (config.limits). The owner's, whoever asked, as with usage. A refused build counts for nothing.
+     */
+    private async assertMayBuild(projectId: string): Promise<void> {
+        if (!config.limits.builds && !config.limits.storageMb) return;
+        const owner = await this.store.projectOwner(projectId);
+        if (!owner) return;
+        const { builds, storageMb } = await this.limitsOf(owner);
+        if (storageMb) {
+            const mb = (await this.store.storedBy(owner)).bytes / 1024 ** 2;
+            if (mb >= storageMb)
+                throw new LimitError(
+                    `Your projects hold ${Math.round(mb)} MB of versions, and an account can hold ${storageMb} MB. Delete projects you no longer need to build again.${orAskForMore()}`,
+                );
+        }
+        if (builds) {
+            const waitMs = this.buildStarts.take(owner, builds);
+            if (waitMs)
+                throw new LimitError(
+                    `${builds} builds started in the last ${BUILD_WINDOW_MS / 60_000} minutes, which is the most an account can run. Build again in ${Math.ceil(waitMs / 1000)} s.${orAskForMore()}`,
+                );
+        }
+    }
+
+    /** The limits that apply to a user: the server's (config.limits), or none for an account they were lifted for. */
+    private async limitsOf(userId: string): Promise<Readonly<typeof config.limits>> {
+        if (!Object.values(config.limits).some(Boolean)) return config.limits;
+        return (await this.store.isExempt(userId)) ? NO_LIMITS : config.limits;
+    }
+
+    /** What the user may use and what they keep now, for their account page. `limits` is null where nothing limits them. */
+    async limitState(user: User): Promise<LimitState> {
+        const limits = await this.limitsOf(user.id);
+        const limited = Object.values(limits).some(Boolean);
+        const kept = await this.store.storedBy(user.id);
+        return {
+            limits: limited ? { ...limits, buildMinutes: BUILD_WINDOW_MS / 60_000 } : null,
+            used: { projects: kept.projects, storageMb: Math.round((kept.bytes / 1024 ** 2) * 10) / 10 },
+            canRequest: limited && canRequestLimits(),
+        };
+    }
+
+    /**
+     * Someone asks for higher limits: who they are and what they keep, for the email that tells us (routes/user.ts sends
+     * it). Counted per account, so the inbox can't be flooded.
+     */
+    async limitRequest(user: User): Promise<{ name: string; email: string; state: LimitState }> {
+        const state = await this.limitState(user);
+        if (!state.canRequest) throw new UserFacingError("There are no limits to raise on this account.");
+        const contact = await this.store.contact(user.id);
+        if (!contact) throw new NotFoundError("No such account.");
+        if (this.limitRequests.take(user.id, LIMIT_REQUESTS_A_DAY))
+            throw new LimitError("We have your request, and we'll reply by email. You can ask again tomorrow.");
+        return { ...contact, state };
     }
 
     /** Call with the file queue held. All inputs are detached from the working files. */
@@ -884,6 +972,7 @@ export class Workspace {
 
     revert(user: User, projectId: string, seq: number, author: Author, revision: number): Promise<BuildOutcome> {
         return this.withLock(projectId, async () => {
+            await this.assertMayBuild(projectId);
             const input = await this.withFiles(projectId, async () => {
                 await this.requireRevision(projectId, revision, author);
                 const v = await this.version(projectId, seq);

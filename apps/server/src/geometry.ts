@@ -57,6 +57,8 @@ export type WorkerOptions = {
      * without checks, "export", …) once it ends, however it ends, and "sandbox" for the time a hosted sandbox ran.
      */
     onUsage?: UsageMeter;
+    /** Who owns a project, for what a provider allows each user at a time (config.limits.sandboxes); null when nothing limits them. */
+    ownerOf?: (project: string) => Promise<string | null>;
 };
 
 /**
@@ -74,7 +76,7 @@ export class GeometryWorker {
         options: Partial<WorkerOptions> = {},
     ) {
         this.options = { sandbox: config.sandbox, memoryMb: config.workerMemoryMb, ...options };
-        this.provider = createProvider(this.options.sandbox, this.options.memoryMb, this.options.onUsage);
+        this.provider = createProvider(this.options.sandbox, this.options.memoryMb, this.options.onUsage, this.options.ownerOf);
     }
 
     get description(): string {

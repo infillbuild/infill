@@ -46,7 +46,7 @@ const { app, workspace, auth, localUser } = infill;
     const applied = (db.prepare(`SELECT name FROM kysely_migration ORDER BY name`).all() as { name: string }[]).map((r) => r.name);
     check(
         "a new database gets every migration",
-        applied.join() === "0001_initial,0002_project_printer,0003_tool_calls,0004_mesh_blobs,0005_working_state,0006_usage",
+        applied.join() === "0001_initial,0002_project_printer,0003_tool_calls,0004_mesh_blobs,0005_working_state,0006_usage,0007_limit_exemptions",
         applied,
     );
     db.close();
@@ -282,6 +282,8 @@ const documented = Object.keys(doc.paths).toSorted();
 const expected = [
     "/api/config",
     "/api/exports/{projectId}/{token}/{name}",
+    "/api/limits",
+    "/api/limits/request",
     "/api/links/{id}",
     "/api/profile",
     "/api/projects",
@@ -1041,6 +1043,202 @@ check("Bob still heard nothing", heard.bob === 1, heard); // his own printer cha
     const set = await http("/api/auth/reset-password", json({ token, newPassword: firstPassword }));
     const erinIn = await http("/api/auth/sign-in/email", json({ email: erin.email, password: firstPassword }));
     check("and signs in with it", set.ok && erinIn.ok, [set.status, erinIn.status]);
+}
+
+// -- limits: what one user may use ------------------------------------------------------------------
+
+{
+    const { RollingCount } = await import("../src/limits.ts");
+    const { RunningSandboxes } = await import("../src/e2b.ts");
+    const { LimitError } = await import("../src/workspace.ts");
+    const failure = (e: unknown) => (e instanceof Error ? e : new Error(String(e)));
+
+    const rolling = new RollingCount(1000);
+    const taken = [rolling.take("a", 2, 5000), rolling.take("a", 2, 5100), rolling.take("a", 2, 5200), rolling.take("b", 2, 5200), rolling.take("a", 2, 6000)];
+    check("a rolling count refuses past its limit, says how long to wait, counts each key apart and lets go with time", taken.join() === "0,0,800,0,0", taken);
+
+    // Running sandboxes: three in all, two for one user, and a job waits 50 ms for a place.
+    const room = new RunningSandboxes(3, 2, 50);
+    const paused: string[] = [];
+    const sandbox = (owner: string) => {
+        const it = {
+            owner,
+            pause: () => {
+                paused.push(owner);
+                room.markBusy(it);
+                room.give(owner);
+            },
+        };
+        return it;
+    };
+    const placed = (owner: string) =>
+        room.take(owner).then(
+            () => "placed",
+            (e: unknown) => failure(e).message,
+        );
+    await room.take("a");
+    await room.take("a");
+    const third = placed("a");
+    const others = await placed("b");
+    const idleA = sandbox("a");
+    const wanted = room.markIdle(idleA);
+    if (wanted) idleA.pause();
+    check(
+        "a user's third sandbox waits for one of their own to go idle, and nobody else waits for it",
+        others === "placed" && wanted && (await third) === "placed",
+        [others, wanted],
+    );
+    const fourth = await placed("a");
+    check("with none of theirs idle it's refused, saying it's their own limit", fourth.includes("2 of your projects are building at once"), fourth);
+    const full = await placed("c");
+    check("with every place taken, someone below their limit hears the server is busy", full.includes("very busy"), full);
+    const idleB = sandbox("b");
+    const unasked = room.markIdle(idleB);
+    const afterIdle = await placed("c");
+    check("an idle sandbox is paused for a job that needs its place", !unasked && afterIdle === "placed" && paused.join() === "a,b", [
+        unasked,
+        afterIdle,
+        paused,
+    ]);
+    room.markIdle(sandbox("c"));
+    const notTheirs = await placed("a");
+    check("a user at their limit doesn't take someone else's idle sandbox", notTheirs.includes("at once") && paused.join() === "a,b", [notTheirs, paused]);
+
+    const before = { ...config.limits };
+    try {
+        config.limits.projects = (await workspace.listProjects(aliceUser)).length;
+        const tooMany = await workspace.createProject(aliceUser, "One too many").then(() => null, failure);
+        check(
+            "at the project limit a new project is refused, saying what to do",
+            tooMany instanceof LimitError && tooMany.message.includes("Delete one"),
+            String(tooMany),
+        );
+        const mcp = await mcpAs(aliceUser);
+        const toAgent = await mcp.callTool({ name: "create_project", arguments: { name: "One too many" } });
+        await mcp.close();
+        check("and the agent hears the same", Boolean(toAgent.isError) && text(toAgent).includes("the most an account can hold"), text(toAgent));
+        const bobsFirst = await workspace.createProject(bobUser, "Bob's first").then((made) => made, failure);
+        check("someone below the limit still makes one", !(bobsFirst instanceof Error), bobsFirst instanceof Error ? bobsFirst.message : "");
+        if (!(bobsFirst instanceof Error)) await workspace.deleteProject(bobsFirst.id);
+        config.limits.projects = 0;
+
+        config.limits.builds = 2;
+        const limited = await workspace.createProject(aliceUser, "Limited");
+        await workspace.build(aliceUser, limited.id, "One", "agent");
+        await workspace.build(aliceUser, limited.id, "Two", "agent");
+        const versionsBefore = (await workspace.versions(limited.id)).length;
+        const third_ = await workspace.build(aliceUser, limited.id, "Three", "agent").then(() => null, failure);
+        check(
+            "past the builds allowed in 10 minutes a build is refused, saying when to try again, and saves nothing",
+            third_ instanceof LimitError && /Build again in \d+ s\./.test(third_.message) && (await workspace.versions(limited.id)).length === versionsBefore,
+            String(third_),
+        );
+        const detail = (await as(alice.cookie, { method: "GET", url: `/api/projects/${limited.id}` })).json() as { revision: number };
+        const inBrowser = await as(alice.cookie, { method: "POST", url: `/api/projects/${limited.id}/build`, payload: { revision: detail.revision } });
+        check("in the browser API that's a 429 problem", inBrowser.statusCode === 429 && inBrowser.json().code === "limited", inBrowser.json());
+        const [locals] = await workspace.listProjects(localUser);
+        const someoneElses = await workspace.build(localUser, locals?.id ?? "", "Someone else's", "agent").then((o) => o.result.ok, failure);
+        check("someone else's builds aren't held back by it", someoneElses === true, String(someoneElses));
+        config.limits.builds = 0;
+
+        config.limits.storageMb = 0.0001;
+        const over = await workspace.build(aliceUser, limited.id, "Over", "agent").then(() => null, failure);
+        check(
+            "over the storage limit a build is refused, saying what to do",
+            over instanceof LimitError && over.message.includes("Delete projects"),
+            String(over),
+        );
+        config.limits.storageMb = 100_000;
+        const under = await workspace.build(aliceUser, limited.id, "Under", "agent").then((o) => o.result.ok, failure);
+        check("and below it, it builds", under === true, String(under));
+        config.limits.storageMb = 0;
+
+        // An account the limits were lifted for, and asking for higher ones.
+        const { Store } = await import("../src/store.ts");
+        const { FsBlobStore } = await import("../src/blobs.ts");
+        const { openDatabase } = await import("../src/db.ts");
+        const limitsDb = await openDatabase(path.join(home, "infill.db"));
+        const accounts = new Store(limitsDb, new FsBlobStore(path.join(home, "blobs")));
+        config.limits.projects = (await workspace.listProjects(aliceUser)).length;
+        config.limits.builds = 1;
+        await accounts.setExempt(alice.id, true);
+        const extra = await workspace.createProject(aliceUser, "Past the limit").then((made) => made, failure);
+        const freely =
+            extra instanceof Error
+                ? [String(extra)]
+                : [
+                      await workspace.build(aliceUser, extra.id, "One", "agent").then((o) => o.result.ok, failure),
+                      await workspace.build(aliceUser, extra.id, "Two", "agent").then((o) => o.result.ok, failure),
+                  ];
+        check("an account the limits were lifted for makes projects and builds past them", freely.join() === "true,true", freely.map(String));
+        const lifted = (await as(alice.cookie, { method: "GET", url: "/api/limits" })).json() as { limits: unknown; canRequest: boolean };
+        check("and its account page has no limits to show", lifted.limits === null && !lifted.canRequest, lifted);
+        const stillBobs = await workspace.limitState(bobUser);
+        check("everyone else keeps theirs", stillBobs.limits?.projects === config.limits.projects, stillBobs);
+        // Alice has changed her address since she signed up.
+        const aliceNow = (await accounts.contact(alice.id))?.email ?? "";
+        await accounts.setExempt(alice.id, false);
+        if (!(extra instanceof Error)) await workspace.deleteProject(extra.id);
+        const again = await workspace.createProject(aliceUser, "One too many").then(() => null, failure);
+        check("with the limits back, the account is held to them again", again instanceof LimitError, String(again));
+        await limitsDb.destroy();
+
+        const requestsTo = config.limitRequestsTo;
+        try {
+            config.limitRequestsTo = null;
+            const nowhere = (await as(alice.cookie, { method: "GET", url: "/api/limits" })).json() as { canRequest: boolean };
+            const unasked_ = await as(alice.cookie, { method: "POST", url: "/api/limits/request", payload: { note: "More, please" } });
+            check(
+                "with nowhere to send a request, nobody is offered to ask",
+                !nowhere.canRequest && unasked_.statusCode === 400 && !String(again).includes("ask for higher limits"),
+                [nowhere, unasked_.statusCode, String(again)],
+            );
+            config.limitRequestsTo = "ops@infill.test";
+            const state = (await as(alice.cookie, { method: "GET", url: "/api/limits" })).json() as {
+                limits: { projects: number; builds: number; buildMinutes: number } | null;
+                used: { projects: number };
+                canRequest: boolean;
+            };
+            check(
+                "an account sees its limits and what it keeps, and that it can ask for more",
+                state.canRequest && state.limits?.projects === state.used.projects && state.limits.builds === 1 && state.limits.buildMinutes === 10,
+                state,
+            );
+            const refusedNow = await workspace.createProject(aliceUser, "One too many").then(
+                () => "",
+                (e: unknown) => failure(e).message,
+            );
+            check("a refusal says where to ask", refusedNow.includes("ask for higher limits at http") && refusedNow.endsWith("/account."), refusedNow);
+            const asked = await as(alice.cookie, { method: "POST", url: "/api/limits/request", payload: { note: "A <b>lot</b> of brackets for a shop" } });
+            const mail = await emailed("limit-request", "ops@infill.test");
+            check(
+                "asking for higher limits emails the people who run the server: who asks, their note, what they keep, and a reply goes to them",
+                asked.statusCode === 204 &&
+                    Boolean(mail?.includes(`Reply-To: ${aliceNow}\n`)) &&
+                    Boolean(mail?.includes("A <b>lot</b> of brackets")) &&
+                    Boolean(mail?.includes(`Keeps: ${state.used.projects} projects`)) &&
+                    Boolean(mail?.includes(`limits -- lift ${aliceNow}`)),
+                [asked.statusCode, mail],
+            );
+            const outbox = path.join(home, "outbox");
+            const html = fs
+                .readdirSync(outbox)
+                .filter((f) => f.endsWith("-limit-request.html"))
+                .map((f) => fs.readFileSync(path.join(outbox, f), "utf8"))
+                .join();
+            check("their note can't put markup into that email", html.includes("A &lt;b&gt;lot&lt;/b&gt;") && !html.includes("<b>"), html);
+            const more = [];
+            for (let i = 0; i < 3; i++) more.push((await as(alice.cookie, { method: "POST", url: "/api/limits/request", payload: { note: "" } })).statusCode);
+            check("an account can ask three times a day, so the inbox can't be flooded", more.join() === "204,204,429", more);
+            const signedOut = await as(null, { method: "POST", url: "/api/limits/request", payload: { note: "" } });
+            check("and nobody asks without an account", signedOut.statusCode === 401, signedOut.statusCode);
+        } finally {
+            config.limitRequestsTo = requestsTo;
+        }
+    } finally {
+        Object.assign(config.limits, before);
+    }
+    check("this server, which only its own machine reaches, starts with no limits", Object.values(config.limits).join() === "0,0,0,0", config.limits);
 }
 
 // -- usage: what each user's projects used, and what they keep -----------------------------------------

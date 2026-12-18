@@ -1,5 +1,5 @@
 // The account emails: confirming an address, resetting or setting a password, approving a new address, and the welcome
-// once someone is in. The templates are
+// once someone is in; and one to us, when someone asks for higher limits. The templates are
 // @infill/emails (packages/emails). They go out through Resend when RESEND_API_KEY is set. Without it, a copy of Infill on
 // this machine writes each one into the data folder's outbox instead and logs its link, so sign-up and password reset
 // work in development; a hosted one sends nothing (auth.ts won't start with email sign-in and no way to send).
@@ -40,17 +40,30 @@ export class Mailer {
         return this.send("welcome", to, null, emails.welcome(this.common(to)));
     }
 
+    /**
+     * To us (config.limitRequestsTo), not to the user: someone asks for higher limits. Plain, since only we read it, and
+     * a reply goes to them. `facts` are lines about the account; the note is theirs, so it's escaped.
+     */
+    limitRequest(from: Recipient, note: string, facts: string[]) {
+        const to = config.limitRequestsTo;
+        if (!to) throw new Error("Nowhere to send a request for higher limits: INFILL_LIMIT_REQUESTS_TO isn't set.");
+        const text = [`${from.name || "Someone"} <${from.email}> asks for higher limits.`, note || "(no note)", facts.join("\n")].join("\n\n");
+        const escaped = text.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c] ?? c);
+        const rendered = { subject: `Higher limits for ${from.email}`, html: `<pre style="font: inherit; white-space: pre-wrap">${escaped}</pre>`, text };
+        return this.send("limit-request", { name: "Infill", email: to }, null, Promise.resolve(rendered), from.email);
+    }
+
     private common(to: Recipient) {
         // The name people signed up with; an OAuth account may have none.
         return { baseUrl: config.publicUrl, name: to.name.trim().split(/\s+/)[0] || "there", email: to.email };
     }
 
-    private async send(kind: string, to: Recipient, link: string | null, rendering: Promise<RenderedEmail>): Promise<void> {
+    private async send(kind: string, to: Recipient, link: string | null, rendering: Promise<RenderedEmail>, replyTo = config.emailReplyTo): Promise<void> {
         const { subject, html, text } = await rendering;
         if (resend) {
             const { data, error } = await resend.emails.send({
                 from: config.emailFrom,
-                ...(config.emailReplyTo && { replyTo: config.emailReplyTo }),
+                ...(replyTo && { replyTo }),
                 to: to.email,
                 subject,
                 html,
@@ -68,7 +81,7 @@ export class Mailer {
         fs.mkdirSync(outbox, { recursive: true });
         const file = path.join(outbox, `${new Date().toISOString().replace(/[:.]/g, "-")}-${kind}`);
         fs.writeFileSync(`${file}.html`, html);
-        fs.writeFileSync(`${file}.txt`, `To: ${to.email}\nSubject: ${subject}\n\n${text}`);
+        fs.writeFileSync(`${file}.txt`, `To: ${to.email}\n${replyTo ? `Reply-To: ${replyTo}\n` : ""}Subject: ${subject}\n\n${text}`);
         this.log.info({ kind, to: to.email, file: `${file}.html`, ...(link && { link }) }, "Wrote an email to the outbox (no RESEND_API_KEY)");
     }
 
