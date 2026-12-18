@@ -183,6 +183,7 @@ export function SignInPage({ redirect, verified, error: linkError, forgot }: Sig
                 // Only on the hosted service: a self-hosted copy isn't covered by infill.build's terms.
                 config.site && (
                     <>
+                        {creating && "Infill is free during early access. "}
                         By continuing, you agree to the{" "}
                         <TextLink href="/terms" variant="inline">
                             terms of service
