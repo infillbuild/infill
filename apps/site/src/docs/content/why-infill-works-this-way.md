@@ -22,7 +22,7 @@ You still have direct control where it's useful:
 
 Infill doesn't come with its own AI. It plugs into yours: Claude, ChatGPT, Codex, Cursor, Gemini CLI or any other agent that supports MCP.
 
-- **You use the subscription you already pay for.** There's no second AI bill and no separate credit balance for generating models.
+- **You use the subscription you already pay for.** The AI work runs on your agent's plan, not on a separate one from Infill.
 - **You pick the model.** When a better one comes out, you have it the same day, without waiting for Infill.
 - **Your agent keeps its context.** It already knows how you work, and it can combine Infill with its other abilities, such as looking up a part's dimensions on the web.
 
