@@ -4,6 +4,7 @@ import {
     checkLabel,
     checkChanges,
     describeChange,
+    isPrintedPart,
     partChanges,
     type Comparison,
     type InstanceSummary,
@@ -98,6 +99,8 @@ export function compare(a: VersionSummary, b: VersionSummary, left: MeshPayload,
         const changes: ValueChange[] = [];
         if (!x) {
             add(changes, "Copies", 0, y.count);
+            // Say so when what came (or, below, went) isn't one more thing to print.
+            if (!isPrintedPart(y)) add(changes, "Kind", null, y.kind);
             d.parts.push({ name: y.name, kind: "added", moved: false, rotated: false, changes });
             continue;
         }
@@ -108,6 +111,8 @@ export function compare(a: VersionSummary, b: VersionSummary, left: MeshPayload,
         add(changes, "Solid volume", x.volume, y.volume, "mm³");
         const geometry = changes.length || x.area !== y.area ? "changed" : old.get(x.name) !== next.get(y.name) ? "mesh differs" : "same";
         add(changes, "Copies", x.count, y.count);
+        // A part turned into a reference part (or back) keeps its shape and leaves (or joins) the print.
+        add(changes, "Kind", x.kind, y.kind);
         add(changes, "Color", left.parts.find((p) => p.name === x.name)?.color ?? null, right.parts.find((p) => p.name === y.name)?.color ?? null);
         const renamed = x.name !== y.name;
         if (renamed || moved || rotated || changes.length || geometry !== "same")
@@ -121,6 +126,8 @@ export function compare(a: VersionSummary, b: VersionSummary, left: MeshPayload,
                 placements: poses,
                 changes,
             });
+        // Printing is compared where there is printing on both sides.
+        if (!isPrintedPart(x) || !isPrintedPart(y)) continue;
         for (const [key, label] of [
             ["printDown", "Print orientation"],
             ["fitsBuildVolume", "Fits printer"],
@@ -135,8 +142,11 @@ export function compare(a: VersionSummary, b: VersionSummary, left: MeshPayload,
         }
     }
     for (const x of a.parts)
-        if (!paired.has(x.name))
-            d.parts.push({ name: x.name, kind: "removed", moved: false, rotated: false, changes: [{ name: "Copies", before: x.count, after: 0 }] });
+        if (!paired.has(x.name)) {
+            const changes: ValueChange[] = [{ name: "Copies", before: x.count, after: 0 }];
+            if (!isPrintedPart(x)) add(changes, "Kind", x.kind, null);
+            d.parts.push({ name: x.name, kind: "removed", moved: false, rotated: false, changes });
+        }
     if (d.parts.some((p) => p.geometry === "mesh differs"))
         d.notes.push("Mesh differences may reflect a shape change or different tessellation. Inspect before drawing conclusions.");
     for (const name of new Set([...a.params, ...b.params].map((p) => p.name))) {

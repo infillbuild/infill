@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { assignPartColors, partColors as colorsOf, type CameraSpec, type Layout, type LinkRecord } from "@infill/schemas";
+import { assignPartColors, partColors as colorsOf, printedParts, type CameraSpec, type Layout, type LinkRecord } from "@infill/schemas";
 import * as THREE from "three";
 import { type DisplayOptions } from "@infill/scene";
 import {
@@ -197,6 +197,7 @@ function WorkbenchView({ pair, onCompare, projectId, seq, tab, link, onTabChange
     const picks = pickTarget && selection.seq === pickTarget.seq ? selection.refs : [];
     const inspectedPartName = review ? review.focus : (selectedPart ?? picks[0]?.part ?? null);
     const inspectedPart = shownVersion?.parts.find((p) => p.name === inspectedPartName) ?? null;
+    const printed = shownVersion ? printedParts(shownVersion.parts) : [];
 
     const restore = (from: number) =>
         revert.mutate(from, {
@@ -488,13 +489,14 @@ function WorkbenchView({ pair, onCompare, projectId, seq, tab, link, onTabChange
                             now,
                         }}
                     />
-                    {(pickTarget || review?.data) && shownVersion && (
+                    {/* Nothing leaves a model of only reference parts. */}
+                    {(pickTarget || review?.data) && shownVersion && printed.length > 0 && (
                         <ExportFooter
                             plateLabel={`${pair ? "After · " : ""}v${version} · ${plateCount ? "Plate " + plate + " of " + plateCount : "Assembly"}`}
                             onOpenInSlicer={sendToSlicer}
                             opening={openInSlicer.isPending}
                             downloads={downloads}
-                            tooBig={shownVersion?.parts.filter((p) => !p.fitsBuildVolume).map((p) => p.name) ?? []}
+                            tooBig={printed.filter((p) => !p.fitsBuildVolume).map((p) => p.name)}
                         />
                     )}
                 </Panel>

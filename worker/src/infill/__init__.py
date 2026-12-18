@@ -1,7 +1,8 @@
 """Infill helper library, imported by model scripts.
 
 A model script stays plain build123d. These helpers add what the app reads after a build:
-parts with their print orientation, instances placed in an assembly, and joints.
+parts with their print orientation, instances placed in an assembly, joints, and reference
+parts (things the design fits around that aren't printed).
 
     from build123d import *
     import infill
@@ -21,7 +22,7 @@ from typing import Any
 
 from .checks import check
 
-__all__ = ["check", "param", "profile", "clearance", "interference", "distance", "Profile", "Part", "Joint", "Assembly"]
+__all__ = ["check", "param", "profile", "clearance", "interference", "distance", "Profile", "Part", "ReferencePart", "Joint", "Assembly"]
 
 PRINT_DOWN = ("-Z", "+Z", "-X", "+X", "-Y", "+Y")
 # Words agents reach for; print_down takes axes only, but the error names the matching axis.
@@ -151,6 +152,9 @@ class Part:
     spares: extra copies that go on the plates but not into the assembly.
     """
 
+    kind = "printed"  # what the part is to the build; other kinds of part subclass this one
+    _example = "Body"
+
     def __init__(
         self,
         name: str,
@@ -161,11 +165,12 @@ class Part:
         material: str | None = None,
         color: str | None = None,
     ) -> None:
+        what = f"infill.{type(self).__name__}"
         if not isinstance(name, str) or not name.strip():
-            raise ValueError("infill.Part needs a name, e.g. infill.Part(\"Body\", shape)")
+            raise ValueError(f"{what} needs a name, e.g. {what}(\"{self._example}\", shape)")
         shape = _shape(shape)
         if not hasattr(shape, "wrapped"):
-            raise TypeError(f"infill.Part({name!r}): expected a build123d shape, got {type(shape).__name__}")
+            raise TypeError(f"{what}({name!r}): expected a build123d shape, got {type(shape).__name__}")
         if print_down in _WORDS:
             raise ValueError(
                 f"infill.Part({name!r}): print_down takes an axis, not a word: use print_down=\"{_WORDS[print_down]}\" "
@@ -197,7 +202,31 @@ class Part:
         return placed
 
     def __repr__(self) -> str:
-        return f"infill.Part({self.name!r})"
+        return f"infill.{type(self).__name__}({self.name!r})"
+
+
+class ReferencePart(Part):
+    """A part that isn't printed, there for the printed ones to fit around: the device a mount holds,
+    the rail a clip grips, the shelf a bracket hangs from.
+
+    It is placed, joined and measured like any part (.at(), infill.Joint, overlaps, hinge sweeps, query) and
+    shown see-through. It gets no print checks and goes on no plate and into no export.
+    """
+
+    kind = "reference"
+    _example = "Phone"
+
+    def __init__(self, name: str, shape: Any, *, color: str | None = None, **other: Any) -> None:
+        # Options of infill.Part get an answer that says why they don't apply; anything else is a slip of the keyboard.
+        printing = [k for k in other if k in ("print_down", "spares", "material")]
+        if printing:
+            raise TypeError(
+                f"infill.ReferencePart({name!r}) isn't printed, so it takes no {', '.join(printing)}. "
+                "Use infill.Part for something that gets printed."
+            )
+        if other:
+            raise TypeError(f"infill.ReferencePart({name!r}) got an unexpected option {next(iter(other))!r}; it takes name, shape and color.")
+        super().__init__(name, shape, color=color)
 
 
 class Placed:
@@ -235,7 +264,9 @@ class Joint:
             raise ValueError(f"infill.Joint(..., {kind!r}): axis and range only apply to \"hinge\"")
         for end in (a, b):
             if not isinstance(end, (Part, Placed)):
-                raise TypeError(f"infill.Joint ends must be an infill.Part or a part.at(...) instance, got {type(end).__name__}")
+                raise TypeError(
+                    f"infill.Joint ends must be an infill.Part, an infill.ReferencePart or a part.at(...) instance, got {type(end).__name__}"
+                )
         self.a, self.b, self.kind = a, b, kind
         self.axis = axis
         self.range = tuple(range) if range is not None else None
@@ -243,7 +274,10 @@ class Joint:
 
 
 class Assembly:
-    """The finished object: infill.Part items (one instance where modeled) and part.at(...) instances, plus joints."""
+    """The finished object: infill.Part items (one instance where modeled) and part.at(...) instances, plus joints.
+
+    infill.ReferencePart items sit in it the same way, for what the printed parts fit around.
+    """
 
     def __init__(self, name: str, items: Any, joints: Any = ()) -> None:
         self.name = name

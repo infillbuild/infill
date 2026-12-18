@@ -61,6 +61,10 @@ def geometry_digest(design: Design, profile: Any) -> str:
         digest.update(stream.getbuffer())
     placements = [(i.name, i.part.name, matrix(i.location)) for i in design.instances]
     digest.update(json.dumps(placements, sort_keys=True).encode())
+    # Only when some part isn't printed, so a model of printed parts keeps the digest its saved versions have.
+    kinds = {p.name: p.kind for p in design.parts if not p.printed}
+    if kinds:
+        digest.update(json.dumps({"kinds": kinds}, sort_keys=True).encode())
     plates = hashlib.sha256(json.dumps(layout(design, profile), sort_keys=True).encode()).hexdigest()
     return f"v2:{OCP.__version__}:{build123d.__version__}:{digest.hexdigest()}:{plates}"
 
@@ -117,17 +121,23 @@ def run_build(files: dict[str, str], overrides: dict[str, Any], profile: dict[st
     summaries = []
     meshes = []
     for p in design.parts:
-        summary = summarize(p)
+        summary = {"kind": p.kind, **summarize(p)}
         if p.where:
             file, line = p.where
             source = next((f for f in sorted(files, key=len, reverse=True) if file.endswith("/" + f)), None)
             if source:
                 summary["source"] = {"file": source, "line": line}
-        if not summary["valid"]:
-            warnings.append(f"{p.name}: the shape is not a valid solid. Slicers may fail or print it wrong.")
         mesh, faces = tessellate_part(p.name, p.color, p.shape)
         meshes.append(mesh)
         count = sum(1 for i in design.instances if i.part is p)
+        if not p.printed:
+            # Shown and checked in the assembly, never printed: its summary has no print facts. A mesh says its kind only
+            # then, so the meshes of printed parts stay as saved versions have them.
+            mesh["kind"] = p.kind
+            summaries.append({**summary, "count": count})
+            continue
+        if not summary["valid"]:
+            warnings.append(f"{p.name}: the shape is not a valid solid. Slicers may fail or print it wrong.")
         report = check_printing(p, faces, prof, count, preview=preview)
         summary.update(report.fields)
         warnings.extend(report.warnings)
@@ -471,7 +481,7 @@ def run_query(files: dict[str, str], overrides: dict[str, Any], profile: dict[st
     ns.update(
         parts={p.name: p.shape for p in design.parts},
         instances={i.name: i.shape for i in design.instances},
-        printed={p.name: print_location(p.shape, p.print_down) * p.shape for p in design.parts},
+        printed={p.name: print_location(p.shape, p.print_down) * p.shape for p in design.printed},
         assembly=design.assembly,
         interference=infill.interference,
         distance=infill.distance,

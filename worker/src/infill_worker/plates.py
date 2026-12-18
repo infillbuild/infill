@@ -3,6 +3,7 @@
 Each copy (one per instance, plus spares) is put in its part's print orientation, then
 shelf-packed onto as many plates as the build volume needs, 5 mm apart, one material per
 plate. Plate coordinates have the origin at the plate's center, like the viewport's plate.
+Reference parts aren't printed, so they are on no plate.
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ def layout(design: Design, profile: Any, *, spares: bool = True) -> list[dict[st
     """[{index, material, size, items: [{part, name, matrix}]}] with 1-based plate indexes."""
     width, depth, height = (float(v) for v in profile.build_volume)
     groups: dict[str, list[_Copy]] = {}
-    for part in design.parts:
+    for part in design.printed:
         if not part.shape.solids():
             continue
         loc = print_location(part.shape, part.print_down)

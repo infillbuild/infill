@@ -4,6 +4,7 @@ import type { ProjectDetail } from "@infill/schemas";
 const signatures = {
     infill: [
         "Part(name, shape, print_down='-Z')",
+        "ReferencePart(name, shape)",
         "Assembly(name, items, joints=[])",
         "Joint(a, b, kind)",
         "param(name, default, min=None, max=None)",

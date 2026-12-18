@@ -3,7 +3,18 @@ import { formatRequirements } from "./requirements.ts";
 import type { FastifyBaseLogger } from "fastify";
 import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { type RequirementReport, bambuStudioLink, describeProfile, type EntityDescriptor, type EntityMatch, type ProjectSummary } from "@infill/schemas";
+import {
+    type RequirementReport,
+    bambuStudioLink,
+    describeProfile,
+    isPrintedPart,
+    printedParts,
+    type EntityDescriptor,
+    type EntityMatch,
+    type PartSummary,
+    type PrintedPartSummary,
+    type ProjectSummary,
+} from "@infill/schemas";
 import type { DisplayOptions, RenderView, ViewName } from "@infill/scene";
 import { config } from "./config.ts";
 import { DOC_TOPICS, DOCS, docsIndex } from "./docs.ts";
@@ -272,7 +283,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
 
     tool(
         "build",
-        "Run model.py, save a version if it succeeds, run checks.py and checks/*.py, and update the browser. Inspect structuredContent.checks for failed, missing or changed design checks even when CAD succeeded. Returns errors with line numbers; a headline (OK, OK with N warnings, CHECKS INCOMPLETE, PROBLEMS); each part checked in its print orientation (size, fits build volume, supports, thinnest wall, locations in model coordinates); instances with position, rotation and bounds; a verdict per joint; the plates; parameters; and a 4-view render of the assembly (iso + orthographic front/top/right), plus plate 1 when it looks different. New versions include a short comparison and review URL in structuredContent.comparison. Call after each batch of edits.",
+        "Run model.py, save a version if it succeeds, run checks.py and checks/*.py, and update the browser. Inspect structuredContent.checks for failed, missing or changed design checks even when CAD succeeded. Returns errors with line numbers; a headline (OK, OK with N warnings, CHECKS INCOMPLETE, PROBLEMS); each part checked in its print orientation (size, fits build volume, supports, thinnest wall, locations in model coordinates); reference parts (infill.ReferencePart: in the assembly checks, never printed); instances with position, rotation and bounds; a verdict per joint; the plates; parameters; and a 4-view render of the assembly (iso + orthographic front/top/right), plus plate 1 when it looks different. New versions include a short comparison and review URL in structuredContent.comparison. Call after each batch of edits.",
         {
             summary: z
                 .string()
@@ -397,7 +408,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
 
     tool(
         "query",
-        "Run Python against a version (default: latest build) and return printed output plus the value of the last expression. Available: parts (name → shape as modeled), instances (name → shape placed in the assembly), printed (name → shape in print orientation), assembly (what model() returned), the model's own functions and constants, all of build123d, interference(a, b), distance(a, b), clearance(fit), profile(). Use it to measure, check fits, try helpers and find face ids. Nothing is saved.",
+        "Run Python against a version (default: latest build) and return printed output plus the value of the last expression. Available: parts (name → shape as modeled), instances (name → shape placed in the assembly), printed (name → shape in print orientation; no reference parts), assembly (what model() returned), the model's own functions and constants, all of build123d, interference(a, b), distance(a, b), clearance(fit), profile(). Use it to measure, check fits, try helpers and find face ids. Nothing is saved.",
         {
             code: z.string().describe("e.g. 'b = parts[\"Body\"]\\nb.faces().sort_by(Axis.Z)[-1].area'"),
             version: z.number().int().optional(),
@@ -531,7 +542,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
 
     tool(
         "export",
-        "Export a version (default: latest) to a file. 3MF and STL hold one plate, laid out in print orientation (default plate 1); STEP holds the assembly as placed (or one plate with plate=n). For a Bambu printer the 3MF is a Bambu Studio project with the printer, process and filament preselected. Returns a download link that needs no sign-in and lasts a day: give it to the user, or fetch it.",
+        "Export a version (default: latest) to a file. 3MF and STL hold one plate, laid out in print orientation (default plate 1); STEP holds the assembly as placed (or one plate with plate=n). Reference parts are in no export. For a Bambu printer the 3MF is a Bambu Studio project with the printer, process and filament preselected. Returns a download link that needs no sign-in and lasts a day: give it to the user, or fetch it.",
         {
             format: z.enum(["3mf", "stl", "step"]).default("3mf"),
             plate: z.number().int().min(1).optional().describe("Which plate (1-based). See the build output's Plates section."),
@@ -543,7 +554,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             const p = await call.project(project);
             await ws.activity(user, p.id, "export", plate ? `${format}, plate ${plate}` : format);
             const out = await ws.export(user, p.id, format, version, parts, plate);
-            return `Exported v${out.version} ${exportScope(out)} (${out.parts.join(", ")}), ${Math.round(out.bytes / 1024)} KB: ${out.url}${presetNote(out)}${tooBigNote(out)}`;
+            return `Exported v${out.version} ${exportScope(out)} (${out.parts.join(", ")}), ${Math.round(out.bytes / 1024)} KB: ${out.url}${presetNote(out)}${tooBigNote(out)}${notPrintedNote(out)}`;
         },
     );
 
@@ -561,7 +572,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             await ws.activity(user, p.id, "open_in_slicer", plate ? `Bambu Studio, plate ${plate}` : "Bambu Studio");
             const out = await ws.export(user, p.id, "3mf", version, parts, plate);
             return [
-                `v${out.version} ${exportScope(out)} is ready for Bambu Studio.${presetNote(out)}${tooBigNote(out)} Give the user the link for their computer (it lasts a day):`,
+                `v${out.version} ${exportScope(out)} is ready for Bambu Studio.${presetNote(out)}${tooBigNote(out)}${notPrintedNote(out)} Give the user the link for their computer (it lasts a day):`,
                 `- macOS: ${bambuStudioLink(out.url, "macos")}`,
                 `- Windows or Linux: ${bambuStudioLink(out.url, "other")}`,
                 `Bambu Studio downloads the file (it asks first whether to trust this site). The file itself: ${out.url}`,
@@ -582,7 +593,12 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             const labels = r.instances.length > 1 || r.parts.length > 1;
             const png = await renderer.render({ projectId, seq, display: { labels } });
             const out: Content[] = [{ type: "text", text }, image(png)];
-            const differs = r.parts.some((p) => p.printDown !== "-Z") || r.instances.some((i) => i.rotation.some((a) => a !== 0));
+            // Only what is on a plate can look different there: a rotated reference part isn't.
+            const printed = new Map(printedParts(r.parts).map((p) => [p.name, p]));
+            const differs = r.instances.some((i) => {
+                const part = printed.get(i.part);
+                return part !== undefined && (part.printDown !== "-Z" || i.rotation.some((a) => a !== 0));
+            });
             if (differs && r.plates.length) {
                 const plate = await renderer.render({ projectId, seq, views: ["iso", "top"], display: { labels }, layout: { kind: "plate", index: 1 } });
                 const more = r.plates.length > 1 ? ` (of ${r.plates.length}; render(layout="plates", plate=n) for the others)` : "";
@@ -731,20 +747,30 @@ function headline(r: BuildOutcome["result"]): string {
           : r.warnings.length
             ? `OK with ${n(r.warnings.length, "warning")}`
             : "OK";
-    const contents = [n(r.parts.length, "part")];
+    // The parts to print lead; a part of another kind is counted under its own name, so "2 parts" is always two prints.
+    const printed = printedParts(r.parts).length;
+    const contents = [n(printed, "part")];
+    if (r.parts.length > printed) contents.push(n(r.parts.length - printed, "reference part"));
     if (r.instances.length) contents.push(n(r.instances.length, "instance"));
     if (r.joints.length) contents.push(n(r.joints.length, "joint"));
     if (r.plates.length) contents.push(n(r.plates.length, "plate"));
     return `${status} · ${contents.join(", ")}`;
 }
 
-function formatParts(parts: BuildOutcome["result"]["parts"]): string {
-    if (parts.length === 0) return "Parts: none";
-    const materials = new Set(parts.map((p) => p.material));
-    return "Parts (checked in print orientation; locations are model coordinates):\n" + parts.map((p) => formatPart(p, materials.size > 1)).join("\n");
+/** The printed parts with what their print checks found, then the parts that aren't printed, which have none. */
+function formatParts(parts: PartSummary[]): string {
+    const printed = printedParts(parts);
+    const materials = new Set(printed.map((p) => p.material));
+    const blocks = [
+        printed.length
+            ? "Parts (checked in print orientation; locations are model coordinates):\n" + printed.map((p) => formatPart(p, materials.size > 1)).join("\n")
+            : "Parts: none",
+    ];
+    if (parts.length > printed.length) blocks.push(formatReferenceParts(parts.filter((p) => !isPrintedPart(p))));
+    return blocks.join("\n");
 }
 
-function formatPart(p: BuildOutcome["result"]["parts"][number], showMaterial: boolean): string {
+function formatPart(p: PrintedPartSummary, showMaterial: boolean): string {
     const count = `×${p.count}${p.spares ? ` + ${p.spares} spare${p.spares === 1 ? "" : "s"}` : ""}`;
     const [x, y, z] = p.printSize;
     const facts = [
@@ -765,15 +791,28 @@ function formatPart(p: BuildOutcome["result"]["parts"][number], showMaterial: bo
     return `- ${p.name} ${count}: ${facts.join("; ")}`;
 }
 
+/** What the design fits around: its size and where it is defined, and that nothing about printing applies to it. */
+function formatReferenceParts(parts: PartSummary[]): string {
+    const lines = parts.map((p) => {
+        const facts = [`${p.size.map(f).join(" × ")} mm as modeled`, `${(p.volume / 1000).toFixed(2)} cm³`];
+        if (p.source) facts.push("defined at " + p.source.file + ":" + p.source.line);
+        return `- ${p.name} ×${p.count}: ${facts.join("; ")}`;
+    });
+    return "Reference parts (not printed: no print checks, plates or exports; overlaps and joints with them are checked):\n" + lines.join("\n");
+}
+
 function formatAssembly(r: BuildOutcome["result"]): string[] {
     const lines: string[] = [];
+    const kinds = new Map(r.parts.map((p) => [p.name, p.kind]));
     if (r.instances.length) {
         lines.push(`Instances (assembled${r.assembly ? ` "${r.assembly.name}"` : ""}):`);
         for (const i of r.instances) {
             const at = `at (${i.position.map(f).join(", ")})`;
             const rot = i.rotation.some((a) => a !== 0) ? `, rotated (${i.rotation.map(f).join(", ")})°` : "";
             const occ = ["x", "y", "z"].map((axis, k) => `${axis} ${f(i.boundsMin[k]!)}..${f(i.boundsMax[k]!)}`).join(", ");
-            lines.push(`- ${i.name}${i.name === i.part ? "" : ` (${i.part})`} ${at}${rot}; occupies ${occ}`);
+            const kind = kinds.get(i.part) ?? "printed";
+            const of = [i.name === i.part ? "" : i.part, kind === "printed" ? "" : kind].filter(Boolean).join(", ");
+            lines.push(`- ${i.name}${of ? ` (${of})` : ""} ${at}${rot}; occupies ${occ}`);
         }
     }
     if (r.joints.length) {
@@ -798,6 +837,11 @@ function exportScope(out: ExportResult): string {
 function tooBigNote(out: { tooBig: string[]; printer: string }): string {
     if (!out.tooBig.length) return "";
     return ` NOT on the plate: ${out.tooBig.join(", ")}, too big for the ${out.printer}'s build volume (see the version's problems).`;
+}
+
+/** The version's parts that aren't printed, so nobody looks for them in the file. */
+function notPrintedNote(out: { notPrinted: string[] }): string {
+    return out.notPrinted.length ? ` Not exported (reference part${out.notPrinted.length === 1 ? "" : "s"}): ${out.notPrinted.join(", ")}.` : "";
 }
 
 function presetNote(out: ExportResult & { name: string }): string {

@@ -47,13 +47,16 @@ def check_assembly(design: Design, profile: Any, *, preview: bool) -> AssemblyRe
         report.joints = [{"a": j.a.name, "b": j.b.name, "kind": j.kind, "ok": False, "verdict": "skipped", "state": "not checked in a preview"} for j in design.joints]
         return report
 
-    # Overlaps between any two instances.
+    # Overlaps between any two instances. Two reference parts are the world as it is: only a declared joint has them checked.
     insts = design.instances
+    joined = {frozenset((id(j.a), id(j.b))) for j in design.joints}
     uncertain: set[frozenset[int]] = set()
     overlap: dict[frozenset[int], float] = {}
     for x in range(len(insts)):
         for y in range(x + 1, len(insts)):
             a, b = insts[x], insts[y]
+            if a.part.reference and b.part.reference and frozenset((id(a), id(b))) not in joined:
+                continue
             if not _boxes_near(boxes[id(a)], boxes[id(b)], CONTACT):
                 continue
             try:
@@ -65,12 +68,14 @@ def check_assembly(design: Design, profile: Any, *, preview: bool) -> AssemblyRe
             if vol <= MIN_OVERLAP:
                 continue
             overlap[frozenset((id(a), id(b)))] = vol
-            report.problems.append(
-                f"{a.name} and {b.name} overlap by {vol:.3f} mm³ in the assembly ({where}). Printed parts can't occupy the same space."
-            )
+            if a.part.reference == b.part.reference:
+                why = "Printed parts can't occupy the same space." if not a.part.reference else "Reference parts can't occupy the same space."
+            else:
+                ref, printed = (a, b) if a.part.reference else (b, a)
+                why = f"{ref.name} is a reference part: {printed.name} has to make room for it."
+            report.problems.append(f"{a.name} and {b.name} overlap by {vol:.3f} mm³ in the assembly ({where}). {why}")
 
     # Joints.
-    joined = {frozenset((id(j.a), id(j.b))) for j in design.joints}
     for j in design.joints:
         try:
             if frozenset((id(j.a), id(j.b))) in uncertain:
@@ -94,6 +99,8 @@ def check_assembly(design: Design, profile: Any, *, preview: bool) -> AssemblyRe
         for y in range(x + 1, len(insts)):
             a, b = insts[x], insts[y]
             pair = frozenset((id(a), id(b)))
+            if a.part.reference and b.part.reference:
+                continue
             if pair in uncertain or pair in joined or pair in overlap or not _boxes_near(boxes[id(a)], boxes[id(b)], NEAR):
                 continue
             d, pa, pb = shapes[id(a)].distance_to_with_closest_points(shapes[id(b)])
@@ -180,6 +187,22 @@ def _hinge(j: BuiltJoint, design: Design, shapes: dict[int, Any], boxes: dict[in
     moving = _fixed_group(j.a, j.b, design)
     moving_ids = {id(i) for i in moving}
     others = [i for i in design.instances if id(i) not in moving_ids]
+    joined = {frozenset((id(x.a), id(x.b))) for x in design.joints}
+    placed_overlap: dict[frozenset[int], bool] = {}
+
+    def as_modeled(m: BuiltInstance, o: BuiltInstance) -> bool:
+        """Two reference parts no joint connects that overlap where they are placed: the world as it was modeled, which
+        check_assembly leaves alone. The sweep leaves that pair alone too. A reference part the motion carries into
+        another one is a collision like any other: the phone in a dock that swings up against the shelf above."""
+        if not (m.part.reference and o.part.reference):
+            return False
+        pair = frozenset((id(m), id(o)))
+        if pair in joined:
+            return False
+        if pair not in placed_overlap:
+            near = _boxes_near(boxes[id(m)], boxes[id(o)], 0.0)
+            placed_overlap[pair] = near and _common(shapes[id(m)], shapes[id(o)])[0] > MIN_OVERLAP
+        return placed_overlap[pair]
     lo, hi = float(j.range[0]), float(j.range[1])  # type: ignore[index]
     step = HINGE_STEP if hi >= lo else -HINGE_STEP
     angles: list[float] = []
@@ -192,16 +215,16 @@ def _hinge(j: BuiltJoint, design: Design, shapes: dict[int, Any], boxes: dict[in
     direction = _start_direction(j, shapes[id(j.a)], step)
     span = f"{_deg(lo)}° to {_deg(hi)}°"
 
-    def collision(angle: float) -> tuple[BuiltInstance, float] | None:
+    def collision(angle: float) -> tuple[BuiltInstance, BuiltInstance, float] | None:
         for m in moving:
             swung = shapes[id(m)].rotate(j.axis, angle)
             sbb = swung.bounding_box()
             for o in others:
-                if not _boxes_near(sbb, boxes[id(o)], 0.0):
+                if not _boxes_near(sbb, boxes[id(o)], 0.0) or as_modeled(m, o):
                     continue
                 vol, _ = _common(swung, shapes[id(o)])
                 if vol > 0.01:
-                    return o, vol
+                    return m, o, vol
         return None
 
     free_to = None
@@ -210,7 +233,9 @@ def _hinge(j: BuiltJoint, design: Design, shapes: dict[int, Any], boxes: dict[in
         if hit is None:
             free_to = angle
             continue
-        other, vol = hit
+        mover, other, vol = hit
+        # What hit may be something fixed to the hinged part, not the part itself.
+        who = j.a.name if mover is j.a else f"{mover.name} (moving with {j.a.name})"
         hint = ""
         if i <= 1 and len(angles) > 1:
             # Blocked right away: suggest flipping only if the other direction is actually free.
@@ -229,7 +254,7 @@ def _hinge(j: BuiltJoint, design: Design, shapes: dict[int, Any], boxes: dict[in
             "ok": False,
             "_problem": True,
             "freeTo": free_to,
-            "state": f"{j.a.name} collides with {other.name} at {_deg(angle)}° ({vol:.1f} mm³ overlap); {free} of the declared {span}. "
+            "state": f"{who} collides with {other.name} at {_deg(angle)}° ({vol:.1f} mm³ overlap); {free} of the declared {span}. "
             f"At the start {j.a.name} moves toward {direction}.{hint}",
         }
     return {"ok": True, "freeTo": hi, "state": f"swings freely from {span} ✓; at the start {j.a.name} moves toward {direction}"}

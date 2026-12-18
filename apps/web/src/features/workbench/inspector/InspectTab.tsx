@@ -1,6 +1,6 @@
 import { useWorkbench } from "../store";
 import { JointVerdict } from "@/features/workbench/JointVerdict";
-import { profileKey } from "@infill/schemas";
+import { isPrintedPart, printedParts, profileKey } from "@infill/schemas";
 import { useState } from "react";
 import type { EntityRef, PartSummary, ProjectDetail, VersionSummary } from "@infill/schemas";
 import { AlertTriangle, CircleX, X } from "lucide-react";
@@ -24,7 +24,7 @@ type Props = {
     viewingSeq: number | null;
     mode: "model" | "print";
     plate: number;
-    /** The selected part: picked in the tree, or the part of the picked entities. */
+    /** The selected part, of any kind: picked in the tree, or the part of the picked entities. */
     part: PartSummary | null;
     partColor: string | undefined;
     onClearPart: () => void;
@@ -89,19 +89,26 @@ function PartSection({
 }: Props & { part: PartSummary; version: VersionSummary }) {
     const goTo = useWorkbench((s) => s.goTo);
     const showSource = useWorkbench((s) => s.codeOpen);
-    const size = part.printSize;
+    // A reference part has its shape and its place in the assembly; everything about printing is for printed parts.
+    const printed = isPrintedPart(part) ? part : null;
+    const size = printed?.printSize ?? part.size;
     const copies = new Set(version.instances.filter((i) => i.part === part.name).map((i) => i.name));
     const joints = version.joints.filter((j) => copies.has(j.a) || copies.has(j.b));
-    const facing = part.printDown === "-Z" ? "As modeled" : part.printDown === "+Z" ? "Upside down" : `On ${part.printDown}`;
-    const thin = part.thinnestWall != null && part.minWall != null && part.thinnestWall < part.minWall;
+    const facing = printed?.printDown === "-Z" ? "As modeled" : printed?.printDown === "+Z" ? "Upside down" : `On ${printed?.printDown}`;
+    const thin = printed?.thinnestWall != null && printed.minWall != null && printed.thinnestWall < printed.minWall;
     return (
         <>
             <div className="flex items-start gap-2 px-3 pt-3 pb-2.5">
-                <span className="mt-1 size-3 shrink-0 ring-1 ring-black/10 ring-inset" style={{ background: partColor }} />
+                {printed ? (
+                    <span className="mt-1 size-3 shrink-0 ring-1 ring-black/10 ring-inset" style={{ background: partColor }} />
+                ) : (
+                    <span className="mt-1 size-3 shrink-0 border-[1.5px]" style={{ borderColor: partColor }} />
+                )}
                 <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold">{part.name}</p>
                     <p className="text-xs text-muted-foreground">
-                        {part.count} in the assembly{part.spares ? ` + ${part.spares} spare${part.spares === 1 ? "" : "s"}` : ""}
+                        {!printed && "Reference · "}
+                        {part.count} in the assembly{printed?.spares ? ` + ${printed.spares} spare${printed.spares === 1 ? "" : "s"}` : ""}
                     </p>
                 </div>
                 <WithTooltip label="Clear selection" shortcut="Esc">
@@ -115,20 +122,25 @@ function PartSection({
                     Go to definition · {part.source.file}:{part.source.line}
                 </Button>
             )}
-            {(part.supports === "needed" || !part.valid || part.solids !== 1 || !part.fitsBuildVolume) && (
+            {printed && (printed.supports === "needed" || !printed.valid || printed.solids !== 1 || !printed.fitsBuildVolume) && (
                 <div className="flex flex-wrap gap-1 px-3 pb-2.5">
-                    {part.supports === "needed" && <Badge variant="warning">Needs supports</Badge>}
-                    {!part.fitsBuildVolume && <Badge variant="danger">Too big for the printer</Badge>}
-                    {!part.valid && <Badge variant="danger">Invalid solid</Badge>}
-                    {part.solids !== 1 && <Badge variant="warning">{part.solids} solids</Badge>}
+                    {printed.supports === "needed" && <Badge variant="warning">Needs supports</Badge>}
+                    {!printed.fitsBuildVolume && <Badge variant="danger">Too big for the printer</Badge>}
+                    {!printed.valid && <Badge variant="danger">Invalid solid</Badge>}
+                    {printed.solids !== 1 && <Badge variant="warning">{printed.solids} solids</Badge>}
                 </div>
+            )}
+            {!printed && (
+                <p className="px-3 pb-2.5 text-xs text-muted-foreground">
+                    Not printed. It is here to check the fit: overlaps and joints with it are checked, and it is left off the plates and out of exports.
+                </p>
             )}
             {selection && selection.refs.length > 0 && (
                 <PanelSection title={selection.refs.length === 1 ? "Selected" : `${selection.refs.length} selected`}>
                     <SelectionDetails target={selection.target} selection={selection.refs} onCopyLink={onCopyLink} />
                 </PanelSection>
             )}
-            <PanelSection title={part.printSize ? "Size as printed" : "Size"}>
+            <PanelSection title={printed ? "Size as printed" : "Size"}>
                 <div className="grid grid-cols-3 gap-1.5">
                     {(["X", "Y", "Z"] as const).map((axis, i) => (
                         <NumberField key={axis} prefix={axis} value={size[i]!} unit="mm" readOnly aria-label={`${axis} size`} />
@@ -136,31 +148,34 @@ function PartSection({
                 </div>
                 <div className="mt-1.5">
                     <PanelRow label="Volume">{(part.volume / 1000).toFixed(2)} cm³</PanelRow>
-                    {part.thinnestWall != null && (
+                    {printed?.thinnestWall != null && (
                         <PanelRow label="Thinnest wall">
                             <span className={cn(thin && "text-warning")}>
-                                {mm(part.thinnestWall)} mm{part.minWall != null && <span className="text-muted-foreground"> · min {mm(part.minWall)}</span>}
+                                {mm(printed.thinnestWall)} mm
+                                {printed.minWall != null && <span className="text-muted-foreground"> · min {mm(printed.minWall)}</span>}
                             </span>
                         </PanelRow>
                     )}
                 </div>
             </PanelSection>
-            <PanelSection title="Print">
-                <PanelRow label="Facing the plate">{facing}</PanelRow>
-                <PanelRow label="Supports">{part.supports === "needed" ? "Needed" : part.supports === "optional" ? "Optional" : "None"}</PanelRow>
-                {part.overhangArea != null && (
-                    <div className="flex min-h-7 items-center justify-between gap-3 font-mono text-xs font-medium">
-                        <span className="text-muted-foreground">Overhang</span>
-                        <span className="flex items-center gap-2">
-                            <span className={cn("tabular-nums", part.overhangArea > 0 && "text-warning")}>{Math.round(part.overhangArea)} mm²</span>
-                            <Button variant="outline" size="xs" onClick={() => onOverhangs(!overhangs)}>
-                                {overhangs ? "Hide" : "Show"}
-                            </Button>
-                        </span>
-                    </div>
-                )}
-                {part.material && <PanelRow label="Material">{part.material}</PanelRow>}
-            </PanelSection>
+            {printed && (
+                <PanelSection title="Print">
+                    <PanelRow label="Facing the plate">{facing}</PanelRow>
+                    <PanelRow label="Supports">{printed.supports === "needed" ? "Needed" : printed.supports === "optional" ? "Optional" : "None"}</PanelRow>
+                    {printed.overhangArea != null && (
+                        <div className="flex min-h-7 items-center justify-between gap-3 font-mono text-xs font-medium">
+                            <span className="text-muted-foreground">Overhang</span>
+                            <span className="flex items-center gap-2">
+                                <span className={cn("tabular-nums", printed.overhangArea > 0 && "text-warning")}>{Math.round(printed.overhangArea)} mm²</span>
+                                <Button variant="outline" size="xs" onClick={() => onOverhangs(!overhangs)}>
+                                    {overhangs ? "Hide" : "Show"}
+                                </Button>
+                            </span>
+                        </div>
+                    )}
+                    {printed.material && <PanelRow label="Material">{printed.material}</PanelRow>}
+                </PanelSection>
+            )}
             {joints.length > 0 && (
                 <PanelSection title="Joints" count={joints.length}>
                     <ul className="space-y-1.5 text-xs">
@@ -192,9 +207,12 @@ function PlateSection({ version, plate }: Props & { version: VersionSummary }) {
 }
 
 function PrintCheck({ version }: { version: VersionSummary }) {
-    const tooBig = version.parts.filter((p) => !p.fitsBuildVolume);
-    const supports = version.parts.filter((p) => p.supports === "needed");
+    const printed = printedParts(version.parts);
+    const tooBig = printed.filter((p) => !p.fitsBuildVolume);
+    const supports = printed.filter((p) => p.supports === "needed");
     const clean = version.problems.length === 0 && version.warnings.length === 0;
+    // A model of only reference parts (the thing to design around, before its mount) has nothing to pass a print check.
+    const nothing = printed.length === 0;
     return (
         <PanelSection title="Print check" count={version.problems.length + version.warnings.length || undefined}>
             <ul className="grid justify-items-start gap-1.5 font-mono text-xs font-medium">
@@ -203,14 +221,15 @@ function PrintCheck({ version }: { version: VersionSummary }) {
                         {p}
                     </CheckLine>
                 ))}
-                {tooBig.length === 0 && <CheckLine passed>Fits the printer</CheckLine>}
-                {supports.length === 0 && <CheckLine passed>No supports needed</CheckLine>}
+                {nothing && <CheckLine>Nothing to print yet: the model has only reference parts.</CheckLine>}
+                {!nothing && tooBig.length === 0 && <CheckLine passed>Fits the printer</CheckLine>}
+                {!nothing && supports.length === 0 && <CheckLine passed>No supports needed</CheckLine>}
                 {version.warnings.map((w) => (
                     <CheckLine key={w} icon={<AlertTriangle className="text-warning" />} long>
                         {w}
                     </CheckLine>
                 ))}
-                {clean && <CheckLine passed>No warnings</CheckLine>}
+                {clean && !nothing && <CheckLine passed>No warnings</CheckLine>}
             </ul>
         </PanelSection>
     );

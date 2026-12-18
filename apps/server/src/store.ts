@@ -1,4 +1,5 @@
 import {
+    printedParts,
     profileKey,
     type BuildChecks,
     type BuildStatus,
@@ -97,7 +98,7 @@ export class Store {
             .execute();
         return new Map(
             rows.map((r) => {
-                const result = JSON.parse(r.result) as { parts: PartSummary[]; warnings: string[]; problems?: string[] };
+                const result = JSON.parse(r.result) as { parts: StoredPart[]; warnings: string[]; problems?: string[] };
                 return [
                     r.project_id,
                     {
@@ -107,7 +108,7 @@ export class Store {
                         createdAt: r.created_at,
                         problems: result.problems?.length ?? 0,
                         warnings: result.warnings.length,
-                        supports: result.parts.some((p) => p.supports === "needed"),
+                        supports: printedParts(withKinds(result.parts)).some((p) => p.supports === "needed"),
                     },
                 ];
             }),
@@ -478,7 +479,7 @@ function toVersion(r: Selectable<Database["versions"]>): VersionRecord {
         geometryDigest?: string;
         requirements?: VersionSummary["requirements"];
         savedPlates?: MeshPayload["plates"];
-        parts: PartSummary[];
+        parts: StoredPart[];
         params: Param[];
         warnings: string[];
         profile: PrinterProfile;
@@ -506,12 +507,19 @@ function toVersion(r: Selectable<Database["versions"]>): VersionRecord {
         createdAt: r.created_at,
         files: JSON.parse(r.files) as Record<string, string>,
         overrides: JSON.parse(r.overrides) as Record<string, unknown>,
-        parts: result.parts,
+        parts: withKinds(result.parts),
         params: result.params,
         warnings: result.warnings,
         profile: result.profile,
         profileKey: profileKey(result.profile),
     };
+}
+
+/** A part as a version holds it: one saved before part kinds has no kind, and was printed. */
+type StoredPart = PartSummary | Omit<PartSummary & { kind: "printed" }, "kind">;
+
+function withKinds(parts: StoredPart[]): PartSummary[] {
+    return parts.map((p) => ("kind" in p ? p : { ...p, kind: "printed" }));
 }
 
 export function meshKey(projectId: string, seq: number): string {

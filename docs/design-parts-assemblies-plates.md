@@ -23,6 +23,7 @@ Today a model script registers output shapes with `part(shape, name=...)`, and e
 | Concept               | Meaning                                                                                                                               |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | **Part**              | One physical printed object: build123d geometry, a print orientation, optional spares and material.                                   |
+| **Reference part**    | Something the design fits around that isn't printed: the device a mount holds, a rail, a shelf. Added December 2026 (section 3).      |
 | **Instance**          | One placement of a part in the finished object. The number of instances is how many get printed.                                      |
 | **Assembly**          | The finished object: instances plus joints. Returned by the model script.                                                             |
 | **Joint**             | How two instances connect: a fit, glue, screw, resting contact or a hinge. Joints are checked.                                        |
@@ -70,6 +71,7 @@ def model():
 | `infill.param(name, default, unit, min, max, doc)`                   | A tunable value (slider in the UI). Returns a plain number. Unit values are documented (`mm`, `deg`, unitless).                           |
 | `infill.clearance(fit)`                                              | Gap per side for `press`, `snug`, `sliding`, `loose`, from the project's printer and material. Applies to holes, slots and sleeves alike. |
 | `infill.Part(name, shape, print_down="-Z", spares=0, material=None)` | One printed object.                                                                                                                       |
+| `infill.ReferencePart(name, shape, color=None)`                      | A reference part: in the assembly and its checks, never printed.                                                                          |
 | `part.at(placement=None, name=None)`                                 | One instance. Placement: `Pos(...)`, `Rot(...)`, `Pos(...) * Rot(...)`, `(x, y, z)` or nothing.                                           |
 | `infill.Joint(a, b, kind, **options)`                                | A joint between two items of the assembly; see section 4.                                                                                 |
 | `infill.Assembly(name, items, joints=[])`                            | The finished object. Items are `infill.Part` (one instance where modeled) or `part.at(...)` instances.                                    |
@@ -85,6 +87,16 @@ def model():
 - **Count = instances. Spares are print-only.** A part used three times prints three times, plus its spares.
 - **Names default to `"<part> #1"`, `"#2"`, …** (just `"<part>"` when used once). `name=` overrides without needing a placement.
 - **Every part and instance created must end up in the assembly.** Ones that are created and not added get a warning, because they won't be printed. This addresses the "silently dropped" hazard the reviewer found.
+
+### Reference parts
+
+Added December 2026, after a session that modeled a dummy device to check a wall mount against. As an `infill.Part` the dummy got print warnings that buried the mount's, a place on the plate and a place in every export. Hidden behind a parameter, it was no longer checked.
+
+- **`infill.ReferencePart(name, shape)` is a part, and in the assembly like any other:** `.at()` places copies, an overlap with it is an error, joints to it get a verdict, hinges are swept against it, and `query` and custom checks measure it.
+- **It is not printed.** It takes no `print_down`, spares or material and gets no print checks; it is on no plate and in no export. Built-in design checks (`check.width()` and the rest) are about the printed parts.
+- **It is shown see-through,** in the viewport and in the agent's renders, and listed among the parts with a Reference tag.
+- **Two reference parts aren't checked against each other as placed** unless a joint says so: a device against the wall it hangs on is the world as it is. A hinge sweep leaves a pair that already overlaps as placed alone too, but a reference part the motion carries into another one is a collision: the phone in a dock that swings up against the shelf above. The verdict names what hit ("Phone (moving with Dock) collides with Shelf").
+- **A kind of part, not a flag.** `infill.ReferencePart` is a thin subclass of `infill.Part`, and every part in a build has a kind (`printed`, `reference`). `printed=False` was considered: it would also have to mean bought hardware (screws, magnets, bearings), which isn't printed either but is part of what gets made, so it counts toward the assembly's size, is drawn solid and belongs on a list of things to buy. That would be a third kind with its own rules, not the same flag.
 
 ## 4. Joints
 

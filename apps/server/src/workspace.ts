@@ -3,6 +3,9 @@ import { assess, helperFingerprint, helper } from "./requirements.ts";
 import { isDeepStrictEqual } from "node:util";
 import {
     assignPartColors,
+    isPrintedPart,
+    printedParts,
+    type PrintedPartSummary,
     type Requirement,
     type RequirementReport,
     type RequirementAction,
@@ -906,7 +909,8 @@ export class Workspace {
      * 3MF and STL hold one plate laid out for printing (default: plate 1); STEP holds the assembly as placed,
      * or one plate when plate is given. parts limits the export to one copy of each named part. The file gets a link
      * (exports.ts) that works without a session, for a day. `tooBig` names the parts a plate export leaves off because
-     * they don't fit the printer's build volume.
+     * they don't fit the printer's build volume. `notPrinted` names the version's parts that aren't printed (reference
+     * parts), which no export holds.
      */
     async export(user: User, projectId: string, format: "3mf" | "stl" | "step", seq?: number, parts?: string[], plate?: number) {
         const v = await this.version(projectId, seq);
@@ -921,8 +925,10 @@ export class Workspace {
                 this.geometry.export(projectId, v.files, v.overrides, v.profile, format, parts, plate, digest, plates),
             );
             const link = await this.exports.save(projectId, name, out.data);
-            const tooBig = onPlate ? v.parts.filter((x) => !x.fitsBuildVolume && (!parts?.length || parts.includes(x.name))).map((x) => x.name) : [];
-            return { ...out, name, url: link.url, version: v.seq, tooBig, printer: v.profile.printer.name };
+            const fits = (x: PrintedPartSummary) => x.fitsBuildVolume || (parts?.length && !parts.includes(x.name));
+            const tooBig = onPlate ? printedParts(v.parts).flatMap((x) => (fits(x) ? [] : [x.name])) : [];
+            const notPrinted = v.parts.flatMap((x) => (isPrintedPart(x) ? [] : [x.name]));
+            return { ...out, name, url: link.url, version: v.seq, tooBig, notPrinted, printer: v.profile.printer.name };
         } catch (err) {
             const e = workerFailure(err);
             throw new UserFacingError(`Export failed. ${e.type}: ${e.message}`);

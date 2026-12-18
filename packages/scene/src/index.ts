@@ -83,6 +83,8 @@ const THEMES = {
 } as const;
 
 const OVERHANG_COLOR = "#ef4444";
+/** Reference parts are see-through, so what is printed around them stays in view: surfaces, their edges, and the cut face in a section. */
+const REFERENCE_OPACITY = { surface: 0.42, selected: 0.62, edges: 0.55, cap: 0.34 };
 const LABEL_NDC_PER_PX = 0.0016;
 /** Highlights for the agent and selections in the viewport share one color, so "the yellow face" means the same to both. */
 const HIGHLIGHT_COLOR = "#facc15";
@@ -179,6 +181,8 @@ type PartEntry = {
     name: string;
     /** The instance or plate item, e.g. "Leg #2" or "Leg (spare)". */
     instance: string;
+    /** A reference part: not printed, drawn see-through. */
+    reference: boolean;
     group: THREE.Group;
     geometry: THREE.BufferGeometry;
     mesh: THREE.Mesh;
@@ -217,7 +221,10 @@ export class PartScene {
     private modelGroup = new THREE.Group();
     private shadowPlane: THREE.Mesh;
     private keyLight: THREE.DirectionalLight;
+    /** Everything shown, reference parts included: what the camera frames. */
     private bounds = new THREE.Box3();
+    /** What gets printed (everything, when nothing does): what the dimension guides and render captions measure. */
+    private measured = new THREE.Box3();
     private parts: PartEntry[] = [];
     private display: DisplayOptions = {};
     private baseKey = "";
@@ -295,6 +302,7 @@ export class PartScene {
         for (const p of this.parts) (p.pickMesh.material as THREE.Material).dispose();
         this.parts = [];
         this.bounds.makeEmpty();
+        this.measured.makeEmpty();
         this.baseKey = "";
         this.hover = null;
         this.payload = payload;
@@ -313,6 +321,8 @@ export class PartScene {
                 this.modelGroup.add(entry.group);
             }
             this.bounds.setFromObject(this.modelGroup);
+            for (const part of this.parts) if (!part.reference) this.measured.expandByObject(part.group);
+            if (this.measured.isEmpty()) this.measured.copy(this.bounds);
         }
         this.buildPlate();
         this.updateShadowFrustum();
@@ -446,9 +456,14 @@ export class PartScene {
         return { type: "entity", ref: refOf(hit.part, "face", hit.faceId), point: hit.point, snap: hit.point, circle: false };
     }
 
-    /** Bounds of what is shown (assembly or plate items), empty when nothing is. */
+    /** Bounds of the printed parts shown (assembly or plate items), or of the reference parts when nothing is printed. Empty when nothing is shown. */
     modelBounds(): THREE.Box3 {
-        return this.bounds.clone();
+        return this.measured.clone();
+    }
+
+    /** Reference parts are shown next to printed ones, so modelBounds() covers less than the picture. */
+    showsReferenceParts(): boolean {
+        return this.parts.some((p) => p.reference) && this.parts.some((p) => !p.reference);
     }
 
     /** Bounds of the model, or of the build plate when empty. */
@@ -591,7 +606,7 @@ export class PartScene {
             side: THREE.FrontSide,
         });
         const mesh = new THREE.Mesh(geometry, material);
-        mesh.castShadow = true;
+        mesh.castShadow = part.kind !== "reference";
         mesh.receiveShadow = true;
         mesh.userData = { part: part.name, faceRanges: part.faceRanges, kind: "model" };
         group.add(mesh);
@@ -625,6 +640,7 @@ export class PartScene {
             name: part.name,
             originalColor: color,
             instance,
+            reference: part.kind === "reference",
             group,
             geometry,
             mesh,
@@ -709,6 +725,8 @@ export class PartScene {
             // Parts outside a comparison focus fade further than parts beside a highlight, which stay readable as context.
             const unfocused = !!(comparison?.focus && layer?.name !== comparison.focus);
             const dim = (dimOthers && !isHighlighted) || unfocused;
+            const reference = part.reference;
+            const seeThrough = !!ghost || reference;
             if (layer) {
                 if (overlay && !unchanged && layer.style === "changed" && !part.comparisonGroup) {
                     let intersect = surfaces.get(part.name);
@@ -771,30 +789,36 @@ export class PartScene {
                     const m = obj.material as THREE.Material & { opacity: number };
                     m.clippingPlanes = this.clipPlanes;
                     if (obj.userData.kind === "model") {
-                        obj.castShadow = !ghost && !unfocused;
-                        m.transparent = dim || !!ghost;
-                        m.opacity = unfocused ? 0.1 : dim ? 0.22 : ghost ? 0.32 : 1;
-                        m.depthWrite = !dim && !ghost;
+                        obj.castShadow = !seeThrough && !unfocused;
+                        m.transparent = dim || seeThrough;
+                        const solid = reference ? (isHighlighted ? REFERENCE_OPACITY.selected : REFERENCE_OPACITY.surface) : 1;
+                        m.opacity = unfocused ? 0.1 : dim ? 0.22 : ghost ? 0.32 : solid;
+                        // In a section a reference part's surfaces do write depth: they then hide its cut face (the cap below)
+                        // everywhere but at the cut, as a printed part's opaque surfaces do.
+                        m.depthWrite = !dim && (!seeThrough || (reference && !ghost && this.clipPlanes.length > 0));
                         m.needsUpdate = true;
                     }
                     if (obj.userData.kind === "edges") {
-                        m.opacity = unfocused ? 0.12 : dim ? 0.15 : ghost ? 0.6 : THEMES[this.theme].edgeOpacity;
+                        const line = reference ? REFERENCE_OPACITY.edges : THEMES[this.theme].edgeOpacity;
+                        m.opacity = unfocused ? 0.12 : dim ? 0.15 : ghost ? 0.6 : line;
                         if (layer) (m as THREE.LineBasicMaterial).color.set(ghost ? COMPARISON_COLORS.removed : THEMES[this.theme].edges);
                     }
                 }
             });
 
             if (this.clipPlanes.length && !dim && !ghost) {
-                // Back faces seen through the cut read as a solid cross-section.
-                const cap = new THREE.Mesh(
-                    part.geometry,
-                    new THREE.MeshBasicMaterial({ color: THEMES[this.theme].cap, side: THREE.BackSide, clippingPlanes: this.clipPlanes }),
-                );
+                // Back faces seen through the cut read as a solid cross-section. A reference part's stays see-through, and
+                // is drawn after its surfaces, which have written the depth that keeps it to the cut.
+                const material = new THREE.MeshBasicMaterial({ color: THEMES[this.theme].cap, side: THREE.BackSide, clippingPlanes: this.clipPlanes });
+                if (reference) Object.assign(material, { transparent: true, opacity: REFERENCE_OPACITY.cap, depthWrite: false });
+                const cap = new THREE.Mesh(part.geometry, material);
+                if (reference) cap.renderOrder = 0.5;
                 cap.userData = { kind: "overlay", sharedGeometry: true };
                 this.addOverlay(part, cap);
             }
 
-            if (d.overhangs && !dim) {
+            // Overhangs matter where something is printed.
+            if (d.overhangs && !dim && !reference) {
                 const idx = overhangTriangles(part.geometry, d.overhangDeg ?? 45);
                 if (idx.length) this.addOverlay(part, overlayMesh(part.geometry, idx, OVERHANG_COLOR, 0.6, this.clipPlanes));
             }
@@ -813,7 +837,7 @@ export class PartScene {
             }
 
             if (d.labels) {
-                const label = makeLabel(part.instance, this.theme);
+                const label = makeLabel(reference ? `${part.instance} · reference` : part.instance, this.theme);
                 if (label) {
                     const box = new THREE.Box3().setFromObject(part.mesh);
                     label.position.set((box.min.x + box.max.x) / 2, (box.min.y + box.max.y) / 2, box.max.z);
@@ -944,8 +968,9 @@ export class PartScene {
             add(guideLabel(`${guideMm(d)} mm`, new THREE.Vector3(w / 2 + gap, 0, 0), this.theme));
             return;
         }
-        if (!this.display.dimensions || this.bounds.isEmpty()) return;
-        const b = this.bounds;
+        if (!this.display.dimensions || this.measured.isEmpty()) return;
+        // The size of what gets printed: a reference part beside it is context, not part of the measure.
+        const b = this.measured;
         const size = b.getSize(new THREE.Vector3());
         const center = b.getCenter(new THREE.Vector3());
         // Width and depth run along the sides facing the camera, so the model never hides them; the height
@@ -1023,8 +1048,8 @@ export class PartScene {
 
     /** Call when the camera moves (viewport render loop): moves the dimension guides to the sides facing it. */
     updateGuides(camera: THREE.Camera = this.camera): void {
-        if (!this.display.dimensions || this.layout.kind !== "assembled" || this.bounds.isEmpty()) return;
-        const c = this.bounds.getCenter(new THREE.Vector3());
+        if (!this.display.dimensions || this.layout.kind !== "assembled" || this.measured.isEmpty()) return;
+        const c = this.measured.getCenter(new THREE.Vector3());
         const sides = `${camera.position.x >= c.x ? 1 : -1},${camera.position.y >= c.y ? 1 : -1}`;
         if (sides === this.guideSides) return;
         this.guideSides = sides;

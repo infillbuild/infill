@@ -1,5 +1,7 @@
 """Export a build: one plate as 3MF or STL (in print orientation), or the assembly as STEP.
 
+Only what gets printed leaves: a part of another kind (a reference part) is in no export.
+
 A 3MF for a Bambu printer is a Bambu Studio project that opens with the printer, process and filament
 preselected (see bambu.py), when this machine has Bambu Studio's profiles. Otherwise it is a plain 3MF.
 
@@ -31,15 +33,20 @@ def export(
     plate: int | None = None,
     saved_plates: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """3MF and STL hold one plate (default: plate 1) laid out for printing. STEP holds the assembly as placed,
-    or one plate when plate is given. part_names limits the export to one copy of each named part."""
+    """3MF and STL hold one plate (default: plate 1) laid out for printing. STEP holds the printed parts of the
+    assembly as placed, or one plate when plate is given. part_names limits the export to one copy of each named part."""
     build = cached_or_build(files, overrides, profile)
     design = build.design
     fmt = fmt.lower()
     if fmt not in ("3mf", "stl", "step"):
         raise ValueError(f"unsupported format {fmt!r}; use 3mf, stl or step")
+    if not design.printed:
+        raise ValueError("nothing to export: the model has only reference parts, which aren't printed")
     if part_names:
-        known = {p.name: p for p in design.parts}
+        known = {p.name: p for p in design.printed}
+        references = [n for n in part_names if any(p.name == n and not p.printed for p in design.parts)]
+        if references:
+            raise ValueError(f"{', '.join(references)}: reference parts aren't printed, so they aren't exported. Printed parts: {', '.join(known)}")
         missing = [n for n in part_names if n not in known]
         if missing:
             raise ValueError(f"unknown part(s): {', '.join(missing)}. Available: {', '.join(known)}")
@@ -54,10 +61,12 @@ def export(
     if fmt == "step" and plate is None:
         shapes = []
         for inst in design.instances:
+            if not inst.part.printed:
+                continue
             s = inst.shape
             s.label = inst.name
             shapes.append(s)
-        names = [i.name for i in design.instances]
+        names = [i.name for i in design.instances if i.part.printed]
         plate_info: dict[str, Any] = {"plate": None, "plates": len(plates)}
     else:
         if not plates:

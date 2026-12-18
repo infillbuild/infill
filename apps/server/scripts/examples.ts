@@ -14,6 +14,7 @@ const examples = [
     { name: "Example: pipe bracket", file: "examples/bracket.py" },
     { name: "Example: sliding-lid box", file: "examples/slide_box.py" },
     { name: "Example: arch bridge", file: "examples/arch_bridge.py" },
+    { name: "Example: sensor cradle", file: "examples/sensor_cradle.py" },
 ];
 
 const client = new Client({ name: "infill-examples", version: "0.0.0" });

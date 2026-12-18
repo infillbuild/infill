@@ -78,9 +78,10 @@ export function renderViews(renderer: THREE.WebGLRenderer, scene: PartScene, opt
     const ctx = canvas.getContext("2d")!;
     ctx.drawImage(renderer.domElement, 0, 0, width, height);
 
-    // The parts' size, not the framed area (which includes the plate in the plate layout).
+    // The printed parts' size, not the framed area (which includes the plate in the plate layout, and reference parts).
     const model = scene.modelBounds();
     const size = (model.isEmpty() ? scene.frameBounds() : model).getSize(new THREE.Vector3());
+    const measured = scene.showsReferenceParts() ? ", printed parts" : "";
     ctx.font = "600 13px ui-sans-serif, -apple-system, system-ui, sans-serif";
     ctx.textBaseline = "top";
     views.forEach((view, i) => {
@@ -92,7 +93,7 @@ export function renderViews(renderer: THREE.WebGLRenderer, scene: PartScene, opt
         ctx.fillText(VIEW_TITLES[view], x0 + 12, y0 + 10);
         ctx.globalAlpha = 0.6;
         ctx.font = "12px ui-sans-serif, -apple-system, system-ui, sans-serif";
-        ctx.fillText(dimensionText(view, size), x0 + 12, y0 + 28);
+        ctx.fillText(dimensionText(view, size) + measured, x0 + 12, y0 + 28);
         ctx.font = "600 13px ui-sans-serif, -apple-system, system-ui, sans-serif";
         ctx.globalAlpha = 1;
 

@@ -1,5 +1,5 @@
 import { JointVerdict } from "@/features/workbench/JointVerdict";
-import type { VersionSummary, Comparison } from "@infill/schemas";
+import { isPrintedPart, type VersionSummary, type Comparison } from "@infill/schemas";
 import { AlertTriangle, LayoutGrid } from "lucide-react";
 import { PanelSection } from "@/components/panel";
 import { WithTooltip } from "@/components/WithTooltip";
@@ -31,7 +31,8 @@ export function ModelTree({
     const toggle = (part: string) => onSelectPart(selectedPart === part ? null : part);
     const warningFor = (name: string) => {
         const p = version.parts.find((x) => x.name === name);
-        if (!p) return undefined;
+        // Print findings are for printed parts.
+        if (!p || !isPrintedPart(p)) return undefined;
         if (!p.valid) return "Invalid solid";
         if (!p.fitsBuildVolume) return "Too big for the printer";
         if (p.supports === "needed") return "Needs supports";
@@ -96,7 +97,9 @@ export function ModelTree({
                             change={comparison?.parts.find((c) => c.name === p.name)?.kind}
                             name={p.name}
                             color={partColors[p.name]}
-                            count={p.count === undefined ? undefined : `×${p.count}${p.spares ? `+${p.spares}` : ""}`}
+                            // A part that isn't printed says what it is where a printed one says how many get printed.
+                            reference={!isPrintedPart(p)}
+                            count={isPrintedPart(p) ? `×${p.count}${p.spares ? `+${p.spares}` : ""}` : p.count > 1 ? `Reference ×${p.count}` : "Reference"}
                             selected={selectedPart === p.name}
                             onClick={() => toggle(p.name)}
                             warning={warningFor(p.name)}
@@ -152,6 +155,7 @@ function TreeRow({
     onClick,
     warning,
     change,
+    reference = false,
 }: {
     name: string;
     color: string | undefined;
@@ -160,6 +164,8 @@ function TreeRow({
     onClick: () => void;
     warning?: string;
     change?: Comparison["parts"][number]["kind"];
+    /** A reference part: an outlined swatch, as it is see-through on the stage, and its tag in the text face. */
+    reference?: boolean;
 }) {
     return (
         <li>
@@ -172,7 +178,11 @@ function TreeRow({
                     selected && "bg-brand/10 hover:bg-brand/15",
                 )}
             >
-                <span className="size-2.5 shrink-0 ring-1 ring-black/10 ring-inset" style={{ background: color }} />
+                {reference ? (
+                    <span className="size-2.5 shrink-0 border-[1.5px]" style={{ borderColor: color }} />
+                ) : (
+                    <span className="size-2.5 shrink-0 ring-1 ring-black/10 ring-inset" style={{ background: color }} />
+                )}
                 <span className="min-w-0 flex-1 truncate" title={name}>
                     {name}
                 </span>
@@ -192,7 +202,7 @@ function TreeRow({
                         <AlertTriangle className="size-3.5 shrink-0 text-warning" aria-label={warning} />
                     </WithTooltip>
                 )}
-                {count && <span className="shrink-0 font-normal text-muted-foreground tabular-nums">{count}</span>}
+                {count && <span className={cn("shrink-0 font-normal text-muted-foreground tabular-nums", reference && "font-sans text-[11px]")}>{count}</span>}
             </button>
         </li>
     );

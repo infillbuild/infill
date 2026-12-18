@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useSuspenseQuery, type UseMutationResult } from "@tanstack/react-query";
-import { fitsBuildVolume, type PartSummary, type PrinterProfile, type ProfileReply, type ProjectDetail } from "@infill/schemas";
+import { fitsBuildVolume, printedParts, type PartSummary, type PrinterProfile, type ProfileReply, type ProjectDetail } from "@infill/schemas";
 import { AlertTriangle, Printer } from "lucide-react";
 import { z } from "zod";
 import { useSetProjectProfile } from "@/api/projects";
@@ -84,7 +84,7 @@ function PrinterPicker({ variant, title, current, parts, save, confirmLabel, des
     const [printerId, materialId] = useWatch({ control: form.control, name: ["printerId", "materialId"] });
     const changed = printerId !== current.printer.id || materialId !== current.material.id;
     const picked = data.printers.find((p) => p.id === printerId) ?? null;
-    const tooBig = picked && printerId !== current.printer.id ? (parts ?? []).filter((p) => !fitsBuildVolume(p.printSize, picked.buildVolume)) : [];
+    const tooBig = picked && printerId !== current.printer.id ? printedParts(parts ?? []).filter((p) => !fitsBuildVolume(p.printSize, picked.buildVolume)) : [];
 
     const start = () => {
         save.reset();

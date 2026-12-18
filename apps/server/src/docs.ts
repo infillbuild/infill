@@ -38,8 +38,9 @@ def model():
 | API | Meaning |
 |---|---|
 | infill.Part(name, shape, print_down="-Z", spares=0, material=None, color=None) | One printed object. |
+| infill.ReferencePart(name, shape, color=None) | Something the design fits around that isn't printed: a device, a rail, a shelf. See "Reference parts" below. |
 | part.at(placement=None, name=None) | One instance in the assembly. Placement: Pos(...), Rot(...), Pos(...) * Rot(...), (x, y, z) or nothing. |
-| infill.Assembly(name, items, joints=[]) | The finished object. Items: infill.Part (one instance where modeled) or part.at(...) instances. |
+| infill.Assembly(name, items, joints=[]) | The finished object. Items: infill.Part or infill.ReferencePart (one instance where modeled) or part.at(...) instances. |
 | infill.Joint(a, b, kind, ...) | How two items connect; see docs topic "joints". |
 | model() | Returns an infill.Assembly, or one infill.Part for a one-part model. |
 
@@ -52,9 +53,38 @@ Rules
 - One solid per part. Several solids in one part is a problem; make each its own infill.Part.
 - Joint ends are instances, or an infill.Part used exactly once.
 
+Reference parts: designing around something that exists
+A mount, holder, case or adapter is for something. Model that thing as an infill.ReferencePart, a part that isn't printed, and put it in the assembly where it sits, so every build checks the fit.
+
+\`\`\`python
+from build123d import *
+import infill
+
+on_plate = (Align.CENTER, Align.CENTER, Align.MIN)
+puck_d, puck_h = 40.0, 12.0                             # the sensor, as measured
+floor, wall, rim = 3.0, 2.0, 6.0
+
+def model():
+    gap = infill.clearance("loose")
+    cup = Cylinder(puck_d / 2 + gap + wall, floor + rim, align=on_plate)
+    cup -= Pos(0, 0, floor) * Cylinder(puck_d / 2 + gap, rim, align=on_plate)
+    cradle = infill.Part("Cradle", cup)
+    sensor = infill.ReferencePart("Sensor", Pos(0, 0, floor) * Cylinder(puck_d / 2, puck_h, align=on_plate))
+    return infill.Assembly("Sensor cradle", [cradle, sensor], joints=[
+        infill.Joint(sensor, cradle, "loose"),              # drops in, lifts out
+        infill.Joint(sensor, cradle, "rest"),               # sits on the floor of the cup
+    ])
+\`\`\`
+
+- In the assembly it is like any part: .at() places copies, an overlap with it is a problem, joints to it get a verdict, hinges are swept against it, and query measures it (parts, instances).
+- It is not printed: no print_down, spares or material; no print checks (supports, walls, build volume); on no plate and in no export. The build counts it as a reference part, not as a part to print. The viewer and renders show it see-through.
+- Never model it as an infill.Part, and don't hide it behind a parameter: its print warnings bury the real ones, it lands on the plate, and a hidden one is no longer checked.
+- Model what the fit depends on (the envelope, the buttons and ports that must stay reachable) from measurements or a datasheet, and say which dimensions you assumed.
+
 The build output
 - Headline: OK, OK with N warnings, or PROBLEMS (overlaps, parts that don't fit, several solids, blocked hinges). Versions are saved either way.
 - Parts, checked in print orientation: size as printed, "fits build volume ✓/✗", overhang area with "supports: none / optional / needed", thinnest wall. Locations are in model coordinates.
+- Reference parts: listed after the printed parts, with their size as modeled and no print facts.
 - Instances: position, rotation and the space each occupies in the assembly.
 - Joints: a verdict per joint. Plates: what goes on each print plate.
 - Touching without a joint (under 0.05 mm) is a warning: declare the joint, or move the parts apart.
@@ -105,6 +135,8 @@ infill.Joint(a, b, kind) says how two items of the assembly connect. Each joint 
 | "hinge" | a swings relative to b: axis=Axis((x, y, z), (dx, dy, dz)) in assembly coordinates, range=(from°, to°), 0° = as placed | a (and everything pressed, glued or screwed to it) is swept through the range in 5° steps against everything else. Reports the direction of motion at the start and the last free angle; a collision inside the range is a problem. |
 
 - Order only matters for hinge (a moves). Several joints per pair are fine: a lid gets "hinge" and "rest".
+- An end can be a reference part (infill.ReferencePart): a holder gets "rest" or a fit against the thing it holds, checked the same way.
+- What is fixed to a hinged part (press, snug, glue, screw) swings with it, a reference part included: the verdict names what hit, e.g. "Phone (moving with Dock) collides with Shelf". Two reference parts that overlap as modeled, with no joint between them, are left alone.
 - Angles follow the right-hand rule about the axis direction. If the start collides and the other direction is free, the build says so: flip the range or the axis direction. A lid hinged along its back edge (y = max) opens upward with axis direction (-1, 0, 0) and range=(0, 110); "at the start Lid moves toward +Z (up)" confirms it.
 - Overlapping instances are a problem whether or not they have a joint. Size every fit with clearance.
 
@@ -201,7 +233,7 @@ import infill
 - infill.param(name, default, unit="mm", min=..., max=..., choices=[...], doc="...") → the value (a plain number or string). Declares a user-tunable parameter shown as a slider. Values are clamped to min/max. Units: "mm", "deg", or none.
 - infill.clearance(fit) → gap per side (mm) for the project's printer and material. fit: "press", "snug", "sliding", "loose". Applies to holes, slots and sleeves alike.
   Example: a hole for a 3 mm pin that should turn freely → radius = 1.5 + infill.clearance("sliding").
-- infill.Part, part.at, infill.Joint, infill.Assembly → docs topics "model", "orientation" and "joints".
+- infill.Part, infill.ReferencePart, part.at, infill.Joint, infill.Assembly → docs topics "model", "orientation" and "joints".
 - infill.profile() → the project's printer: .name, .build_volume, .nozzle, .layer_height, .material, .clearances, .min_wall, .max_overhang_deg.
 - infill.interference(a, b) → overlap volume in mm³ (0.0 when the shapes don't intersect).
 - infill.distance(a, b) → smallest distance in mm (0.0 when touching or overlapping).
@@ -270,11 +302,11 @@ check.fits_printer(key="printer")
 \`\`\`
 
 ## Helpers
-- width, depth and height use X, Y and Z in mm. With no part, they measure the placed assembly. Pass a part name first to measure its own axes before placement, e.g. check.height("Base", exactly=5, tolerance=0.2). The outside width of a holder cannot establish its usable opening.
+- width, depth and height use X, Y and Z in mm. With no part, they measure the placed assembly: its printed parts, without reference parts. Pass a part name first to measure its own axes before placement, e.g. check.height("Base", exactly=5, tolerance=0.2). The outside width of a holder cannot establish its usable opening.
 - min_wall uses sampled thickness in mm, e.g. check.min_wall(1.6) for the whole design or check.min_wall("Base", min=1.6). This is an estimate.
 - copies counts assembled instances excluding spares, e.g. check.copies("Leg", exactly=4). plate_count measures the whole layout, e.g. check.plate_count(max=1). Use whole numbers for counts.
 - Each measurement takes one of min, max or exactly. Optional tolerance applies only to exactly, defaults to zero and allows that much deviation on either side.
-- fits_printer() checks each part in print orientation. no_supports() requires no estimated supports, even optional ones. Both accept an optional part name. joints() requires every declared joint to pass. Missing parts, absent joints and incomplete evidence can be inconclusive.
+- fits_printer() checks each part in print orientation. no_supports() requires no estimated supports, even optional ones. Both accept an optional part name. min_wall, plate_count and these two are about printed parts; a reference part named in width, depth, height or copies is measured as modeled. joints() requires every declared joint to pass. Missing parts, absent joints and incomplete evidence can be inconclusive.
 - Every helper accepts description and key. For custom functions, give the description as the first decorator argument.
 
 ## Custom geometry
@@ -290,7 +322,7 @@ def mounts(design):
     check.close((holes[0] - holes[1]).length, 60, tolerance=0.2)
 \`\`\`
 
-Each callback receives its own copy of design.parts (names to modeled shapes), design.instances (names to placed shapes) and design.assembly. find_holes(shape, diameter=None, axis=None, tolerance=0.001) returns centers of full cylindrical bores in shape coordinates, ordered by X, Y, Z. Filter by X, Y or Z. Slots and partial bores need other measurements. Use assertions with a useful message, return a boolean or use check.equal(actual, expected), close(actual, expected, tolerance=0.001), at_least(actual, minimum) and at_most(actual, maximum).
+Each callback receives its own copy of design.parts (names to modeled shapes), design.instances (names to placed shapes) and design.assembly. Both include reference parts, so a check can measure the room around the thing a holder is for. find_holes(shape, diameter=None, axis=None, tolerance=0.001) returns centers of full cylindrical bores in shape coordinates, ordered by X, Y, Z. Filter by X, Y or Z. Slots and partial bores need other measurements. Use assertions with a useful message, return a boolean or use check.equal(actual, expected), close(actual, expected, tolerance=0.001), at_least(actual, minimum) and at_most(actual, maximum).
 
 ## Interpreting results
 Read the build summary and list_checks(project) before reporting success. A saved model can fail a check. If unbuiltFiles is present, read those files and build the intended revision first. list_checks(project, version=N) reads a saved snapshot. In structuredContent.checks, inspect items, result.status, actual, detail, regressionFrom, source and changes. Report changed or missing constraints. A discovery error can leave checks unverified. Repair the error and rebuild before inferring deletion.
@@ -310,6 +342,7 @@ See docs(topic="checks") for persistent design constraints, checks.py and custom
 - render(highlight=[{"part": "Body", "faces": [3, 7]}]) highlights faces (ids = indices into the part's faces()).
 - query(code) runs Python against the last build and returns the last expression's value. Available:
   - parts: name → shape as modeled · instances: name → shape placed in the assembly · printed: name → shape in print orientation
+  - reference parts are in parts and instances, not in printed
   - assembly: what model() returned
   - your model's own functions, constants and imports (call your helpers directly)
   - everything from build123d, interference, distance, clearance, profile
@@ -328,7 +361,7 @@ lid_shape().bounding_box().size                                   # a helper fro
 export function docsIndex(): string {
     return [
         "Topics (call docs with one of these):",
-        "- model: model(), infill.Part, part.at, infill.Assembly, counts and spares, the build output",
+        "- model: model(), infill.Part, part.at, infill.Assembly, counts and spares, reference parts (what a mount or case is for; not printed), the build output",
         "- orientation: print_down, which of the part's own axes faces the build plate",
         "- joints: fits, glue, screw, rest and hinge, and how each is checked",
         "- build123d: cheat sheet of the modeling API (algebra and builder style, selectors)",

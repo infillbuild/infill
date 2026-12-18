@@ -84,6 +84,7 @@ const bracket = fs.readFileSync(path.join(fixtures, "bracket.py"), "utf8");
 const box = fs.readFileSync(path.join(fixtures, "box_and_lid.py"), "utf8");
 const hingeBox = fs.readFileSync(path.join(fixtures, "hinge_box.py"), "utf8");
 const slideBox = fs.readFileSync(path.join(root, "examples/slide_box.py"), "utf8");
+const sensorCradle = fs.readFileSync(path.join(root, "examples/sensor_cradle.py"), "utf8");
 
 // Reference tools
 await call("get_printer_profile", { project: undefined }, { includes: ["Clearance per side"] });
@@ -404,6 +405,117 @@ await call(
         includes: ["Lid ↔ Box (sliding): flat gap 0.20 mm (sliding expects 0.20 ✓)", "OK ·"],
     },
 );
+
+// A reference part: the sensor the cradle is for. It is in the assembly, its joints and the picture, and in nothing
+// about printing: no print checks, no plate, no export, and the design checks measure the cradle alone.
+{
+    const cradled = await call(
+        "create_project",
+        {
+            name: "Smoke test sensor cradle",
+            model: sensorCradle,
+            // The sensor stands 25 mm tall in a 13 mm cradle.
+            checks: 'from infill import check\ncheck.height(max=15, description="Stays low", key="low")\ncheck.no_supports(key="supports")\n',
+        },
+        {
+            images: 1,
+            includes: [
+                "OK · 1 part, 1 reference part, 2 instances, 2 joints, 1 plate",
+                "Checks (v1) · 2/2 passed",
+                "Reference parts (not printed",
+                "- Sensor ×1: 60 × 60 × 22 mm as modeled",
+                "- Sensor (reference) at",
+                "Sensor ↔ Cradle (loose): radial gap 0.30 mm",
+                "- Plate 1 (PLA): Cradle",
+                "Warnings: none",
+            ],
+            excludes: ["Sensor ×1: print_down"],
+        },
+    );
+    project = cradled.match(/\(id: ([^)]+)\)/)?.[1] ?? "";
+    await call("get_project", {}, { includes: ["Cradle ×1: print_down -Z", "Reference parts (not printed", "- Sensor ×1"] });
+    const detail = (await rest("GET", `/api/projects/${project}`)).json;
+    const v1 = detail.versions?.[0];
+    check(
+        "the version's parts say their kind, and only the printed one has print facts",
+        v1?.parts.map((p: { name: string; kind: string }) => p.name + ":" + p.kind).join() === "Cradle:printed,Sensor:reference" &&
+            v1.parts[0].printDown === "-Z" &&
+            v1.parts[1].printDown === undefined &&
+            v1.parts[1].count === 1,
+        v1?.parts,
+    );
+    const mesh = (await rest("GET", `/api/projects/${project}/versions/1/mesh`)).json;
+    check(
+        "its mesh is marked, and on no plate",
+        mesh?.parts.find((p: { name: string }) => p.name === "Sensor")?.kind === "reference" &&
+            mesh.parts.find((p: { name: string }) => p.name === "Cradle")?.kind === undefined &&
+            mesh.plates.every((p: { items: { part: string }[] }) => p.items.every((it) => it.part === "Cradle")),
+        mesh?.plates,
+    );
+    await call(
+        "query",
+        { code: "sorted(parts), sorted(instances), sorted(printed)" },
+        { includes: ["(['Cradle', 'Sensor'], ['Cradle', 'Sensor'], ['Cradle'])"] },
+    );
+    await call("export", { format: "step" }, { includes: ["assembled (Cradle)", "Not exported (reference part): Sensor"] });
+    await call("open_in_slicer", {}, { includes: ["Not exported (reference part): Sensor"] });
+    await call("export", { format: "stl", parts: ["Sensor"] }, { error: true, includes: ["reference parts aren't printed"] });
+    await call("render", { views: ["iso", "front"], section: { axis: "x", offset: 0 }, labels: true }, { images: 1 });
+    // A cup too tight for the sensor: the overlap is a problem, as between two printed parts.
+    await call("str_replace", { revision: 0, old_str: "inner_r = puck_d / 2 + gap", new_str: "inner_r = puck_d / 2 - 0.5" });
+    await call(
+        "build",
+        { summary: "Cup too tight" },
+        { images: 1, includes: ["PROBLEMS", "Sensor is a reference part: Cradle has to make room for it", "the parts overlap by"] },
+    );
+    // The sensor as a printed part instead: the comparison says it joined the print.
+    await call("undo_edit", { revision: 1 });
+    await call("str_replace", { revision: 2, old_str: 'infill.ReferencePart("Sensor", sensor_shape())', new_str: 'infill.Part("Sensor", sensor_shape())' });
+    await call(
+        "build",
+        { summary: "Print the sensor too", render: false },
+        { includes: ["2 parts, 2 instances", "Sensor · Modified · Kind reference → printed", "FAIL"] },
+    );
+
+    // Only the thing to design around, before anything is designed: it builds, a check that names it measures it, and
+    // there is nothing to export.
+    const onPlate = "on_plate = (Align.CENTER, Align.CENTER, Align.MIN)";
+    const shelfOnly = `from build123d import *\nimport infill\n\ndef model():\n    return infill.ReferencePart("Shelf", Box(300, 200, 18))\n`;
+    const shelved = await call(
+        "create_project",
+        { name: "Smoke test shelf", model: shelfOnly, checks: 'from infill import check\ncheck.height("Shelf", max=20, key="shelf")\n' },
+        { images: 1, includes: ["OK · 0 parts, 1 reference part, 1 instance", "Parts: none", "Checks (v1) · 1/1 passed"] },
+    );
+    project = shelved.match(/\(id: ([^)]+)\)/)?.[1] ?? "";
+    await call("export", { format: "step" }, { error: true, includes: ["only reference parts"] });
+    // A tray on it, and a wall beside it that is turned. The added wall is named for what it is, and a turned reference
+    // part is no reason to show the plate: the tray prints as modeled.
+    const trayOnShelf = `from build123d import *
+import infill
+${onPlate}
+
+def model():
+    shelf = infill.ReferencePart("Shelf", Box(300, 200, 18))
+    wall = infill.ReferencePart("Wall", Box(200, 10, 100, align=on_plate))
+    tray = infill.Part("Tray", Pos(0, 0, 9) * Box(60, 40, 3, align=on_plate))
+    return infill.Assembly("Tray on a shelf", [shelf, tray, wall.at(Pos(-155, 0, 9) * Rot(0, 0, 90))],
+                           joints=[infill.Joint(tray, shelf, "rest")])
+`;
+    await call("create", { revision: 0, file_text: trayOnShelf });
+    await call(
+        "build",
+        { summary: "A tray on the shelf" },
+        {
+            images: 1,
+            includes: [
+                "OK · 1 part, 2 reference parts",
+                "- Wall (reference) at (-155, 0, 9), rotated (0, 0, 90)°",
+                "Wall · Added · Copies 0 → 1 · Kind — → reference",
+            ],
+            excludes: ["Plate 1, every copy", "Tray · Added · Copies 0 → 1 · Kind"],
+        },
+    );
+}
 
 // Deleting is browser-only: the agent has no tool for it, and can't keep using a deleted project.
 check(
