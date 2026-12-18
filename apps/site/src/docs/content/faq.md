@@ -11,13 +11,9 @@ Short answers to the questions people ask most. Each links to the page with the 
 
 Infill lets you design your own 3D prints by describing them. You say what you want, an AI agent builds the design as exact, adjustable CAD, and Infill checks that it prints and fits and shows every version in your browser. See the [Introduction](/docs).
 
-## What is an AI agent, and which one do I need?
+## Which AI agent do I need?
 
-An AI agent is an AI assistant that can use tools and carry out a task, not only answer questions. Infill needs one to do the designing. Claude, Claude Code, Codex, Cursor and others work; if you're new to this, the Claude app is the simplest. See [Connect your agent](/docs/connect-your-agent).
-
-## What is MCP?
-
-MCP (Model Context Protocol) is the standard that lets an AI agent use outside tools. Infill offers its tools to your agent through it. You only deal with it once, when you give your agent Infill's address during setup.
+Any that supports remote MCP servers: Claude, ChatGPT, Codex, Claude Code, Cursor, VS Code with GitHub Copilot, Gemini CLI and others. Use the one you already have. See [Connect your agent](/docs/connect-your-agent).
 
 ## Do I need to know CAD?
 
@@ -25,11 +21,11 @@ No. You describe the part in words, point at faces to say what to change, and dr
 
 ## Do I need my own AI agent?
 
-Yes, for now. Infill has no built-in agent yet, so you connect one from another company, such as Claude, Codex or Cursor. Many of them need a paid plan with that company. See [Connect your agent](/docs/connect-your-agent).
+Yes. Infill works through the agent you already use, such as Claude, ChatGPT, Codex or Cursor. Its usage is billed by its provider. See [Connect your agent](/docs/connect-your-agent).
 
-## Which agents work with Infill?
+## Does it work in a chat app, or only in coding tools?
 
-Any agent that supports remote MCP servers with OAuth sign-in. There are setup instructions for Claude Code, Codex, Cursor, VS Code with GitHub Copilot, Gemini CLI, OpenCode, Pi, and Claude on claude.ai and the desktop app.
+Both. Claude and ChatGPT can add Infill as a custom connector, and so can any other chat app that supports remote MCP servers. Command-line agents and editors such as Claude Code, Codex, Cursor and Gemini CLI work the same way.
 
 ## Which printers does Infill support?
 

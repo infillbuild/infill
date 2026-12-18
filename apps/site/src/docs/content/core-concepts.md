@@ -10,9 +10,9 @@ This page explains the words you'll meet in Infill and in these docs. The first 
 
 **CAD.** Computer-aided design: drawing a part on a computer with exact measurements. Infill produces real CAD, without you operating a CAD program.
 
-**AI agent.** An AI assistant that can use tools and carry out a task step by step, not only answer questions. In Infill, the agent is the one doing the designing. See [Connect your agent](/docs/connect-your-agent).
+**AI agent.** The AI you chat with and that does the designing: Claude, ChatGPT, Codex, Cursor or another one. Infill doesn't include one; you connect yours. See [Connect your agent](/docs/connect-your-agent).
 
-**MCP.** Model Context Protocol, a standard way to give an AI agent new tools. Infill offers its tools to your agent this way. You only meet the term during setup.
+**MCP.** Model Context Protocol, the standard through which an agent uses outside tools. Infill is an MCP server. Some apps call that a connector or a plugin.
 
 **Slicer.** The program that turns a 3D model into instructions for your printer, layer by layer. It usually comes with the printer; Bambu Studio, OrcaSlicer, PrusaSlicer and Cura are slicers.
 
