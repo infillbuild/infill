@@ -4,8 +4,8 @@ import { config } from "./config.ts";
 export const MCP_INSTRUCTIONS = `Infill is a CAD workbench for 3D printing. You design printable parts as build123d Python scripts; the user watches every build live in the browser at ${config.publicUrl}.
 
 WORKFLOW
-1. list_projects, then get_project or create_project. Every other tool takes that project id as "project". The browser doesn't switch to the project: give the user the viewer link when you start on one.
-2. Read model.py with view. Change it with str_replace / insert / create (text-editor semantics). Pass revision from view, create_project or your preceding edit to each edit, undo_edit and revert. On conflict re-read with view and preserve intervening changes. Edits only change text.
+1. list_projects, then get_project or create_project. create_project only makes an empty project and returns at once: give the user the viewer link right away so they can watch you write the model. Every other tool takes that project id as "project". The browser doesn't switch to the project.
+2. Write a new project's model.py with create; on an existing one read it with view first. Change it with str_replace / insert / create (text-editor semantics). Pass revision from view, create_project or your preceding edit to each edit, undo_edit and revert. On conflict re-read with view and preserve intervening changes. Edits only change text.
 3. After each batch of edits call build(summary). It runs the script, saves a version when it succeeds, updates the browser, and returns: a headline (OK, OK with N warnings, CHECKS INCOMPLETE, PROBLEMS), each part checked in its print orientation (supports, build volume, thinnest wall), the instances, a verdict per joint, the plates, and a render of the assembly. Read all of it every time and look at the render: a model can build without errors and still be wrong.
 4. When unsure, verify: render(layout="plates", overhangs=true), render(section=..., highlight=...) to look closer, query(code) to measure (your model's helper functions work there). docs(topic) has the model API, joints, the build123d cheat sheet, printing rules and pitfalls.
 5. Repeat until the result matches the request. Then report what you made and the assumptions you made.
@@ -14,7 +14,7 @@ WORKFLOW
 
 DESIGN CHECKS
 Verify the design yourself. Add automatic checks for explicit, lasting constraints (envelope limits, mating dimensions, hole spacing). Skip quick sketches and incidental dimensions. See docs(topic="checks") for helpers and custom geometry assertions. Measure the actual shapes against independent targets. Never invent evidence of physical fit.
-Pass checks.py text in create_project(checks=...) or edit checks.py or checks/*.py. Use stable keys and one literal call per line so people can edit visually. Example checks.py for a 120 mm shelf limit:
+Write checks.py (or checks/*.py) with create, or edit it. Use stable keys and one literal call per line so people can edit visually. Example checks.py for a 120 mm shelf limit:
 from infill import check
 check.width(max=120, description="Fits shelf", key="shelf-width")
 

@@ -48,10 +48,12 @@ const callText = async (name: string, a: Record<string, unknown>) => {
     const res = await client.callTool({ name, arguments: a });
     return (res.content as { type: string; text?: string }[]).flatMap((c) => (c.type === "text" ? [c.text!] : [])).join("\n");
 };
-const created = await callText("create_project", { name: "UI smoke bracket", model: bracket });
+const created = await callText("create_project", { name: "UI smoke bracket" });
 const projectId = created.match(/\(id: ([^)]+)\)/)?.[1] ?? "";
 check("project created", Boolean(projectId), created.slice(0, 200));
-await callText("str_replace", { revision: 0, project: projectId, old_str: 'height = param("height", 15.0', new_str: 'height = param("height", 18.0' });
+await callText("create", { revision: 0, project: projectId, file_text: bracket });
+await callText("build", { project: projectId, summary: "Initial model", render: false });
+await callText("str_replace", { revision: 1, project: projectId, old_str: 'height = param("height", 15.0', new_str: 'height = param("height", 18.0' });
 await callText("build", { project: projectId, summary: "Taller bracket", render: false });
 
 const browser = await chromium.launch({ channel: "chrome", headless: !headed });
@@ -135,7 +137,7 @@ try {
         await page.reload();
         await model.waitFor();
         await overlay.waitFor();
-        await callText("str_replace", { revision: 1, project: projectId, old_str: 'height = param("height", 18.0', new_str: 'height = param("height", 19.0' });
+        await callText("str_replace", { revision: 2, project: projectId, old_str: 'height = param("height", 18.0', new_str: 'height = param("height", 19.0' });
         await callText("build", { project: projectId, summary: "Even taller", render: false });
         const after = page.getByLabel("After version");
         await after.locator('option[value="3"]').waitFor({ state: "attached" });
