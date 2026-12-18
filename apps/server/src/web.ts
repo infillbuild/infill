@@ -19,7 +19,7 @@ export type ServePage = (req: FastifyRequest, reply: FastifyReply) => Promise<vo
 export async function serveWebApp(app: FastifyInstance, enabled: boolean): Promise<ServePage | null> {
     const isApi = (url: string) => url.startsWith("/api/") || url.startsWith("/mcp");
     // The public site's own files, which Start's routes draw rather than the client build holding them.
-    const isSiteFile = (pathname: string) => /^\/(robots\.txt|sitemap\.xml|llms\.txt|og\/[a-z0-9-]+\.png)$/.test(pathname);
+    const isSiteFile = (pathname: string) => /^\/(robots\.txt|sitemap\.xml|llms\.txt|llms-full\.txt|og\/[a-z0-9-]+\.png|docs\/[a-z0-9-]+\.md)$/.test(pathname);
     const nothingAt = (req: FastifyRequest) => problem(404, "not_found", `Nothing at ${req.method} ${req.url.split("?")[0]}.`);
     const notFound = (req: FastifyRequest, reply: FastifyReply) => sendProblem(reply, nothingAt(req));
     if (!enabled) {
