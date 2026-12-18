@@ -47,12 +47,15 @@ export function DocsPage({ doc }: { doc: Doc }) {
     const { html, headings } = renderDoc(doc);
     const { previous, next } = neighbors(doc);
     return (
-        <Section aria-labelledby="doc-title" className="gap-8 lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-12 xl:grid-cols-[200px_minmax(0,1fr)_180px]">
+        <Section
+            aria-labelledby="doc-title"
+            className="gap-8 pt-[clamp(28px,3.5vw,44px)] lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-12 xl:grid-cols-[200px_minmax(0,1fr)_180px]"
+        >
             {/* Stuck, it runs from the header's rule to the bottom of the window, with the section's own padding inside it, so
                 a long list scrolls out of sight under the header and at the window's edge, not in the middle of the sheet. */}
             <nav
                 aria-label="Docs"
-                className="lg:sticky lg:top-[65px] lg:-my-[clamp(48px,7vw,88px)] lg:max-h-[calc(100vh-65px)] lg:[scrollbar-width:thin] lg:self-start lg:overflow-y-auto lg:py-[clamp(48px,7vw,88px)] lg:pr-2"
+                className="lg:sticky lg:top-[65px] lg:-mt-[clamp(28px,3.5vw,44px)] lg:-mb-[clamp(48px,7vw,88px)] lg:max-h-[calc(100vh-65px)] lg:[scrollbar-width:thin] lg:self-start lg:overflow-y-auto lg:pt-[clamp(28px,3.5vw,44px)] lg:pr-2 lg:pb-[clamp(48px,7vw,88px)]"
             >
                 <details className="group border border-border lg:hidden">
                     <summary className="cursor-pointer px-3.5 py-2.5 text-sm font-medium">Docs · {doc.title}</summary>
@@ -97,7 +100,10 @@ export function DocsPage({ doc }: { doc: Doc }) {
             </article>
 
             {headings.length > 1 && (
-                <nav aria-label="On this page" className="hidden content-start gap-2 xl:sticky xl:top-24 xl:grid xl:self-start">
+                <nav
+                    aria-label="On this page"
+                    className="hidden content-start gap-2 xl:sticky xl:top-[calc(65px+clamp(28px,3.5vw,44px))] xl:grid xl:self-start"
+                >
                     <Eyebrow>On this page</Eyebrow>
                     <ul className="grid gap-1.5">
                         {headings.map((heading) => (
