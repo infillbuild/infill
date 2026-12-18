@@ -25,6 +25,9 @@ export function SiteLayout({ signedIn = false, children }: { signedIn?: boolean;
                         </svg>
                     </a>
                     <nav className="flex items-center gap-1" aria-label="Site">
+                        <ButtonLink variant="ghost" href="/docs" className="text-muted-foreground max-[560px]:px-2">
+                            Docs
+                        </ButtonLink>
                         <ButtonLink
                             variant="ghost"
                             href={REPO_URL}
@@ -59,7 +62,8 @@ export function SiteLayout({ signedIn = false, children }: { signedIn?: boolean;
             <Frame as="footer">
                 <Sheet className="flex flex-wrap justify-between gap-3 border-t border-border px-gutter py-[22px] text-[13px] text-muted-foreground">
                     <span>© Infill</span>
-                    <nav className="flex flex-wrap gap-x-5 gap-y-1.5" aria-label="Legal">
+                    <nav className="flex flex-wrap gap-x-5 gap-y-1.5" aria-label="Footer">
+                        <TextLink href="/docs">Docs</TextLink>
                         <TextLink href="/privacy">Privacy</TextLink>
                         <TextLink href="/terms">Terms</TextLink>
                         <TextLink href={REPO_URL} external>

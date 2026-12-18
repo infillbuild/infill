@@ -22,6 +22,7 @@ const CARDS: Record<PageKey, () => React.ReactNode> = {
     landing: () => <LandingCard />,
     privacy: () => <ContentCard page="privacy" />,
     terms: () => <ContentCard page="terms" />,
+    docs: () => <ContentCard page="docs" />,
 };
 
 const rendered = new Map<PageKey, Promise<Uint8Array<ArrayBuffer>>>();

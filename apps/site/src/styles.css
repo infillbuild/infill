@@ -163,3 +163,129 @@
         text-underline-offset: 3px;
     }
 }
+
+/* A docs page's text, rendered from Markdown (src/docs): headings with anchors, steps, tables, code and callouts. */
+@utility docs-prose {
+    display: grid;
+    gap: 16px;
+    max-width: 68ch;
+    font-size: 16px;
+    line-height: 1.65;
+    color: var(--muted-foreground);
+    & > * {
+        min-width: 0;
+    }
+    & h2 {
+        margin-top: 26px;
+        scroll-margin-top: 88px;
+        font-size: 23px;
+        line-height: 1.25;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+        color: var(--foreground);
+    }
+    & h3 {
+        margin-top: 10px;
+        scroll-margin-top: 88px;
+        font-size: 17px;
+        line-height: 1.35;
+        font-weight: 600;
+        color: var(--foreground);
+    }
+    & :is(h2, h3) a {
+        color: inherit;
+        text-decoration: none;
+    }
+    & :is(h2, h3) a:hover::after {
+        content: " #";
+        color: var(--muted-foreground);
+    }
+    & strong {
+        font-weight: 600;
+        color: var(--foreground);
+    }
+    & :is(p, li, td) a {
+        color: var(--foreground);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+    }
+    & :is(ul, ol) {
+        display: grid;
+        gap: 8px;
+        padding-left: 1.4em;
+    }
+    & ul > li {
+        position: relative;
+    }
+    & ul > li::before {
+        content: "";
+        position: absolute;
+        left: -1.1em;
+        top: calc(0.825em - 2.5px);
+        width: 5px;
+        height: 5px;
+        background: var(--node);
+    }
+    & ol {
+        list-style: decimal;
+    }
+    & ol > li::marker {
+        font-family: var(--typeface-mono);
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--foreground);
+    }
+    & :not(pre) > code {
+        border: 1px solid var(--border);
+        padding: 1px 5px;
+        font-family: var(--typeface-mono);
+        font-size: 0.86em;
+        color: var(--foreground);
+    }
+    & pre {
+        overflow-x: auto;
+        border: 1px solid var(--border);
+        background: var(--muted);
+        padding: 14px 16px;
+        font-family: var(--typeface-mono);
+        font-size: 13.5px;
+        line-height: 1.6;
+        color: var(--foreground);
+    }
+    & blockquote {
+        border-left: 2px solid var(--brand);
+        padding: 2px 0 2px 16px;
+        color: var(--foreground);
+    }
+    & blockquote.callout {
+        border: 1px solid var(--border);
+        border-left: 2px solid var(--foreground);
+        padding: 12px 16px;
+        font-size: 15px;
+        color: var(--muted-foreground);
+    }
+    & .table-scroll {
+        overflow-x: auto;
+    }
+    & table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 15px;
+        line-height: 1.5;
+    }
+    & :is(th, td) {
+        border-bottom: 1px solid var(--border);
+        padding: 9px 16px 9px 0;
+        text-align: left;
+        vertical-align: top;
+    }
+    & th {
+        font: 500 11px/1.4 var(--typeface-mono);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--foreground);
+    }
+    & td:first-child {
+        color: var(--foreground);
+    }
+}

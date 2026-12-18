@@ -1,7 +1,10 @@
 // What the site tells search engines, link previews and AI agents about itself. Plain data and strings, with nothing that
 // needs a browser or a renderer, so it can go in any bundle.
 
-export const SITE_URL = "https://infill.build";
+import { DOC_GROUPS, DOCS, DOCS_HOME, docMarkdown, questions, type Doc } from "./docs/pages";
+import { SITE_URL } from "./site-url";
+
+export { SITE_URL };
 
 /** Each page's address and how it's described: its title and description in search results, and its title and image in link previews. */
 export const PAGES = {
@@ -11,6 +14,13 @@ export const PAGES = {
         shareTitle: "Design Your Own 3D Prints, No CAD Skills Needed",
         imageAlt: "If you can describe it, you can print it. A phone stand part way through printing, with the Infill logo.",
         description: "Describe what you want to make, and your agent designs it as real CAD, checks that it prints and fits, and sends it to your slicer.",
+    },
+    docs: {
+        path: "/docs",
+        title: "Infill Docs: Design 3D Prints with Your AI Agent",
+        shareTitle: "Docs",
+        imageAlt: "Docs, with the Infill logo.",
+        description: "How to use Infill: connect your agent, describe a part, check that it prints and fits, and send it to your slicer.",
     },
     privacy: {
         path: "/privacy",
@@ -105,13 +115,87 @@ Disallow: /mcp
 Sitemap: ${SITE_URL}/sitemap.xml
 `;
 
+/** Every page once: the site's own, then the docs with the day each was last revised (/docs itself is the first of them). */
 export const sitemapXml = () => `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${Object.values(PAGES)
-    .map((page) => `    <url><loc>${SITE_URL}${page.path}</loc></url>`)
-    .join("\n")}
+${[
+    ...Object.values(PAGES)
+        .filter((page) => page.path !== PAGES.docs.path)
+        .map((page) => `    <url><loc>${SITE_URL}${page.path}</loc></url>`),
+    ...DOCS.map((doc) => `    <url><loc>${SITE_URL}${doc.path}</loc><lastmod>${doc.updated}</lastmod></url>`),
+].join("\n")}
 </urlset>
 `;
+
+/**
+ * A docs page's head: its own title and description, where it lives, its Markdown copy for agents, and what it is for
+ * search engines (an article in the docs, where it sits in them, and for the FAQ its questions and answers).
+ */
+export function docHead(doc: Doc) {
+    const url = `${SITE_URL}${doc.path}`;
+    const image = `${SITE_URL}/og/docs.png`;
+    const title = doc.slug === DOCS_HOME ? PAGES.docs.title : `${doc.title} | Infill Docs`;
+    const organization = { "@type": "Organization", "@id": `${SITE_URL}/#organization`, name: "Infill", url: SITE_URL };
+    const graph: object[] = [
+        {
+            "@type": "TechArticle",
+            "@id": `${url}#article`,
+            headline: doc.title,
+            description: doc.description,
+            url,
+            mainEntityOfPage: url,
+            inLanguage: "en",
+            dateModified: doc.updated,
+            image,
+            author: organization,
+            publisher: organization,
+            isPartOf: { "@id": `${SITE_URL}/#website` },
+        },
+        {
+            "@type": "BreadcrumbList",
+            itemListElement: [
+                { "@type": "ListItem", position: 1, name: "Infill", item: SITE_URL },
+                { "@type": "ListItem", position: 2, name: "Docs", item: `${SITE_URL}/docs` },
+                ...(doc.slug === DOCS_HOME ? [] : [{ "@type": "ListItem", position: 3, name: doc.title, item: url }]),
+            ],
+        },
+    ];
+    if (doc.faq)
+        graph.push({
+            "@type": "FAQPage",
+            "@id": `${url}#faq`,
+            mainEntity: questions(doc).map(({ question, answer }) => ({
+                "@type": "Question",
+                name: question,
+                acceptedAnswer: { "@type": "Answer", text: answer },
+            })),
+        });
+    return {
+        meta: [
+            { title },
+            { name: "description", content: doc.description },
+            { property: "og:type", content: "article" },
+            { property: "og:site_name", content: "Infill" },
+            { property: "og:title", content: doc.title },
+            { property: "og:description", content: doc.description },
+            { property: "og:url", content: url },
+            { property: "og:image", content: image },
+            { property: "og:image:type", content: "image/png" },
+            { property: "og:image:width", content: String(OG_WIDTH) },
+            { property: "og:image:height", content: String(OG_HEIGHT) },
+            { property: "og:image:alt", content: PAGES.docs.imageAlt },
+            { property: "article:modified_time", content: doc.updated },
+            { name: "twitter:card", content: "summary_large_image" },
+            { name: "twitter:image", content: image },
+        ],
+        links: [
+            { rel: "canonical", href: url },
+            { rel: "alternate", type: "text/markdown", href: `${SITE_URL}${doc.markdownPath}`, title: `${doc.title} as Markdown` },
+            { rel: "alternate", type: "text/plain", href: `${SITE_URL}/llms.txt`, title: "llms.txt" },
+        ],
+        scripts: [{ type: "application/ld+json", children: JSON.stringify({ "@context": "https://schema.org", "@graph": graph }).replace(/</g, "\\u003c") }],
+    };
+}
 
 /** A summary for AI agents and assistants (llmstxt.org): what Infill is and does today, including what it isn't good at. */
 export const llmsTxt = () => `# Infill
@@ -135,13 +219,36 @@ Infill is a hosted CAD workbench for 3D printing at ${SITE_URL}. You connect an 
 - Printer profiles cover Bambu Lab printers, and one-click sending to a slicer works with Bambu Studio.
 - A built-in agent isn't available yet, so you need your own.
 
+## Price and limits
+
+- Free during early access, with no payment details. It will be a paid product later; pricing isn't decided.
+- Per account: 25 projects, 1 GB of saved versions, 30 builds started in any 10 minutes, 2 projects building at once. Higher limits on request from the account page.
+
 ## Connect an agent
 
-- [MCP server](${SITE_URL}/mcp): sign in with your Infill account when your client asks
+- [MCP server](${SITE_URL}/mcp): a remote MCP server (streamable HTTP, OAuth). Sign in with your Infill account when your client asks.
+- [Connect your agent](${SITE_URL}/docs/connect-your-agent.md): the command or config entry for each agent
+
+${DOC_GROUPS.map(
+    (group) => `## Docs: ${group.title}
+
+${group.pages.map((doc) => `- [${doc.title}](${SITE_URL}${doc.markdownPath}): ${doc.description}`).join("\n")}`,
+).join("\n\n")}
 
 ## Pages
 
 - [Home](${SITE_URL}/): what Infill is and how it works
 - [Privacy Policy](${SITE_URL}/privacy)
 - [Terms of Service](${SITE_URL}/terms)
+
+## Optional
+
+- [All docs in one file](${SITE_URL}/llms-full.txt)
 `;
+
+/** Every docs page in one file, in reading order, for an agent that wants all of it in one request. */
+export const llmsFullTxt = () => `# Infill Docs
+
+> ${PAGES.docs.description}
+
+${DOCS.map((doc) => docMarkdown(doc).replace(/^(#+) /gm, "#$1 ")).join("\n---\n\n")}`;

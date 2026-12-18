@@ -3,7 +3,7 @@
     "version": "0.1.0",
     "private": true,
     "license": "AGPL-3.0-only",
-    "description": "The public website at infill.build: landing page and legal pages, with its own Tailwind setup on the shared theme (packages/ui). Mounted by apps/web for now.",
+    "description": "The public website at infill.build: landing page, docs and legal pages, with its own Tailwind setup on the shared theme (packages/ui). Mounted by apps/web for now.",
     "type": "module",
     "exports": {
         ".": "./src/index.ts",
@@ -19,6 +19,7 @@
         "@resvg/resvg-js": "^2.6.2",
         "class-variance-authority": "^0.7.1",
         "clsx": "^2.1.1",
+        "marked": "^18.4.1",
         "react": "^19.3.0",
         "satori": "^0.63.2",
         "tailwind-merge": "^3.7.0",

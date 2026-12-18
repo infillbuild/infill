@@ -162,7 +162,7 @@ The print-friendly helpers and the bd_warehouse re-exports aren't built yet. Wha
 ```
 apps/server       Fastify server: MCP, API, WebSocket, store, geometry workers, agent renderer
 apps/web          TanStack Start app (React, TanStack Router + Query, Tailwind, shadcn/ui)
-apps/site         the public site and legal pages, mounted by apps/web's _site routes
+apps/site         the public site: landing page, docs (Markdown in src/docs/content) and legal pages, mounted by apps/web's _site routes
 packages/scene    shared three.js scene, used by apps/web and the agent renderer
 packages/schemas  Zod schemas: tool inputs, build results, events
 packages/ui       the shared theme and components of apps/web and apps/site
