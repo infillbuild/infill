@@ -170,7 +170,7 @@ infill.build runs on one VPS: the app container behind Caddy and Cloudflare, wor
 ## 3. What's left
 
 - **Public model pages:** the community, server-rendered on the same origin, beside the client-only workbench.
-- **Sharing and remixing,** the built-in agent and cost controls (see the concept brief).
+- **Sharing and remixing,** and cost controls (see the concept brief).
 - **More than one app server instance:** shared edit locks, events through a pub/sub, no undo stack in memory, and Postgres instead of the SQLite file (§4).
 
 ## 4. Decisions
