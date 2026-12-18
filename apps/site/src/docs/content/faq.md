@@ -39,9 +39,13 @@ Infill is free during early access, with no payment details needed. It will beco
 
 Yes: 25 projects, 1 GB of saved versions, 30 builds in any 10 minutes, and 2 projects building at once. You can ask for higher limits from your account page.
 
-## How is Infill different from text-to-3D generators?
+## How is Infill different from text-to-3D generators and Blender?
 
-Text-to-3D tools produce a mesh that looks like the prompt. Infill produces exact, parametric CAD: dimensions are what you asked for, parts fit each other with the right clearances, and you can change one number without starting over. That suits functional parts. It is not suited to organic shapes such as figurines.
+Those produce a mesh: a surface of triangles shaped until it looks right. Infill produces exact CAD: dimensions are what you asked for, parts fit each other with the right gaps, and you can change one number without starting over. That suits parts that have to work. For organic shapes such as figurines, a mesh tool is the better choice. See [Why Infill works this way](/docs/why-infill-works-this-way#real-cad-not-a-mesh).
+
+## Why can't I edit the model directly?
+
+By design, changes to the shape go through your agent, and the workbench is built for reviewing them: turning, measuring, comparing versions, reading the checks. You can still drag sliders, set rules the design must keep, and edit the code if you want to. See [Why Infill works this way](/docs/why-infill-works-this-way#your-agent-edits-you-review).
 
 ## Can my agent already write CAD code without Infill?
 
@@ -54,10 +58,6 @@ Mounts, brackets, clips, adapters, enclosures, organizers, multi-part mechanisms
 ## Who owns the designs?
 
 You do. Projects are private to your account. See [Your designs and data](/docs/your-designs-and-data).
-
-## Can I edit a design by hand?
-
-Yes. Drag parameters, add or edit design checks, or open the [code workspace](/docs/code-workspace) and change the model code directly.
 
 ## Can I import an STL or STEP file?
 

@@ -8,7 +8,10 @@ const files = import.meta.glob<string>("./content/*.md", { query: "?raw", import
 
 /** The sidebar: groups in order, pages in order. A page that isn't listed here isn't published. */
 const GROUPS: { title: string; slugs: string[] }[] = [
-    { title: "Get started", slugs: ["introduction", "quickstart", "connect-your-agent", "core-concepts", "supported-printers-and-agents"] },
+    {
+        title: "Get started",
+        slugs: ["introduction", "why-infill-works-this-way", "quickstart", "connect-your-agent", "core-concepts", "supported-printers-and-agents"],
+    },
     { title: "Design", slugs: ["describing-parts", "giving-feedback", "parameters", "multi-part-designs", "reference-parts", "code-workspace"] },
     { title: "Check and review", slugs: ["print-checks", "design-checks", "comparing-versions", "measure-and-section"] },
     { title: "Print", slugs: ["export-and-slicing"] },

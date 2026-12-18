@@ -47,5 +47,6 @@ The design is also exact. If you ask for a 32 mm hole, it is 32 mm, and you can 
 ## Next steps
 
 - [Quickstart](/docs/quickstart): make your first part, step by step.
+- [Why Infill works this way](/docs/why-infill-works-this-way): the ideas behind it, such as why your agent does the editing and why it's CAD and not a mesh.
 - [Core concepts](/docs/core-concepts): the words Infill uses, in plain language.
 - [FAQ](/docs/faq): short answers to common questions.
