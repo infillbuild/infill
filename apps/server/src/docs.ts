@@ -38,9 +38,9 @@ def model():
 | API | Meaning |
 |---|---|
 | infill.Part(name, shape, print_down="-Z", spares=0, material=None, color=None) | One printed object. |
-| infill.Reference(name, shape, color=None) | Something the design fits around that isn't printed: a device, a rail, a shelf. See "Reference parts" below. |
+| infill.ReferencePart(name, shape, color=None) | Something the design fits around that isn't printed: a device, a rail, a shelf. See "Reference parts" below. |
 | part.at(placement=None, name=None) | One instance in the assembly. Placement: Pos(...), Rot(...), Pos(...) * Rot(...), (x, y, z) or nothing. |
-| infill.Assembly(name, items, joints=[]) | The finished object. Items: infill.Part or infill.Reference (one instance where modeled) or part.at(...) instances. |
+| infill.Assembly(name, items, joints=[]) | The finished object. Items: infill.Part or infill.ReferencePart (one instance where modeled) or part.at(...) instances. |
 | infill.Joint(a, b, kind, ...) | How two items connect; see docs topic "joints". |
 | model() | Returns an infill.Assembly, or one infill.Part for a one-part model. |
 
@@ -54,7 +54,7 @@ Rules
 - Joint ends are instances, or an infill.Part used exactly once.
 
 Reference parts: designing around something that exists
-A mount, holder, case or adapter is for something. Model that thing as an infill.Reference and put it in the assembly where it sits, so every build checks the fit.
+A mount, holder, case or adapter is for something. Model that thing as an infill.ReferencePart, a part that isn't printed, and put it in the assembly where it sits, so every build checks the fit.
 
 \`\`\`python
 from build123d import *
@@ -69,7 +69,7 @@ def model():
     cup = Cylinder(puck_d / 2 + gap + wall, floor + rim, align=on_plate)
     cup -= Pos(0, 0, floor) * Cylinder(puck_d / 2 + gap, rim, align=on_plate)
     cradle = infill.Part("Cradle", cup)
-    sensor = infill.Reference("Sensor", Pos(0, 0, floor) * Cylinder(puck_d / 2, puck_h, align=on_plate))
+    sensor = infill.ReferencePart("Sensor", Pos(0, 0, floor) * Cylinder(puck_d / 2, puck_h, align=on_plate))
     return infill.Assembly("Sensor cradle", [cradle, sensor], joints=[
         infill.Joint(sensor, cradle, "loose"),              # drops in, lifts out
         infill.Joint(sensor, cradle, "rest"),               # sits on the floor of the cup
@@ -77,14 +77,14 @@ def model():
 \`\`\`
 
 - In the assembly it is like any part: .at() places copies, an overlap with it is a problem, joints to it get a verdict, hinges are swept against it, and query measures it (parts, instances).
-- It is not printed: no print_down, spares or material; no print checks (supports, walls, build volume); on no plate and in no export; not counted as a part. The viewer and renders show it see-through.
+- It is not printed: no print_down, spares or material; no print checks (supports, walls, build volume); on no plate and in no export. The build counts it as a reference part, not as a part to print. The viewer and renders show it see-through.
 - Never model it as an infill.Part, and don't hide it behind a parameter: its print warnings bury the real ones, it lands on the plate, and a hidden one is no longer checked.
 - Model what the fit depends on (the envelope, the buttons and ports that must stay reachable) from measurements or a datasheet, and say which dimensions you assumed.
 
 The build output
 - Headline: OK, OK with N warnings, or PROBLEMS (overlaps, parts that don't fit, several solids, blocked hinges). Versions are saved either way.
 - Parts, checked in print orientation: size as printed, "fits build volume ✓/✗", overhang area with "supports: none / optional / needed", thinnest wall. Locations are in model coordinates.
-- Reference parts: listed apart, with their size as modeled.
+- Reference parts: listed after the printed parts, with their size as modeled and no print facts.
 - Instances: position, rotation and the space each occupies in the assembly.
 - Joints: a verdict per joint. Plates: what goes on each print plate.
 - Touching without a joint (under 0.05 mm) is a warning: declare the joint, or move the parts apart.
@@ -135,7 +135,7 @@ infill.Joint(a, b, kind) says how two items of the assembly connect. Each joint 
 | "hinge" | a swings relative to b: axis=Axis((x, y, z), (dx, dy, dz)) in assembly coordinates, range=(from°, to°), 0° = as placed | a (and everything pressed, glued or screwed to it) is swept through the range in 5° steps against everything else. Reports the direction of motion at the start and the last free angle; a collision inside the range is a problem. |
 
 - Order only matters for hinge (a moves). Several joints per pair are fine: a lid gets "hinge" and "rest".
-- An end can be a reference part (infill.Reference): a holder gets "rest" or a fit against the thing it holds, checked the same way.
+- An end can be a reference part (infill.ReferencePart): a holder gets "rest" or a fit against the thing it holds, checked the same way.
 - Angles follow the right-hand rule about the axis direction. If the start collides and the other direction is free, the build says so: flip the range or the axis direction. A lid hinged along its back edge (y = max) opens upward with axis direction (-1, 0, 0) and range=(0, 110); "at the start Lid moves toward +Z (up)" confirms it.
 - Overlapping instances are a problem whether or not they have a joint. Size every fit with clearance.
 
@@ -232,7 +232,7 @@ import infill
 - infill.param(name, default, unit="mm", min=..., max=..., choices=[...], doc="...") → the value (a plain number or string). Declares a user-tunable parameter shown as a slider. Values are clamped to min/max. Units: "mm", "deg", or none.
 - infill.clearance(fit) → gap per side (mm) for the project's printer and material. fit: "press", "snug", "sliding", "loose". Applies to holes, slots and sleeves alike.
   Example: a hole for a 3 mm pin that should turn freely → radius = 1.5 + infill.clearance("sliding").
-- infill.Part, infill.Reference, part.at, infill.Joint, infill.Assembly → docs topics "model", "orientation" and "joints".
+- infill.Part, infill.ReferencePart, part.at, infill.Joint, infill.Assembly → docs topics "model", "orientation" and "joints".
 - infill.profile() → the project's printer: .name, .build_volume, .nozzle, .layer_height, .material, .clearances, .min_wall, .max_overhang_deg.
 - infill.interference(a, b) → overlap volume in mm³ (0.0 when the shapes don't intersect).
 - infill.distance(a, b) → smallest distance in mm (0.0 when touching or overlapping).

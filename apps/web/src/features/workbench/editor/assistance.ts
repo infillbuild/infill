@@ -4,7 +4,7 @@ import type { ProjectDetail } from "@infill/schemas";
 const signatures = {
     infill: [
         "Part(name, shape, print_down='-Z')",
-        "Reference(name, shape)",
+        "ReferencePart(name, shape)",
         "Assembly(name, items, joints=[])",
         "Joint(a, b, kind)",
         "param(name, default, min=None, max=None)",
@@ -58,13 +58,7 @@ export function completions(m: typeof monaco, project: ProjectDetail) {
             const range = new m.Range(pos.lineNumber, word.startColumn, pos.lineNumber, pos.column);
             const shape = /(?:check\.\w+\(|(?:parts|instances)\[)\s*["'][^"']*$/.test(prefix);
             const api = /\b(infill|check)\.\w*$/.exec(prefix)?.[1];
-            const latest = project.versions[0];
-            // Reference parts can be measured (parts[...], instances[...]); the built-in checks are about printed parts.
-            const names = prefix.includes("instances[")
-                ? latest?.instances
-                : prefix.includes("parts[")
-                  ? latest && [...latest.parts, ...latest.referenceParts]
-                  : latest?.parts;
+            const names = prefix.includes("instances[") ? project.versions[0]?.instances : project.versions[0]?.parts;
             const options = shape ? (names?.map((p) => p.name) ?? []) : api ? signatures[api as keyof typeof signatures] : [];
             return {
                 suggestions: options.map((label) => ({

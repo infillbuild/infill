@@ -9,8 +9,6 @@ import {
     type Comparison,
     type InstanceSummary,
     type MeshPayload,
-    type PartSummary,
-    type ReferencePartSummary,
     type VersionSummary,
     type ValueChange,
     type RequirementReport,
@@ -81,22 +79,16 @@ function placements(a: VersionSummary, b: VersionSummary, left: MeshPayload, rig
         placements: pairs.length ? pairs : undefined,
     };
 }
-// Shape and placement are compared for everything in the assembly; printing only for what gets printed.
-type Body = PartSummary | ReferencePartSummary;
-const bodies = (v: VersionSummary): Body[] => [...v.parts, ...v.referenceParts];
-
 export function compare(a: VersionSummary, b: VersionSummary, left: MeshPayload, right: MeshPayload): Comparison {
     const d: Comparison = { from: a.seq, to: b.seq, parts: [], parameters: [], printing: [], checks: [], notes: [] };
     compareChecks(a, b, d);
     const old = hashes(left),
         next = hashes(right);
-    const before = bodies(a),
-        after = bodies(b);
-    const unmatched = before.filter((p) => !next.has(p.name));
-    const added = after.filter((p) => !old.has(p.name));
+    const unmatched = a.parts.filter((p) => !next.has(p.name));
+    const added = b.parts.filter((p) => !old.has(p.name));
     const paired = new Set<string>();
-    for (const y of after) {
-        let x = before.find((p) => p.name === y.name);
+    for (const y of b.parts) {
+        let x = a.parts.find((p) => p.name === y.name);
         if (!x) {
             const hash = next.get(y.name);
             const candidates = unmatched.filter((p) => old.get(p.name) === hash);
@@ -118,7 +110,7 @@ export function compare(a: VersionSummary, b: VersionSummary, left: MeshPayload,
         const geometry = changes.length || x.area !== y.area ? "changed" : old.get(x.name) !== next.get(y.name) ? "mesh differs" : "same";
         add(changes, "Copies", x.count, y.count);
         // A part turned into a reference part (or back) keeps its shape and leaves (or joins) the print.
-        add(changes, "Printed", isPrintedPart(x), isPrintedPart(y));
+        add(changes, "Kind", x.kind, y.kind);
         add(changes, "Color", left.parts.find((p) => p.name === x.name)?.color ?? null, right.parts.find((p) => p.name === y.name)?.color ?? null);
         const renamed = x.name !== y.name;
         if (renamed || moved || rotated || changes.length || geometry !== "same")
@@ -132,6 +124,7 @@ export function compare(a: VersionSummary, b: VersionSummary, left: MeshPayload,
                 placements: poses,
                 changes,
             });
+        // Printing is compared where there is printing on both sides.
         if (!isPrintedPart(x) || !isPrintedPart(y)) continue;
         for (const [key, label] of [
             ["printDown", "Print orientation"],
@@ -146,7 +139,7 @@ export function compare(a: VersionSummary, b: VersionSummary, left: MeshPayload,
             add(d.printing, y.name + " · " + label, x[key] ?? null, y[key] ?? null, key === "thinnestWall" ? "mm" : undefined, y.name);
         }
     }
-    for (const x of before)
+    for (const x of a.parts)
         if (!paired.has(x.name))
             d.parts.push({ name: x.name, kind: "removed", moved: false, rotated: false, changes: [{ name: "Copies", before: x.count, after: 0 }] });
     if (d.parts.some((p) => p.geometry === "mesh differs"))

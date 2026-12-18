@@ -437,15 +437,18 @@ await call(
     const detail = (await rest("GET", `/api/projects/${project}`)).json;
     const v1 = detail.versions?.[0];
     check(
-        "the version lists the reference part apart from the parts",
-        v1?.parts.length === 1 && v1.referenceParts?.[0]?.name === "Sensor" && v1.referenceParts[0].printDown === undefined,
-        v1?.referenceParts,
+        "the version's parts say their kind, and only the printed one has print facts",
+        v1?.parts.map((p: { name: string; kind: string }) => p.name + ":" + p.kind).join() === "Cradle:printed,Sensor:reference" &&
+            v1.parts[0].printDown === "-Z" &&
+            v1.parts[1].printDown === undefined &&
+            v1.parts[1].count === 1,
+        v1?.parts,
     );
     const mesh = (await rest("GET", `/api/projects/${project}/versions/1/mesh`)).json;
     check(
         "its mesh is marked, and on no plate",
-        mesh?.parts.find((p: { name: string }) => p.name === "Sensor")?.reference === true &&
-            mesh.parts.find((p: { name: string }) => p.name === "Cradle")?.reference === undefined &&
+        mesh?.parts.find((p: { name: string }) => p.name === "Sensor")?.kind === "reference" &&
+            mesh.parts.find((p: { name: string }) => p.name === "Cradle")?.kind === undefined &&
             mesh.plates.every((p: { items: { part: string }[] }) => p.items.every((it) => it.part === "Cradle")),
         mesh?.plates,
     );
@@ -467,8 +470,12 @@ await call(
     );
     // The sensor as a printed part instead: the comparison says it joined the print.
     await call("undo_edit", { revision: 1 });
-    await call("str_replace", { revision: 2, old_str: 'infill.Reference("Sensor", sensor_shape())', new_str: 'infill.Part("Sensor", sensor_shape())' });
-    await call("build", { summary: "Print the sensor too", render: false }, { includes: ["2 parts, 2 instances", "Printed No → Yes", "FAIL"] });
+    await call("str_replace", { revision: 2, old_str: 'infill.ReferencePart("Sensor", sensor_shape())', new_str: 'infill.Part("Sensor", sensor_shape())' });
+    await call(
+        "build",
+        { summary: "Print the sensor too", render: false },
+        { includes: ["2 parts, 2 instances", "Sensor · Modified · Kind reference → printed", "FAIL"] },
+    );
 }
 
 // Deleting is browser-only: the agent has no tool for it, and can't keep using a deleted project.

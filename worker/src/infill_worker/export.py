@@ -1,6 +1,6 @@
 """Export a build: one plate as 3MF or STL (in print orientation), or the assembly as STEP.
 
-Only what gets printed leaves: reference parts are in no export.
+Only what gets printed leaves: a part of another kind (a reference part) is in no export.
 
 A 3MF for a Bambu printer is a Bambu Studio project that opens with the printer, process and filament
 preselected (see bambu.py), when this machine has Bambu Studio's profiles. Otherwise it is a plain 3MF.
@@ -44,7 +44,7 @@ def export(
         raise ValueError("nothing to export: the model has only reference parts, which aren't printed")
     if part_names:
         known = {p.name: p for p in design.printed}
-        references = [n for n in part_names if any(p.name == n and p.reference for p in design.parts)]
+        references = [n for n in part_names if any(p.name == n and not p.printed for p in design.parts)]
         if references:
             raise ValueError(f"{', '.join(references)}: reference parts aren't printed, so they aren't exported. Printed parts: {', '.join(known)}")
         missing = [n for n in part_names if n not in known]
@@ -61,12 +61,12 @@ def export(
     if fmt == "step" and plate is None:
         shapes = []
         for inst in design.instances:
-            if inst.part.reference:
+            if not inst.part.printed:
                 continue
             s = inst.shape
             s.label = inst.name
             shapes.append(s)
-        names = [i.name for i in design.instances if not i.part.reference]
+        names = [i.name for i in design.instances if i.part.printed]
         plate_info: dict[str, Any] = {"plate": None, "plates": len(plates)}
     else:
         if not plates:

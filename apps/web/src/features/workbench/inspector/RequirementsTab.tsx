@@ -8,6 +8,7 @@ import {
     checkChanges,
     type Comparison,
     measurements,
+    printedParts,
     rules,
     type RequirementAction,
     type RequirementReport,
@@ -255,7 +256,8 @@ function RequirementForm({
     const [value, setValue] = useState(initial ? String(initial.value) : "");
     const [tolerance, setTolerance] = useState(initial?.op === "eq" ? String(initial.tolerance) : metric === "copies" || metric === "plates" ? "0" : "0.1");
     const scoped = metric !== "plates" && metric !== "joints";
-    const parts = version?.parts.map((p) => p.name) ?? [];
+    // The form's checks are about printed parts.
+    const parts = version ? printedParts(version.parts).map((p) => p.name) : [];
     const numeric = metric in measurements;
     const unit = numeric ? measurements[metric as keyof typeof measurements].unit : "";
     function definition(): RequirementCheck {

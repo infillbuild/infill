@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import Fastify from "fastify";
-import { DEFAULT_PROFILE } from "@infill/schemas";
+import { DEFAULT_PROFILE, isPrintedPart } from "@infill/schemas";
 import { DOCS, DOC_TOPICS } from "../src/docs.ts";
 import { assess } from "../src/requirements.ts";
 import { GeometryWorker } from "../src/geometry.ts";
@@ -69,7 +69,9 @@ def model():
                 // Examples teach by example: they must come out clean.
                 const bad = [...res.problems, ...res.joints.filter((j) => !j.ok).map((j) => `${j.a} ↔ ${j.b} (${j.kind}): ${j.state}`)];
                 if (bad.length) throw new Error(bad.join("\n"));
-                const parts = res.parts.map((p) => `${p.name} ×${p.count} (${p.printDown}, supports ${p.supports ?? "?"})`).join(", ");
+                const parts = res.parts
+                    .map((p) => `${p.name} ×${p.count} (${isPrintedPart(p) ? `${p.printDown}, supports ${p.supports ?? "?"}` : p.kind})`)
+                    .join(", ");
                 const joints = res.joints.map((j) => `${j.kind} ✓`).join(", ");
                 console.log(`✓ ${label}: ${parts}${joints ? `; joints: ${joints}` : ""}${res.warnings.length ? `; ${res.warnings.length} warning(s)` : ""}`);
             } else if (code.includes("parts[") || code.includes("instances[")) {

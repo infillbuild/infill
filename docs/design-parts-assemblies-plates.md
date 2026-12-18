@@ -71,7 +71,7 @@ def model():
 | `infill.param(name, default, unit, min, max, doc)`                   | A tunable value (slider in the UI). Returns a plain number. Unit values are documented (`mm`, `deg`, unitless).                           |
 | `infill.clearance(fit)`                                              | Gap per side for `press`, `snug`, `sliding`, `loose`, from the project's printer and material. Applies to holes, slots and sleeves alike. |
 | `infill.Part(name, shape, print_down="-Z", spares=0, material=None)` | One printed object.                                                                                                                       |
-| `infill.Reference(name, shape, color=None)`                          | A reference part: in the assembly and its checks, never printed.                                                                          |
+| `infill.ReferencePart(name, shape, color=None)`                      | A reference part: in the assembly and its checks, never printed.                                                                          |
 | `part.at(placement=None, name=None)`                                 | One instance. Placement: `Pos(...)`, `Rot(...)`, `Pos(...) * Rot(...)`, `(x, y, z)` or nothing.                                           |
 | `infill.Joint(a, b, kind, **options)`                                | A joint between two items of the assembly; see section 4.                                                                                 |
 | `infill.Assembly(name, items, joints=[])`                            | The finished object. Items are `infill.Part` (one instance where modeled) or `part.at(...)` instances.                                    |
@@ -92,11 +92,11 @@ def model():
 
 Added December 2026, after a session that modeled a dummy device to check a wall mount against. As an `infill.Part` the dummy got print warnings that buried the mount's, a place on the plate and a place in every export. Hidden behind a parameter, it was no longer checked.
 
-- **`infill.Reference(name, shape)` is in the assembly like a part:** `.at()` places copies, an overlap with it is an error, joints to it get a verdict, hinges are swept against it, and `query` and custom checks measure it.
-- **It is not printed.** It takes no `print_down`, spares or material and gets no print checks; it is on no plate and in no export, and it isn't counted as a part. Built-in design checks (`check.width()` and the rest) are about the printed parts.
-- **It is shown see-through,** in the viewport and in the agent's renders, and listed under its own heading.
+- **`infill.ReferencePart(name, shape)` is a part, and in the assembly like any other:** `.at()` places copies, an overlap with it is an error, joints to it get a verdict, hinges are swept against it, and `query` and custom checks measure it.
+- **It is not printed.** It takes no `print_down`, spares or material and gets no print checks; it is on no plate and in no export. Built-in design checks (`check.width()` and the rest) are about the printed parts.
+- **It is shown see-through,** in the viewport and in the agent's renders, and listed among the parts with a Reference tag.
 - **Two reference parts aren't checked against each other** unless a joint says so: a device against the wall it hangs on is the world as it is.
-- **A class of its own, not `infill.Part(..., printed=False)`.** Nothing about printing applies, so nothing about printing can be passed.
+- **A kind of part, not a flag.** `infill.ReferencePart` is a thin subclass of `infill.Part`, and every part in a build has a kind (`printed`, `reference`). `printed=False` was considered: it would also have to mean bought hardware (screws, magnets, bearings), which isn't printed either but is part of what gets made, so it counts toward the assembly's size, is drawn solid and belongs on a list of things to buy. That would be a third kind with its own rules, not the same flag.
 
 ## 4. Joints
 

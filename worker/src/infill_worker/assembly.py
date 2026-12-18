@@ -41,7 +41,6 @@ def check_assembly(design: Design, profile: Any, *, preview: bool) -> AssemblyRe
                 "rotation": _rot(inst.location),
                 "boundsMin": _vec(bb.min),
                 "boundsMax": _vec(bb.max),
-                **({"reference": True} if inst.part.reference else {}),
             }
         )
     if preview:

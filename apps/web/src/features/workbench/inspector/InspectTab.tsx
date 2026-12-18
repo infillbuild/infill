@@ -1,8 +1,8 @@
 import { useWorkbench } from "../store";
 import { JointVerdict } from "@/features/workbench/JointVerdict";
-import { isPrintedPart, profileKey } from "@infill/schemas";
+import { isPrintedPart, printedParts, profileKey } from "@infill/schemas";
 import { useState } from "react";
-import type { EntityRef, PartSummary, ProjectDetail, ReferencePartSummary, VersionSummary } from "@infill/schemas";
+import type { EntityRef, PartSummary, ProjectDetail, VersionSummary } from "@infill/schemas";
 import { AlertTriangle, CircleX, X } from "lucide-react";
 import type { ParamValue } from "@/api/projects";
 import { NumberField } from "@/components/number-field";
@@ -24,8 +24,8 @@ type Props = {
     viewingSeq: number | null;
     mode: "model" | "print";
     plate: number;
-    /** The selected part, printed or reference: picked in the tree, or the part of the picked entities. */
-    part: PartSummary | ReferencePartSummary | null;
+    /** The selected part, of any kind: picked in the tree, or the part of the picked entities. */
+    part: PartSummary | null;
     partColor: string | undefined;
     onClearPart: () => void;
     /** Picked faces, edges and vertices, on the version they belong to. */
@@ -86,7 +86,7 @@ function PartSection({
     onCopyLink,
     overhangs,
     onOverhangs,
-}: Props & { part: PartSummary | ReferencePartSummary; version: VersionSummary }) {
+}: Props & { part: PartSummary; version: VersionSummary }) {
     const goTo = useWorkbench((s) => s.goTo);
     const showSource = useWorkbench((s) => s.codeOpen);
     // A reference part has its shape and its place in the assembly; everything about printing is for printed parts.
@@ -207,11 +207,12 @@ function PlateSection({ version, plate }: Props & { version: VersionSummary }) {
 }
 
 function PrintCheck({ version }: { version: VersionSummary }) {
-    const tooBig = version.parts.filter((p) => !p.fitsBuildVolume);
-    const supports = version.parts.filter((p) => p.supports === "needed");
+    const printed = printedParts(version.parts);
+    const tooBig = printed.filter((p) => !p.fitsBuildVolume);
+    const supports = printed.filter((p) => p.supports === "needed");
     const clean = version.problems.length === 0 && version.warnings.length === 0;
     // A model of only reference parts (the thing to design around, before its mount) has nothing to pass a print check.
-    const nothing = version.parts.length === 0;
+    const nothing = printed.length === 0;
     return (
         <PanelSection title="Print check" count={version.problems.length + version.warnings.length || undefined}>
             <ul className="grid justify-items-start gap-1.5 font-mono text-xs font-medium">

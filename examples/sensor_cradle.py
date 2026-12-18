@@ -1,9 +1,9 @@
 """Cradle for a round sensor puck: a printed part designed around something that already exists.
 
-The puck is an infill.Reference. It sits in the assembly where the real one goes, so every build checks
-the fit: the loose fit around it, and that it rests on the floor of the cup. It is never printed, so it
-gets no print checks and is left off the plate and out of exports. Change the puck's size and the cradle
-follows.
+The puck is an infill.ReferencePart: a part that isn't printed. It sits in the assembly where the real
+one goes, so every build checks the fit: the loose fit around it, and that it rests on the floor of the
+cup. It gets no print checks and is left off the plate and out of exports. Change the puck's size and
+the cradle follows.
 """
 
 from build123d import *
@@ -38,7 +38,7 @@ def cradle_shape():
 
 def model():
     cradle = infill.Part("Cradle", cradle_shape(), print_down="-Z", color="#4C8BF5")
-    sensor = infill.Reference("Sensor", sensor_shape())
+    sensor = infill.ReferencePart("Sensor", sensor_shape())
     return infill.Assembly(
         "Sensor cradle",
         [cradle, sensor],

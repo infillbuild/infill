@@ -606,7 +606,7 @@ export class PartScene {
             side: THREE.FrontSide,
         });
         const mesh = new THREE.Mesh(geometry, material);
-        mesh.castShadow = !part.reference;
+        mesh.castShadow = part.kind !== "reference";
         mesh.receiveShadow = true;
         mesh.userData = { part: part.name, faceRanges: part.faceRanges, kind: "model" };
         group.add(mesh);
@@ -640,7 +640,7 @@ export class PartScene {
             name: part.name,
             originalColor: color,
             instance,
-            reference: part.reference === true,
+            reference: part.kind === "reference",
             group,
             geometry,
             mesh,

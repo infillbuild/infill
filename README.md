@@ -85,7 +85,7 @@ Browser ◀──WebSocket─────┘ live events, meshes
     - `print_down` is the part's own axis that faces the plate. Parts can be modeled anywhere; each copy is put on the plate automatically.
     - `part.at(Pos(...) * Rot(...))` places more copies; count = instances, `spares=` adds print-only extras.
     - Joints (`press`, `snug`, `sliding`, `loose`, `glue`, `screw`, `rest`, `hinge`) are checked: fits against `infill.clearance(kind)`, contact, and a hinge sweep.
-    - `infill.Reference("Phone", shape)` is what a mount, case or adapter is for. It sits in the assembly, see-through, and overlaps and joints with it are checked; it gets no print checks and goes on no plate and into no export.
+    - `infill.ReferencePart("Phone", shape)` is what a mount, case or adapter is for. It sits in the assembly, see-through, and overlaps and joints with it are checked; it gets no print checks and goes on no plate and into no export.
     - `infill.clearance("sliding")` (also `press`, `snug`, `loose`) returns the per-side gap for the project's printer and material.
 
 - **Agent code only runs in sandboxed workers.** The server holds all state and never runs model code. Each project gets its own Python worker in a sandbox (an [E2B](https://e2b.dev) sandbox on infill.build) with no network, no files beyond its own, and memory and time limits.

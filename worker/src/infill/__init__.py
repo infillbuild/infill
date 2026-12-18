@@ -22,7 +22,7 @@ from typing import Any
 
 from .checks import check
 
-__all__ = ["check", "param", "profile", "clearance", "interference", "distance", "Profile", "Part", "Reference", "Joint", "Assembly"]
+__all__ = ["check", "param", "profile", "clearance", "interference", "distance", "Profile", "Part", "ReferencePart", "Joint", "Assembly"]
 
 PRINT_DOWN = ("-Z", "+Z", "-X", "+X", "-Y", "+Y")
 # Words agents reach for; print_down takes axes only, but the error names the matching axis.
@@ -152,7 +152,7 @@ class Part:
     spares: extra copies that go on the plates but not into the assembly.
     """
 
-    printed = True
+    kind = "printed"  # what the part is to the build; other kinds of part subclass this one
     _example = "Body"
 
     def __init__(
@@ -205,21 +205,21 @@ class Part:
         return f"infill.{type(self).__name__}({self.name!r})"
 
 
-class Reference(Part):
-    """Something the design fits around that isn't printed: the device a mount holds, the rail a clip
-    grips, the shelf a bracket hangs from.
+class ReferencePart(Part):
+    """A part that isn't printed, there for the printed ones to fit around: the device a mount holds,
+    the rail a clip grips, the shelf a bracket hangs from.
 
-    It is placed, joined and measured like a part (.at(), infill.Joint, overlaps, hinge sweeps, query) and
-    shown translucent. It gets no print checks, goes on no plate and into no export, and isn't counted as a part.
+    It is placed, joined and measured like any part (.at(), infill.Joint, overlaps, hinge sweeps, query) and
+    shown see-through. It gets no print checks and goes on no plate and into no export.
     """
 
-    printed = False
+    kind = "reference"
     _example = "Phone"
 
     def __init__(self, name: str, shape: Any, *, color: str | None = None, **print_options: Any) -> None:
         if print_options:
             raise TypeError(
-                f"infill.Reference({name!r}) isn't printed, so it takes no {', '.join(print_options)}. "
+                f"infill.ReferencePart({name!r}) isn't printed, so it takes no {', '.join(print_options)}. "
                 "Use infill.Part for something that gets printed."
             )
         super().__init__(name, shape, color=color)
@@ -261,7 +261,7 @@ class Joint:
         for end in (a, b):
             if not isinstance(end, (Part, Placed)):
                 raise TypeError(
-                    f"infill.Joint ends must be an infill.Part, an infill.Reference or a part.at(...) instance, got {type(end).__name__}"
+                    f"infill.Joint ends must be an infill.Part, an infill.ReferencePart or a part.at(...) instance, got {type(end).__name__}"
                 )
         self.a, self.b, self.kind = a, b, kind
         self.axis = axis
@@ -272,7 +272,7 @@ class Joint:
 class Assembly:
     """The finished object: infill.Part items (one instance where modeled) and part.at(...) instances, plus joints.
 
-    infill.Reference items sit in it the same way, for what the printed parts fit around.
+    infill.ReferencePart items sit in it the same way, for what the printed parts fit around.
     """
 
     def __init__(self, name: str, items: Any, joints: Any = ()) -> None:
