@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as SiteRouteImport } from './routes/_site'
 import { Route as WorkbenchRouteImport } from './routes/_workbench'
 import { Route as ConsentRouteImport } from './routes/consent'
+import { Route as LlmsFullDottxtRouteImport } from './routes/llms-full[.]txt'
 import { Route as LlmsDottxtRouteImport } from './routes/llms[.]txt'
 import { Route as RenderRouteImport } from './routes/render'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
@@ -23,7 +24,10 @@ import { Route as SitePrivacyRouteImport } from './routes/_site/privacy'
 import { Route as SiteTermsRouteImport } from './routes/_site/terms'
 import { Route as WorkbenchAccountRouteImport } from './routes/_workbench/account'
 import { Route as WorkbenchProjectsRouteImport } from './routes/_workbench/projects'
+import { Route as DocsChar123slugChar125DotmdRouteImport } from './routes/docs.{$slug}[.]md'
 import { Route as OgChar123pageChar125DotpngRouteImport } from './routes/og.{$page}[.]png'
+import { Route as SiteDocsIndexRouteImport } from './routes/_site/docs.index'
+import { Route as SiteDocsSlugRouteImport } from './routes/_site/docs.$slug'
 import { Route as WorkbenchLLinkIdRouteImport } from './routes/_workbench/l.$linkId'
 import { Route as WorkbenchPProjectIdRouteImport } from './routes/_workbench/p.$projectId'
 
@@ -38,6 +42,11 @@ const WorkbenchRoute = WorkbenchRouteImport.update({
 const ConsentRoute = ConsentRouteImport.update({
   id: '/consent',
   path: '/consent',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LlmsFullDottxtRoute = LlmsFullDottxtRouteImport.update({
+  id: '/llms-full.txt',
+  path: '/llms-full.txt',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LlmsDottxtRoute = LlmsDottxtRouteImport.update({
@@ -95,12 +104,28 @@ const WorkbenchProjectsRoute = WorkbenchProjectsRouteImport.update({
   path: '/projects',
   getParentRoute: () => WorkbenchRoute,
 } as any)
+const DocsChar123slugChar125DotmdRoute =
+  DocsChar123slugChar125DotmdRouteImport.update({
+    id: '/docs/{$slug}.md',
+    path: '/docs/{$slug}.md',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const OgChar123pageChar125DotpngRoute =
   OgChar123pageChar125DotpngRouteImport.update({
     id: '/og/{$page}.png',
     path: '/og/{$page}.png',
     getParentRoute: () => rootRouteImport,
   } as any)
+const SiteDocsIndexRoute = SiteDocsIndexRouteImport.update({
+  id: '/docs/',
+  path: '/docs/',
+  getParentRoute: () => SiteRoute,
+} as any)
+const SiteDocsSlugRoute = SiteDocsSlugRouteImport.update({
+  id: '/docs/$slug',
+  path: '/docs/$slug',
+  getParentRoute: () => SiteRoute,
+} as any)
 const WorkbenchLLinkIdRoute = WorkbenchLLinkIdRouteImport.update({
   id: '/l/$linkId',
   path: '/l/$linkId',
@@ -115,6 +140,7 @@ const WorkbenchPProjectIdRoute = WorkbenchPProjectIdRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof SiteIndexRoute
   '/consent': typeof ConsentRoute
+  '/llms-full.txt': typeof LlmsFullDottxtRoute
   '/llms.txt': typeof LlmsDottxtRoute
   '/render': typeof RenderRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -125,13 +151,17 @@ export interface FileRoutesByFullPath {
   '/terms': typeof SiteTermsRoute
   '/account': typeof WorkbenchAccountRoute
   '/projects': typeof WorkbenchProjectsRoute
+  '/docs/{$slug}.md': typeof DocsChar123slugChar125DotmdRoute
   '/og/{$page}.png': typeof OgChar123pageChar125DotpngRoute
+  '/docs/$slug': typeof SiteDocsSlugRoute
   '/l/$linkId': typeof WorkbenchLLinkIdRoute
   '/p/$projectId': typeof WorkbenchPProjectIdRoute
+  '/docs/': typeof SiteDocsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof SiteIndexRoute
   '/consent': typeof ConsentRoute
+  '/llms-full.txt': typeof LlmsFullDottxtRoute
   '/llms.txt': typeof LlmsDottxtRoute
   '/render': typeof RenderRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -142,15 +172,19 @@ export interface FileRoutesByTo {
   '/terms': typeof SiteTermsRoute
   '/account': typeof WorkbenchAccountRoute
   '/projects': typeof WorkbenchProjectsRoute
+  '/docs/{$slug}.md': typeof DocsChar123slugChar125DotmdRoute
   '/og/{$page}.png': typeof OgChar123pageChar125DotpngRoute
+  '/docs/$slug': typeof SiteDocsSlugRoute
   '/l/$linkId': typeof WorkbenchLLinkIdRoute
   '/p/$projectId': typeof WorkbenchPProjectIdRoute
+  '/docs': typeof SiteDocsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_site': typeof SiteRouteWithChildren
   '/_workbench': typeof WorkbenchRouteWithChildren
   '/consent': typeof ConsentRoute
+  '/llms-full.txt': typeof LlmsFullDottxtRoute
   '/llms.txt': typeof LlmsDottxtRoute
   '/render': typeof RenderRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -161,16 +195,20 @@ export interface FileRoutesById {
   '/_site/terms': typeof SiteTermsRoute
   '/_workbench/account': typeof WorkbenchAccountRoute
   '/_workbench/projects': typeof WorkbenchProjectsRoute
+  '/docs/{$slug}.md': typeof DocsChar123slugChar125DotmdRoute
   '/og/{$page}.png': typeof OgChar123pageChar125DotpngRoute
   '/_site/': typeof SiteIndexRoute
+  '/_site/docs/$slug': typeof SiteDocsSlugRoute
   '/_workbench/l/$linkId': typeof WorkbenchLLinkIdRoute
   '/_workbench/p/$projectId': typeof WorkbenchPProjectIdRoute
+  '/_site/docs/': typeof SiteDocsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
     | '/consent'
+    | '/llms-full.txt'
     | '/llms.txt'
     | '/render'
     | '/reset-password'
@@ -181,13 +219,17 @@ export interface FileRouteTypes {
     | '/terms'
     | '/account'
     | '/projects'
+    | '/docs/{$slug}.md'
     | '/og/{$page}.png'
+    | '/docs/$slug'
     | '/l/$linkId'
     | '/p/$projectId'
+    | '/docs/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/consent'
+    | '/llms-full.txt'
     | '/llms.txt'
     | '/render'
     | '/reset-password'
@@ -198,14 +240,18 @@ export interface FileRouteTypes {
     | '/terms'
     | '/account'
     | '/projects'
+    | '/docs/{$slug}.md'
     | '/og/{$page}.png'
+    | '/docs/$slug'
     | '/l/$linkId'
     | '/p/$projectId'
+    | '/docs'
   id:
     | '__root__'
     | '/_site'
     | '/_workbench'
     | '/consent'
+    | '/llms-full.txt'
     | '/llms.txt'
     | '/render'
     | '/reset-password'
@@ -216,22 +262,27 @@ export interface FileRouteTypes {
     | '/_site/terms'
     | '/_workbench/account'
     | '/_workbench/projects'
+    | '/docs/{$slug}.md'
     | '/og/{$page}.png'
     | '/_site/'
+    | '/_site/docs/$slug'
     | '/_workbench/l/$linkId'
     | '/_workbench/p/$projectId'
+    | '/_site/docs/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   SiteRoute: typeof SiteRouteWithChildren
   WorkbenchRoute: typeof WorkbenchRouteWithChildren
   ConsentRoute: typeof ConsentRoute
+  LlmsFullDottxtRoute: typeof LlmsFullDottxtRoute
   LlmsDottxtRoute: typeof LlmsDottxtRoute
   RenderRoute: typeof RenderRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   SignInRoute: typeof SignInRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
+  DocsChar123slugChar125DotmdRoute: typeof DocsChar123slugChar125DotmdRoute
   OgChar123pageChar125DotpngRoute: typeof OgChar123pageChar125DotpngRoute
 }
 
@@ -256,6 +307,13 @@ declare module '@tanstack/react-router' {
       path: '/consent'
       fullPath: '/consent'
       preLoaderRoute: typeof ConsentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/llms-full.txt': {
+      id: '/llms-full.txt'
+      path: '/llms-full.txt'
+      fullPath: '/llms-full.txt'
+      preLoaderRoute: typeof LlmsFullDottxtRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/llms.txt': {
@@ -335,12 +393,33 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WorkbenchProjectsRouteImport
       parentRoute: typeof WorkbenchRoute
     }
+    '/docs/{$slug}.md': {
+      id: '/docs/{$slug}.md'
+      path: '/docs/{$slug}.md'
+      fullPath: '/docs/{$slug}.md'
+      preLoaderRoute: typeof DocsChar123slugChar125DotmdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/og/{$page}.png': {
       id: '/og/{$page}.png'
       path: '/og/{$page}.png'
       fullPath: '/og/{$page}.png'
       preLoaderRoute: typeof OgChar123pageChar125DotpngRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_site/docs/': {
+      id: '/_site/docs/'
+      path: '/docs'
+      fullPath: '/docs/'
+      preLoaderRoute: typeof SiteDocsIndexRouteImport
+      parentRoute: typeof SiteRoute
+    }
+    '/_site/docs/$slug': {
+      id: '/_site/docs/$slug'
+      path: '/docs/$slug'
+      fullPath: '/docs/$slug'
+      preLoaderRoute: typeof SiteDocsSlugRouteImport
+      parentRoute: typeof SiteRoute
     }
     '/_workbench/l/$linkId': {
       id: '/_workbench/l/$linkId'
@@ -363,12 +442,16 @@ interface SiteRouteChildren {
   SitePrivacyRoute: typeof SitePrivacyRoute
   SiteTermsRoute: typeof SiteTermsRoute
   SiteIndexRoute: typeof SiteIndexRoute
+  SiteDocsSlugRoute: typeof SiteDocsSlugRoute
+  SiteDocsIndexRoute: typeof SiteDocsIndexRoute
 }
 
 const SiteRouteChildren: SiteRouteChildren = {
   SitePrivacyRoute: SitePrivacyRoute,
   SiteTermsRoute: SiteTermsRoute,
   SiteIndexRoute: SiteIndexRoute,
+  SiteDocsSlugRoute: SiteDocsSlugRoute,
+  SiteDocsIndexRoute: SiteDocsIndexRoute,
 }
 
 const SiteRouteWithChildren = SiteRoute._addFileChildren(SiteRouteChildren)
@@ -395,12 +478,14 @@ const rootRouteChildren: RootRouteChildren = {
   SiteRoute: SiteRouteWithChildren,
   WorkbenchRoute: WorkbenchRouteWithChildren,
   ConsentRoute: ConsentRoute,
+  LlmsFullDottxtRoute: LlmsFullDottxtRoute,
   LlmsDottxtRoute: LlmsDottxtRoute,
   RenderRoute: RenderRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
   SignInRoute: SignInRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
+  DocsChar123slugChar125DotmdRoute: DocsChar123slugChar125DotmdRoute,
   OgChar123pageChar125DotpngRoute: OgChar123pageChar125DotpngRoute,
 }
 export const routeTree = rootRouteImport

@@ -1,29 +1,6 @@
 import { useId, useRef, useState, type KeyboardEvent } from "react";
+import { agents } from "./agents";
 import { Eyebrow } from "./components";
-
-const json = (value: unknown) => JSON.stringify(value, null, 2);
-
-/** How to add Infill's MCP server to each coding agent: a command to run, or an entry for its config file. */
-function agents(url: string) {
-    return [
-        { name: "Claude Code", where: "In your terminal", code: `claude mcp add --transport http infill ${url}` },
-        { name: "Codex", where: "In your terminal", code: `codex mcp add infill --url ${url}` },
-        { name: "Cursor", where: "In ~/.cursor/mcp.json", code: json({ mcpServers: { infill: { url } } }) },
-        {
-            name: "VS Code",
-            where: "In your terminal, for GitHub Copilot",
-            code: `code --add-mcp '${JSON.stringify({ name: "infill", type: "http", url })}'`,
-        },
-        { name: "Gemini CLI", where: "In your terminal", code: `gemini mcp add --scope user --transport http infill ${url}` },
-        {
-            name: "OpenCode",
-            where: "In ~/.config/opencode/opencode.json",
-            code: json({ $schema: "https://opencode.ai/config.json", mcp: { infill: { type: "remote", url } } }),
-        },
-        { name: "Pi", where: "In ~/.config/mcp/mcp.json", code: json({ mcpServers: { infill: { url } } }) },
-        { name: "Other", where: "Any MCP client: add as a remote (streamable HTTP) server", code: url },
-    ];
-}
 
 /** The band's last block: pick your agent, copy how to connect it. */
 export function ConnectAgent({ url }: { url: string }) {

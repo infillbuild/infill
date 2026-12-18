@@ -1,11 +1,10 @@
 import { AgentBand } from "./AgentBand";
+import { MCP_URL } from "./agents";
 import { ConnectAgent } from "./ConnectAgent";
 import { HeroPrint } from "./HeroPrint";
 import { ArrowDownIcon, ButtonLink, Cell, CellGrid, CellTitle, Eyebrow, Section, SectionHead, Tag } from "./components";
 import { APP_URL } from "./Layout";
 import { Wordmark } from "./Wordmark";
-
-const MCP_URL = "https://infill.build/mcp";
 
 /** The landing page. `signedIn`, as for the header: its calls to action open the app instead of offering to start. */
 export function Landing({ signedIn = false }: { signedIn?: boolean }) {
@@ -119,6 +118,13 @@ export function Landing({ signedIn = false }: { signedIn?: boolean }) {
                 </SectionHead>
                 <AgentBand />
                 <ConnectAgent url={MCP_URL} />
+                <p className="text-sm text-muted-foreground">
+                    Stuck, or using another agent?{" "}
+                    <a href="/docs/connect-your-agent" className="text-foreground underline underline-offset-3">
+                        Read the setup guide
+                    </a>
+                    .
+                </p>
             </Section>
 
             <Section className="overflow-hidden pb-0" aria-labelledby="closing-title">
