@@ -46,7 +46,7 @@ Either you have two projects building already, or all build capacity is in use. 
 
 ### The part isn't what I asked for
 
-Say what's wrong as specifically as you can, and [point at the face](/docs/pointing-at-the-model) you mean. One change per message works best.
+Say what's wrong as specifically as you can, and [show it which face](/docs/giving-feedback#show-which-part-you-mean) you mean. One change per message works best.
 
 ### The agent changed something I didn't ask it to
 

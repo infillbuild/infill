@@ -6,6 +6,14 @@ updated: 2026-12-17
 
 Infill checks every build for your printer and material before you print. Each part is checked in the orientation it will print in, and each joint between parts is checked for fit. Your agent reads the same results and fixes problems before it reports back.
 
+## Why parts fail to print
+
+A printer builds a part from the bottom up, one thin layer on top of the last. That has three consequences the checks look for:
+
+- **Thin walls.** The nozzle lays down a line of plastic of a fixed width. A wall thinner than that can't be printed, and one only slightly thicker is fragile.
+- **Overhangs.** A surface that sticks out sideways has nothing beneath it to print onto. Gentle slopes are fine; steep ones sag unless the slicer adds supports, which is throwaway material you break off afterwards.
+- **Size.** The part has to fit on your printer's bed, lying the way it will be printed.
+
 ## What is checked
 
 | Check            | What it tells you                                                  |

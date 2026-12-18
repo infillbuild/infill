@@ -4,7 +4,7 @@ description: Export an Infill design as 3MF or STL per print plate, or as a STEP
 updated: 2026-12-17
 ---
 
-When a design is ready, export it for your slicer or open it there directly. Parts are exported in their print orientation, already arranged on plates.
+A printer can't print a 3D model directly. A slicer, the program that came with your printer, first turns the model into layer-by-layer instructions. So the last step in Infill is getting your design into the slicer: download a file and open it there, or send it across with one click. Parts arrive lying the way they should print, already arranged on the bed.
 
 ## Formats
 

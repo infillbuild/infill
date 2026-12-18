@@ -4,7 +4,7 @@ description: Parameters are named dimensions in an Infill model. Drag one in the
 updated: 2026-12-17
 ---
 
-A parameter is a named dimension in the model, such as wall thickness or lid clearance. Parameters appear as sliders under **Parameters** in the **Inspect** tab, so you can adjust a design without asking the agent.
+A parameter is a measurement of your design that you can change with a slider, such as the wall thickness, the width of a slot or the angle of a stand. When you move it, the rest of the design adjusts to match. Parameters are under **Parameters** in the **Inspect** tab, and they let you fine-tune a part without asking the agent.
 
 ## Change a parameter
 

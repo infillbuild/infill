@@ -9,7 +9,15 @@ Short answers to the questions people ask most. Each links to the page with the 
 
 ## What is Infill?
 
-Infill is a CAD workbench for 3D printing that your AI agent drives. You describe a part, the agent models it as parametric CAD, and Infill builds it, checks that it prints and fits, and shows every version in your browser. See the [Introduction](/docs).
+Infill lets you design your own 3D prints by describing them. You say what you want, an AI agent builds the design as exact, adjustable CAD, and Infill checks that it prints and fits and shows every version in your browser. See the [Introduction](/docs).
+
+## What is an AI agent, and which one do I need?
+
+An AI agent is an AI assistant that can use tools and carry out a task, not only answer questions. Infill needs one to do the designing. Claude, Claude Code, Codex, Cursor and others work; if you're new to this, the Claude app is the simplest. See [Connect your agent](/docs/connect-your-agent).
+
+## What is MCP?
+
+MCP (Model Context Protocol) is the standard that lets an AI agent use outside tools. Infill offers its tools to your agent through it. You only deal with it once, when you give your agent Infill's address during setup.
 
 ## Do I need to know CAD?
 
@@ -17,7 +25,7 @@ No. You describe the part in words, point at faces to say what to change, and dr
 
 ## Do I need my own AI agent?
 
-Yes, for now. Infill connects to an agent you already use, such as Claude Code, Codex or Cursor, as an MCP server. It has no built-in agent yet. See [Connect your agent](/docs/connect-your-agent).
+Yes, for now. Infill has no built-in agent yet, so you connect one from another company, such as Claude, Codex or Cursor. Many of them need a paid plan with that company. See [Connect your agent](/docs/connect-your-agent).
 
 ## Which agents work with Infill?
 
