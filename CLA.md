@@ -2,7 +2,7 @@
 
 Thank you for contributing to Infill. This agreement explains the rights you give us when you contribute. You keep the copyright to your work: the agreement only gives us a license to it, so we can include it in Infill and keep offering Infill under other licenses too, for example to companies that can't use the AGPL.
 
-"We" and "us" means Florian Reifschneider, who maintains Infill, and anyone they transfer the Infill project to, such as a company that runs it. "You" means the person who agrees to this agreement.
+"We" and "us" means August Fog Studios LLC, the company that maintains Infill, and anyone it transfers the Infill project to. "You" means the person who agrees to this agreement.
 
 ## 1. Definitions
 
