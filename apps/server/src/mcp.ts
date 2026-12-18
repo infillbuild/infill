@@ -136,21 +136,17 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
 
     tool(
         "create_project",
-        "Create a project and build it. Returns its id: pass it as `project` to the other tools. The browser doesn't open it: give the user the viewer link. Include checks for durable design constraints. Pass `model` to start from your own model.py; otherwise a small starter model is used.",
-        {
-            name: z.string().describe("Human-readable project name, e.g. 'Pipe bracket 32 mm'."),
-            model: z.string().optional().describe("Full contents of model.py."),
-            checks: z.string().optional().describe('Python checks.py source for lasting constraints. See docs(topic="checks") for examples.'),
-        },
-        async ({ name, model, checks }, call) => {
-            const project = await ws.createProject(user, name, model, checks);
+        "Create an empty project and return its id at once: pass it as `project` to the other tools. Nothing is built yet. Give the user the viewer link (the browser doesn't open it), then write model.py with create (and checks.py for durable design constraints) and build.",
+        { name: z.string().describe("Human-readable project name, e.g. 'Pipe bracket 32 mm'.") },
+        async ({ name }, call) => {
+            const project = await ws.createProject(user, name);
             call.touch(project.id);
             await ws.activity(user, project.id, "create_project", name);
-            const outcome = await ws.build(user, project.id, model ? "Initial model" : "Starter model", "agent");
-            if (outcome.version?.requirements && (outcome.version.requirements.items.length || outcome.version.requirements.changes?.length))
-                call.report(outcome.version.requirements);
-            const text = `Created project "${project.name}" (id: ${project.id}). Viewer: ${viewerUrl(project.id)}\nRevision: 0\n\n${formatBuild(outcome)}`;
-            return withRender(text, project.id, outcome);
+            return [
+                `Created project "${project.name}" (id: ${project.id}). Viewer: ${viewerUrl(project.id)}`,
+                "Revision: 0",
+                "model.py holds a small starter model and nothing is built yet. Replace it with create, add checks.py for lasting constraints, then build.",
+            ].join("\n");
         },
     );
 

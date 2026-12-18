@@ -72,6 +72,15 @@ async function rest(method: string, route: string, body?: unknown, headers: Reco
     return { status: res.status, json };
 }
 
+/** Starts a project as an agent does: create it (nothing builds), write its files, build. Sets `project`; the build's text. */
+async function start(name: string, files: Record<string, string>, expect: Expect = {}, summary = "First version"): Promise<string> {
+    const created = await call("create_project", { name }, { images: 0, includes: ["Revision: 0", "Viewer:", "nothing is built yet"] });
+    project = created.match(/\(id: ([^)]+)\)/)?.[1] ?? "";
+    let revision = 0;
+    for (const [path, file_text] of Object.entries(files)) await call("create", { path, file_text, revision: revision++ });
+    return call("build", { summary }, expect);
+}
+
 function check(label: string, ok: boolean, detail: unknown = ""): void {
     if (!ok) failures++;
     console.log(`\n── ${label} ${ok ? "✓" : `✗ ${typeof detail === "string" ? detail : JSON.stringify(detail).slice(0, 400)}`}`);
@@ -97,20 +106,20 @@ check("instructions reach a 2025-era client", instructions.length > 0);
 check("instructions drop the z = 0 rule", !instructions.includes("sit on z = 0") && instructions.includes("print_down"));
 
 // M1 flow
-const created = await call(
-    "create_project",
-    { name: "Smoke test bracket", model: bracket },
-    { images: 1, includes: ["Build OK → v1", "Bracket ×1: print_down -Z"] },
-);
+const created = await call("create_project", { name: "Smoke test bracket" }, { images: 0, includes: ["Revision: 0", "nothing is built yet"] });
 const projectId = created.match(/\(id: ([^)]+)\)/)?.[1] ?? "";
 project = projectId;
+await call("get_project", {}, { includes: ["Smoke test bracket", "No successful build yet."] });
+await call("list_projects", {}, { includes: ["Smoke test bracket (id: " + projectId + ") · no build yet"] });
+await call("create", { revision: 0, file_text: bracket });
+await call("build", { summary: "First version" }, { images: 1, includes: ["Build OK → v1", "Bracket ×1: print_down -Z"] });
 await call("view", { view_range: [1, 12] }, { excludes: ["since_last"] });
 await call("view", { project: undefined }, { error: true, includes: ["project"] });
 await call("get_project", {}, { includes: ["Smoke test bracket", "Viewer:", "model.py", "v1"] });
-await call("str_replace", { revision: 0, old_str: 'height = param("height", 15.0', new_str: 'height = param("height", 18.0' });
+await call("str_replace", { revision: 1, old_str: 'height = param("height", 15.0', new_str: 'height = param("height", 18.0' });
 await call("build", { summary: "Taller bracket (18 mm)" }, { images: 1, includes: ["v2", "thinnest wall"] });
 await call("build", { summary: "Nothing changed", render: false }, { images: 0, includes: ["No changes since v2"] });
-await call("str_replace", { revision: 1, old_str: "fillet(tips", new_str: "fillet(tipz" });
+await call("str_replace", { revision: 2, old_str: "fillet(tips", new_str: "fillet(tipz" });
 await call("build", { summary: "Broken on purpose" }, { images: 0, includes: ["NameError", "line 46"] });
 const brokenDetail = (await rest("GET", `/api/projects/${projectId}`)).json;
 check(
@@ -118,13 +127,13 @@ check(
     brokenDetail.build?.state === "failed" && brokenDetail.build.error?.type === "NameError" && brokenDetail.latestVersion === 2,
     brokenDetail.build,
 );
-await call("undo_edit", { revision: 2 });
-await call("str_replace", { revision: 3, old_str: "does-not-exist", new_str: "x" }, { error: true });
+await call("undo_edit", { revision: 3 });
+await call("str_replace", { revision: 4, old_str: "does-not-exist", new_str: "x" }, { error: true });
 await call("list_versions", {}, { includes: ["v2", "v1"] });
 await call("list_versions", { before: 2 }, { includes: ["v1"], excludes: ["v2"] });
 const timeline = (await rest("GET", `/api/projects/${projectId}/versions?before=2`)).json;
 check("timeline pages omit source and build payloads", timeline.length === 1 && timeline[0].seq === 1 && !timeline[0].parts && !timeline[0].files, timeline);
-await call("view", { view_range: [1, 1] }, { includes: ["Revision: 3"] });
+await call("view", { view_range: [1, 1] }, { includes: ["Revision: 4"] });
 {
     const exported = await call("export", { format: "3mf" }, { includes: [".3mf", "/api/exports/"] });
     // Fetched at the address this test reaches the server by: the link names the public URL, which may not resolve here.
@@ -200,14 +209,14 @@ const stale = await rest("PATCH", `/api/projects/${projectId}/files`, {
     files: [{ path: "model.py", content: source, base: source }],
 });
 check("stale save is refused (409)", stale.status === 409 && stale.json?.code === "conflict" && stale.json?.conflict?.path === "model.py", stale.json);
-await call("list_versions", {}, { includes: ["since_last", "edited model.py line", "+ screw_d = 3.5", "built working revision 5 → v4", "v4 · user"] });
+await call("list_versions", {}, { includes: ["since_last", "edited model.py line", "+ screw_d = 3.5", "built working revision 6 → v4", "v4 · user"] });
 
 // M3: while the agent has unbuilt edits, the browser says so, and the user's next edit takes over.
 await call("changes_since", {}, { includes: ["edited model.py"] });
 await call("changes_since", {}, { includes: ["edited model.py"] });
-await call("create", { revision: 4, file_text: "stale" }, { error: true, includes: ["Stale revision"] });
-await call("undo_edit", { revision: 5 }, { error: true, includes: ["No edits"] });
-await call("str_replace", { revision: 5, old_str: "head_d = 6.6", new_str: "head_d = 6.8" });
+await call("create", { revision: 5, file_text: "stale" }, { error: true, includes: ["Stale revision"] });
+await call("undo_edit", { revision: 6 }, { error: true, includes: ["No edits"] });
+await call("str_replace", { revision: 6, old_str: "head_d = 6.6", new_str: "head_d = 6.8" });
 const midChange = (await rest("GET", `/api/projects/${projectId}`)).json;
 check("agent edit shows as mid-change", midChange.agentEdits?.paths?.includes("model.py"), midChange.agentEdits);
 const slider = await rest("POST", `/api/projects/${projectId}/params`, { name: "wall", value: 3.6 });
@@ -223,21 +232,19 @@ await call("view", { view_range: [13, 13] }, { includes: ["since_last", "reverte
 
 const example = instructions.match(/from infill import check\ncheck\.width\(.*\)/)?.[0];
 if (!example) throw new Error("Missing standalone check in MCP instructions");
-const boxed = await call(
-    "create_project",
+await start(
+    "Smoke test box",
     {
-        name: "Smoke test box",
-        model: box,
-        checks: example + "\n@check('Solid lid')\ndef solid(design):\n    check.equal(len(design.parts['Lid'].solids()), 1)",
+        "model.py": box,
+        "checks.py": example + "\n@check('Solid lid')\ndef solid(design):\n    check.equal(len(design.parts['Lid'].solids()), 1)",
     },
     { images: 1, includes: ["Box", "Lid", "2/2 passed"] },
 );
-project = boxed.match(/\(id: ([^)]+)\)/)?.[1] ?? "";
 await call("compare_versions", {}, { error: true, includes: ["second version"] });
 await call("list_checks", {}, { includes: ["Solid lid", "2/2 passed", "Fits shelf"] });
 const initial = (await rest("GET", `/api/projects/${project}`)).json;
 check("handshake example is visually editable", initial.requirements.items[0].source.expression === example.split("\n")[1]);
-await call("str_replace", { revision: 0, old_str: 'param("length", 80.0', new_str: 'param("length", 130.0' });
+await call("str_replace", { revision: 2, old_str: 'param("length", 80.0', new_str: 'param("length", 130.0' });
 await call("list_checks", {}, { includes: ["Unbuilt changes in model.py", "v1"] });
 const pending = await client.callTool({ name: "list_checks", arguments: { project } });
 check(
@@ -257,7 +264,7 @@ check(
 await call("compare_versions", { from_version: 2, to_version: 2 }, { error: true, includes: ["different versions"] });
 await call("compare_versions", { to_version: 999 }, { error: true, includes: ["No version"] });
 await call("list_checks", { version: 1 }, { includes: ["2/2 passed"], excludes: ["Unbuilt"] });
-await call("str_replace", { revision: 1, old_str: 'param("length", 130.0', new_str: 'param("length", 80.0' });
+await call("str_replace", { revision: 3, old_str: 'param("length", 130.0', new_str: 'param("length", 80.0' });
 await call("build", { summary: "Fits shelf", render: false }, { includes: ["2/2 passed"], excludes: ["regression from"] });
 await call("compare_versions", { from_version: 1, to_version: 3 }, { images: 0, includes: ["No tracked changes"], excludes: ["Regression"] });
 await call(
@@ -275,9 +282,9 @@ await call("render", { overhangs: true, views: ["iso"] }, { images: 1 });
 await call("list_projects", {});
 
 // Assemblies: parts, instances, joints and plates.
-const hinged = await call(
-    "create_project",
-    { name: "Smoke test hinged box", model: hingeBox },
+await start(
+    "Smoke test hinged box",
+    { "model.py": hingeBox },
     {
         images: 2,
         includes: [
@@ -298,8 +305,7 @@ const hinged = await call(
         excludes: ["PROBLEMS", "older part(shape"],
     },
 );
-const hingedId = hinged.match(/\(id: ([^)]+)\)/)?.[1] ?? "";
-project = hingedId;
+const hingedId = project;
 await call("render", { layout: "plates", overhangs: true }, { images: 1, includes: ["plate 1 of 1", "in print orientation", "overhangs in red"] });
 await call("render", { layout: "assembled", views: ["iso"], labels: true }, { images: 1, includes: ["assembled"] });
 await call("render", { layout: "plates", zoom: 2, views: ["top"] }, { images: 1, includes: ["zoom 2×"] });
@@ -328,7 +334,7 @@ check(
     hingedDetail.versions?.[0]?.joints,
 );
 // Flip the hinge axis: the lid now swings into the box. A collision inside the range is a problem, with a hint.
-await call("str_replace", { revision: 0, old_str: "Axis((0, AX_Y, AX_Z), (-1, 0, 0))", new_str: "Axis((0, AX_Y, AX_Z), (1, 0, 0))" });
+await call("str_replace", { revision: 1, old_str: "Axis((0, AX_Y, AX_Z), (-1, 0, 0))", new_str: "Axis((0, AX_Y, AX_Z), (1, 0, 0))" });
 await call(
     "build",
     { summary: "Hinge axis flipped (wrong)", render: false },
@@ -336,7 +342,7 @@ await call(
         includes: ["PROBLEMS: 1 problem", "Lid collides with Box at 5°", "moves toward -Z (down)", "try range=(0, -110)"],
     },
 );
-await call("undo_edit", { revision: 1 });
+await call("undo_edit", { revision: 2 });
 await call("build", { summary: "Hinge axis restored", render: false }, { includes: ["swings freely from 0° to 110°"], excludes: ["PROBLEMS"] });
 // Picking another printer for a project rebuilds it, so its plates follow the build volume.
 const startProfile = (await rest("GET", `/api/projects/${hingedId}`)).json.profile;
@@ -365,9 +371,8 @@ def model():
     peg = infill.Part("Peg", Box(20, 20, 20, align=(Align.CENTER, Align.CENTER, Align.MIN)).moved(Location((150, 0, 0))), print_down="-Z")
     return infill.Assembly("Tray and peg", [tray, peg])
 `;
-const trayed = await call("create_project", { name: "Smoke test tray", model: trayModel }, { includes: ["Tray", "Peg"] });
-const trayId = trayed.match(/\(id: ([^)]+)\)/)?.[1] ?? "";
-project = trayId;
+await start("Smoke test tray", { "model.py": trayModel }, { includes: ["Tray", "Peg"] });
+const trayId = project;
 /** Switches the project's printer and waits for the rebuild; the latest version. */
 async function switchPrinter(id: string, printerId: string): Promise<any> {
     const before = (await rest("GET", `/api/projects/${id}`)).json;
@@ -397,9 +402,9 @@ const assembled = await rest("POST", `/api/projects/${trayId}/exports`, { format
 check("…and the assembled STEP leaves nothing off", assembled.status === 201 && assembled.json.tooBig?.length === 0, assembled.json);
 
 // The converted sliding-lid example: a flat fit, judged against clearance("sliding").
-await call(
-    "create_project",
-    { name: "Smoke test sliding lid", model: slideBox },
+await start(
+    "Smoke test sliding lid",
+    { "model.py": slideBox },
     {
         images: 1,
         includes: ["Lid ↔ Box (sliding): flat gap 0.20 mm (sliding expects 0.20 ✓)", "OK ·"],
@@ -409,13 +414,12 @@ await call(
 // A reference part: the sensor the cradle is for. It is in the assembly, its joints and the picture, and in nothing
 // about printing: no print checks, no plate, no export, and the design checks measure the cradle alone.
 {
-    const cradled = await call(
-        "create_project",
+    await start(
+        "Smoke test sensor cradle",
         {
-            name: "Smoke test sensor cradle",
-            model: sensorCradle,
+            "model.py": sensorCradle,
             // The sensor stands 25 mm tall in a 13 mm cradle.
-            checks: 'from infill import check\ncheck.height(max=15, description="Stays low", key="low")\ncheck.no_supports(key="supports")\n',
+            "checks.py": 'from infill import check\ncheck.height(max=15, description="Stays low", key="low")\ncheck.no_supports(key="supports")\n',
         },
         {
             images: 1,
@@ -432,7 +436,6 @@ await call(
             excludes: ["Sensor ×1: print_down"],
         },
     );
-    project = cradled.match(/\(id: ([^)]+)\)/)?.[1] ?? "";
     await call("get_project", {}, { includes: ["Cradle ×1: print_down -Z", "Reference parts (not printed", "- Sensor ×1"] });
     const detail = (await rest("GET", `/api/projects/${project}`)).json;
     const v1 = detail.versions?.[0];
@@ -462,15 +465,15 @@ await call(
     await call("export", { format: "stl", parts: ["Sensor"] }, { error: true, includes: ["reference parts aren't printed"] });
     await call("render", { views: ["iso", "front"], section: { axis: "x", offset: 0 }, labels: true }, { images: 1 });
     // A cup too tight for the sensor: the overlap is a problem, as between two printed parts.
-    await call("str_replace", { revision: 0, old_str: "inner_r = puck_d / 2 + gap", new_str: "inner_r = puck_d / 2 - 0.5" });
+    await call("str_replace", { revision: 2, old_str: "inner_r = puck_d / 2 + gap", new_str: "inner_r = puck_d / 2 - 0.5" });
     await call(
         "build",
         { summary: "Cup too tight" },
         { images: 1, includes: ["PROBLEMS", "Sensor is a reference part: Cradle has to make room for it", "the parts overlap by"] },
     );
     // The sensor as a printed part instead: the comparison says it joined the print.
-    await call("undo_edit", { revision: 1 });
-    await call("str_replace", { revision: 2, old_str: 'infill.ReferencePart("Sensor", sensor_shape())', new_str: 'infill.Part("Sensor", sensor_shape())' });
+    await call("undo_edit", { revision: 3 });
+    await call("str_replace", { revision: 4, old_str: 'infill.ReferencePart("Sensor", sensor_shape())', new_str: 'infill.Part("Sensor", sensor_shape())' });
     await call(
         "build",
         { summary: "Print the sensor too", render: false },
@@ -481,12 +484,11 @@ await call(
     // there is nothing to export.
     const onPlate = "on_plate = (Align.CENTER, Align.CENTER, Align.MIN)";
     const shelfOnly = `from build123d import *\nimport infill\n\ndef model():\n    return infill.ReferencePart("Shelf", Box(300, 200, 18))\n`;
-    const shelved = await call(
-        "create_project",
-        { name: "Smoke test shelf", model: shelfOnly, checks: 'from infill import check\ncheck.height("Shelf", max=20, key="shelf")\n' },
+    await start(
+        "Smoke test shelf",
+        { "model.py": shelfOnly, "checks.py": 'from infill import check\ncheck.height("Shelf", max=20, key="shelf")\n' },
         { images: 1, includes: ["OK · 0 parts, 1 reference part, 1 instance", "Parts: none", "Checks (v1) · 1/1 passed"] },
     );
-    project = shelved.match(/\(id: ([^)]+)\)/)?.[1] ?? "";
     await call("export", { format: "step" }, { error: true, includes: ["only reference parts"] });
     // A tray on it, and a wall beside it that is turned. The added wall is named for what it is, and a turned reference
     // part is no reason to show the plate: the tray prints as modeled.
@@ -501,7 +503,7 @@ def model():
     return infill.Assembly("Tray on a shelf", [shelf, tray, wall.at(Pos(-155, 0, 9) * Rot(0, 0, 90))],
                            joints=[infill.Joint(tray, shelf, "rest")])
 `;
-    await call("create", { revision: 0, file_text: trayOnShelf });
+    await call("create", { revision: 2, file_text: trayOnShelf });
     await call(
         "build",
         { summary: "A tray on the shelf" },
@@ -524,12 +526,8 @@ check(
     tools.map((t) => t.name),
 );
 // A script without model() is refused; the project exists anyway, to be deleted.
-const doomedText = await call(
-    "create_project",
-    { name: "Smoke test delete me", model: "from build123d import *\n\nbody = Box(10, 10, 10)\n" },
-    { includes: ["NoModelError", "Define model()"] },
-);
-const doomedId = doomedText.match(/id: ([^)]+)\)/)?.[1] ?? "";
+await start("Smoke test delete me", { "model.py": "from build123d import *\n\nbody = Box(10, 10, 10)\n" }, { includes: ["NoModelError", "Define model()"] });
+const doomedId = project;
 const deleted = await rest("DELETE", `/api/projects/${doomedId}`);
 check("DELETE /api/projects/:id is 204", deleted.status === 204 && deleted.json === null, deleted);
 const again = await rest("DELETE", `/api/projects/${doomedId}`);
