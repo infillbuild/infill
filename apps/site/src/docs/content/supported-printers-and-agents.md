@@ -38,9 +38,9 @@ Each project has its own printer and material. Change them from the printer cont
 
 ## Agents
 
-Infill has setup instructions for Claude Code, Codex, Cursor, VS Code with GitHub Copilot, Gemini CLI, OpenCode, Pi, and Claude on claude.ai and the desktop app. Any other client works if it supports remote MCP servers over streamable HTTP with OAuth sign-in. See [Connect your agent](/docs/connect-your-agent).
+Infill has setup instructions for Claude, ChatGPT, Claude Code, Codex, Cursor, VS Code with GitHub Copilot, Gemini CLI, OpenCode and Pi. Any other agent or chat app works if it supports remote MCP servers over streamable HTTP with OAuth sign-in. See [Connect your agent](/docs/connect-your-agent).
 
-Infill does not include an agent of its own yet. You bring one, and its usage is billed by its provider, not by Infill.
+You bring your own agent. Its usage is billed by its provider, not by Infill.
 
 ## Browsers
 

@@ -217,7 +217,7 @@ Infill is a hosted CAD workbench for 3D printing at ${SITE_URL}. You connect an 
 ## Today
 
 - Printer profiles cover Bambu Lab printers, and one-click sending to a slicer works with Bambu Studio.
-- A built-in agent isn't available yet, so you need your own.
+- You bring your own agent: any MCP client, such as Claude, ChatGPT, Codex or Cursor.
 
 ## Price and limits
 

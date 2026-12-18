@@ -9,7 +9,7 @@ This guide takes you from a new account to a part ready to print. Plan about fif
 ## What you need
 
 - A computer with a web browser.
-- An AI agent: an AI assistant that can use tools. If you already use Claude Code, Codex or Cursor, use that. If you don't know what to pick, read [Which agent should I use?](/docs/connect-your-agent#which-agent-should-i-use) first.
+- An AI agent that supports MCP. Claude, ChatGPT, Codex, Claude Code, Cursor, VS Code with GitHub Copilot and Gemini CLI all work. Use the one you already have; see [Which agents work](/docs/connect-your-agent#which-agents-work).
 
 ## 1. Sign in
 
@@ -17,19 +17,19 @@ Go to [infill.build](https://infill.build) and choose **Start making**. Sign in 
 
 ## 2. Connect your agent
 
-Your agent needs to know that Infill exists and be allowed to use your account. You do this once, by giving it Infill's address:
+Add Infill to your agent as an MCP server. You do this once, with this address:
 
 ```text
 {{mcp_url}}
 ```
 
-How you enter it depends on the agent. In Claude Code, for example, you run one command in your terminal:
+Where you enter it depends on the agent. In Claude or ChatGPT you add it as a custom connector in the app; in Claude Code it's one command:
 
 ```bash
 claude mcp add --transport http infill {{mcp_url}}
 ```
 
-[Connect your agent](/docs/connect-your-agent) has the steps for every agent, including ones that need no terminal.
+[Connect your agent](/docs/connect-your-agent) has the exact steps for each agent.
 
 The first time the agent uses Infill, your browser opens and asks you to sign in and approve the connection. After that it stays connected.
 
