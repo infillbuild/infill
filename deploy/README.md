@@ -1,6 +1,6 @@
 # Deploying Infill
 
-One app container on a host with Docker, behind a reverse proxy, with geometry workers in E2B's sandboxes. `docs/hosting.md` says why.
+One app container on a host with Docker, behind a reverse proxy, with geometry workers in E2B's sandboxes. `docs/architecture.md` (Local and infill.build) says why.
 
 ## Set up a server
 

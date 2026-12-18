@@ -66,7 +66,7 @@ Browser ◀──WebSocket─────┘ live events, meshes
 
 - **Optional code workspace.** Select Code beside Share (⌘E) to open a resizable editor below the model. Create files with nested paths like `components/sizes.py` and import them from `model.py`. Save (⌘S) writes all edits together. Build (⌘Enter) saves and runs them. Compare changes against the last build or search across files (⌘⇧F).
 - **Only you can delete a project.** Use the ⋯ menu on a project card (or the project name in the editor); a confirmation lists what goes (all versions, code, links). Exported files stay. Agents have no delete tool, and an agent that still has a deleted project open gets a clear error.
-- **Model scripts are plain build123d** plus a `model()` function that says what gets printed and how it fits together ([design](docs/design-parts-assemblies-plates.md)):
+- **Model scripts are plain build123d** plus a `model()` function that says what gets printed and how it fits together:
 
     ```python
     from build123d import *
@@ -96,10 +96,8 @@ Browser ◀──WebSocket─────┘ live events, meshes
 
 How to use Infill is at [infill.build/docs](https://infill.build/docs). How it's built:
 
-- [docs/concept-brief.md](docs/concept-brief.md): what Infill is for, and the principles behind it
-- [docs/architecture.md](docs/architecture.md): the components, the MCP tool API, links, and implementation notes
-- [docs/design-parts-assemblies-plates.md](docs/design-parts-assemblies-plates.md): the model API (parts, instances, joints, plates)
-- [docs/hosting.md](docs/hosting.md): how Infill is hosted, the decisions behind it, and what's left
+- [docs/architecture.md](docs/architecture.md): the components, the project model, the MCP tool API, links, implementation notes, and what's planned
+- [docs/checks.md](docs/checks.md): design checks, for people and for agents
 - [deploy/README.md](deploy/README.md): deploying and operating infill.build
 
 ## Repository layout
@@ -115,7 +113,7 @@ packages/emails   the account emails, as React Email templates
 worker/           Python geometry worker + `infill` helper library
 examples/         example projects (npm run examples loads them)
 deploy/           the production image, compose file, deploy and backup scripts
-docs/             concept brief, architecture, hosting
+docs/             architecture and design checks
 ```
 
 ## Development

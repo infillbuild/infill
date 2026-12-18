@@ -86,8 +86,8 @@ function check(label: string, ok: boolean, detail: unknown = ""): void {
     console.log(`\n── ${label} ${ok ? "✓" : `✗ ${typeof detail === "string" ? detail : JSON.stringify(detail).slice(0, 400)}`}`);
 }
 
-// The M0 spike's parts (a bracket; a box with its lid beside it), an agent-written hinged box from the syntax experiment
-// (joints, spares, print orientation) and the sliding-lid example.
+// The fixtures (a bracket; a box with its lid beside it; a hinged box with joints, spares and print orientation) and the
+// sliding-lid example.
 const fixtures = path.join(root, "apps/server/scripts/fixtures");
 const bracket = fs.readFileSync(path.join(fixtures, "bracket.py"), "utf8");
 const box = fs.readFileSync(path.join(fixtures, "box_and_lid.py"), "utf8");

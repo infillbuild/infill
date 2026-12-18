@@ -1,4 +1,4 @@
-# What every change has to pass (step 5 of docs/hosting.md). Actions are pinned to commits of releases at least a week
+# What every change has to pass. Actions are pinned to commits of releases at least a week
 # old, like npm's min-release-age.
 #
 # A push to main usually brings code a pull request already tested: a squash merge onto a main that hasn't moved since has
@@ -11,7 +11,7 @@ on:
     pull_request:
     push:
         branches: [main]
-    # The worker isolation test in gVisor, the fallback to E2B (docs/hosting.md), once a week and by hand.
+    # The worker isolation test in gVisor, the fallback to E2B (docs/architecture.md), once a week and by hand.
     schedule:
         - cron: "17 5 * * 1"
     workflow_dispatch:
@@ -170,7 +170,7 @@ jobs:
             - run: npm run worker:image
             - name: Isolation in containers
               run: npm run isolation -- --sandbox docker
-            # gVisor (runsc) as the container runtime, the fallback to E2B (docs/hosting.md): weekly, by hand, and on pull
+            # gVisor (runsc) as the container runtime, the fallback to E2B (docs/architecture.md): weekly, by hand, and on pull
             # requests that touch the worker or its sandbox.
             - name: Install gVisor
               if: needs.checks.outputs.gvisor == 'true'

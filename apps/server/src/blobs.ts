@@ -2,7 +2,7 @@
 // exports ("exports/<project>/<token>/<name>"). They are most of the data and only ever written whole, read whole and
 // deleted, so they live outside the database, which stays small and quick to back up. Behind one interface, so where
 // they live is a setting: a folder (FsBlobStore) for now, object storage once there's more than one app server
-// (docs/hosting.md).
+// (docs/architecture.md, under Planned).
 import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
