@@ -1,6 +1,6 @@
 // Where a geometry worker runs: on this machine (directly, in macOS's sandbox or in a container) or in a hosted sandbox
 // (e2b.ts). Agent-written code only runs in the worker, so this is the security boundary; worker/src/infill_worker/guard.py
-// only turns what it blocks into clear errors. docs/hosting.md (step 3) compares the options.
+// only turns what it blocks into clear errors. docs/architecture.md (under Geometry client) lists the options.
 import { execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";

@@ -2,9 +2,7 @@ import type { ReactNode } from "react";
 import logo from "./assets/logo.svg?url";
 import { ButtonLink, Frame, GitHubIcon, Sheet, TextLink } from "./components";
 import { LETTERS, LETTERS_VIEWBOX } from "./logotype";
-
-/** Infill's source, linked from the header and footer like most open source products. */
-const REPO_URL = "https://github.com/infillbuild/infill";
+import { REPO_URL } from "./site-url";
 
 /** Where the app is: same origin for now, so "Sign in" and "Start making" are plain links to its pages. */
 export const APP_URL = "/projects";

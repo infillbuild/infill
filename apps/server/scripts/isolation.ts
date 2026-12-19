@@ -1,4 +1,4 @@
-// Isolation test (step 3 of docs/hosting.md): what agent-written code can't do in a geometry worker, per sandbox; that
+// Isolation test: what agent-written code can't do in a geometry worker, per sandbox; that
 // one project's slow build doesn't hold up another's; and build and preview times per sandbox.
 //   npx tsx apps/server/scripts/isolation.ts [--sandbox off|macos|docker|e2b ...]   (default: every one available here)
 //

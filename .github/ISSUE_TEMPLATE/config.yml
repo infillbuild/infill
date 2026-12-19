@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+    - name: Docs
+      url: https://infill.build/docs
+      about: How to connect your agent and use Infill
+    - name: Report a security problem
+      url: https://github.com/infillbuild/infill/security/advisories/new
+      about: Privately, not as a public issue

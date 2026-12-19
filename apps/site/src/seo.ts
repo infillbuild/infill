@@ -2,7 +2,7 @@
 // needs a browser or a renderer, so it can go in any bundle.
 
 import { DOC_GROUPS, DOCS, DOCS_HOME, docMarkdown, questions, type Doc } from "./docs/pages";
-import { SITE_URL } from "./site-url";
+import { REPO_URL, SITE_URL } from "./site-url";
 
 export { SITE_URL };
 
@@ -81,7 +81,14 @@ export function structuredData() {
     const data = {
         "@context": "https://schema.org",
         "@graph": [
-            { "@type": "Organization", "@id": organization, name: "Infill", url: SITE_URL, logo: `${SITE_URL}/logo.svg` },
+            {
+                "@type": "Organization",
+                "@id": organization,
+                name: "Infill",
+                url: SITE_URL,
+                logo: `${SITE_URL}/logo.svg`,
+                sameAs: [REPO_URL],
+            },
             {
                 "@type": "WebSite",
                 "@id": `${SITE_URL}/#website`,
@@ -99,6 +106,7 @@ export function structuredData() {
                 operatingSystem: "Web browser",
                 description: PAGES.landing.description,
                 image: `${SITE_URL}/og/landing.png`,
+                license: "https://www.gnu.org/licenses/agpl-3.0.html",
                 publisher: { "@id": organization },
             },
         ],

@@ -4,6 +4,12 @@
     "version": "0.1.0",
     "license": "AGPL-3.0-only",
     "description": "Agent-driven CAD workbench for 3D printing",
+    "homepage": "https://infill.build",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/infillbuild/infill.git"
+    },
+    "bugs": "https://github.com/infillbuild/infill/issues",
     "type": "module",
     "workspaces": [
         "packages/*",

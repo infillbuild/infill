@@ -11,7 +11,7 @@
     claude mcp add --transport http infill https://infill.build/mcp
     ```
 
-    Any other MCP client works too: add `https://infill.build/mcp` as a remote (streamable HTTP) server. The first time, your agent opens the browser for you to sign in. The landing page has the setup for Codex, Cursor, VS Code, Gemini CLI and others.
+    Any other MCP client works too: add `https://infill.build/mcp` as a remote (streamable HTTP) server. The first time, your agent opens the browser for you to sign in. [Connect your agent](https://infill.build/docs/connect-your-agent) has the setup for Claude, ChatGPT, Codex, Cursor, VS Code, Gemini CLI and others.
 
 3. Ask it something like _"Design a wall bracket for a 32 mm pipe with two M3 screws."_ Your agent gives you the link to the project; open it to watch it build, point at faces, drag parameters, and export when it's ready.
 
@@ -66,7 +66,7 @@ Browser ◀──WebSocket─────┘ live events, meshes
 
 - **Optional code workspace.** Select Code beside Share (⌘E) to open a resizable editor below the model. Create files with nested paths like `components/sizes.py` and import them from `model.py`. Save (⌘S) writes all edits together. Build (⌘Enter) saves and runs them. Compare changes against the last build or search across files (⌘⇧F).
 - **Only you can delete a project.** Use the ⋯ menu on a project card (or the project name in the editor); a confirmation lists what goes (all versions, code, links). Exported files stay. Agents have no delete tool, and an agent that still has a deleted project open gets a clear error.
-- **Model scripts are plain build123d** plus a `model()` function that says what gets printed and how it fits together ([design](docs/design-parts-assemblies-plates.md)):
+- **Model scripts are plain build123d** plus a `model()` function that says what gets printed and how it fits together:
 
     ```python
     from build123d import *
@@ -94,10 +94,10 @@ Browser ◀──WebSocket─────┘ live events, meshes
 
 ## Docs
 
-- [docs/concept-brief.md](docs/concept-brief.md): what Infill is for, and the principles behind it
-- [docs/architecture.md](docs/architecture.md): the components, the MCP tool API, links, and implementation notes
-- [docs/design-parts-assemblies-plates.md](docs/design-parts-assemblies-plates.md): the model API (parts, instances, joints, plates)
-- [docs/hosting.md](docs/hosting.md): how Infill is hosted, the decisions behind it, and what's left
+How to use Infill is at [infill.build/docs](https://infill.build/docs). How it's built:
+
+- [docs/architecture.md](docs/architecture.md): the components, the project model, the MCP tool API, links, implementation notes, and what's planned
+- [docs/checks.md](docs/checks.md): design checks, for people and for agents
 - [deploy/README.md](deploy/README.md): deploying and operating infill.build
 
 ## Repository layout
@@ -105,12 +105,15 @@ Browser ◀──WebSocket─────┘ live events, meshes
 ```
 apps/server       Fastify server: MCP endpoint, REST API, WebSocket events, SQLite store, worker manager
 apps/web          TanStack Start app: React, TanStack Router + Query, Tailwind, shadcn/ui on Radix (add components with npx shadcn add <name> in apps/web)
+apps/site         the public website: landing page, docs (Markdown in src/docs/content) and legal pages
 packages/scene    shared three.js scene: browser viewport and headless agent renders
 packages/schemas  Zod schemas and shared types
+packages/ui       design system shared by the website and the app: theme and components
+packages/emails   the account emails, as React Email templates
 worker/           Python geometry worker + `infill` helper library
 examples/         example projects (npm run examples loads them)
 deploy/           the production image, compose file, deploy and backup scripts
-docs/             concept brief, architecture, hosting
+docs/             architecture and design checks
 ```
 
 ## Development
@@ -128,7 +131,7 @@ Open http://localhost:7777 and connect your agent to it:
 claude mcp add --transport http infill-dev http://localhost:7777/mcp
 ```
 
-The first start downloads the Python geometry stack (build123d + OpenCASCADE, about 100 MB), so the first build can take a minute. `npm run examples` loads three example projects.
+The first start downloads the Python geometry stack (build123d + OpenCASCADE, about 100 MB), so the first build can take a minute. `npm run examples` loads four example projects.
 
 Running locally differs from infill.build in a few defaults, all set by the variables below:
 
@@ -190,6 +193,10 @@ The server takes its settings from environment variables. `npm run dev` and `npm
 | `INFILL_CHROME`                                      | installed Google Chrome                                 | Chrome/Chromium binary for agent renders                                                                                                       |
 | `INFILL_DEBUG_WORKER`                                | unset                                                   | Print worker stderr                                                                                                                            |
 | `INFILL_WEB_DIST`                                    | `apps/web/dist`                                         | Built web app to serve (e.g. a test build next to a running server)                                                                            |
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says how to set up, what to run before a pull request, and how the CLA works. Report security problems privately, as [SECURITY.md](SECURITY.md) describes.
 
 ## License
 
