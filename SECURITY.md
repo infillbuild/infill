@@ -18,6 +18,6 @@ Say what you found, how to reproduce it, and what someone could do with it. We'l
 
 ## Testing
 
-Test on a server you run yourself (the README's [Development](README.md#development) section), or on infill.build with your own account and your own projects only. Don't access other people's data, and don't run anything meant to slow down or take down infill.build.
+Test on a server you run yourself ([docs/development.md](docs/development.md)), or on infill.build with your own account and your own projects only. Don't access other people's data, and don't run anything meant to slow down or take down infill.build.
 
 Only the latest version is supported: infill.build runs it, and fixes land on `main`.
