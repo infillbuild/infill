@@ -168,7 +168,7 @@ deploy/           the production image, compose file, deploy and backup scripts
 
 ### Running it
 
-infill.build runs one container image, built by CI from `main` and deployed by hand ([deploy/](../deploy/README.md)). For development, `npm install` and `npm run dev` from a checkout; the README lists what has to be installed first, and [uv](https://docs.astral.sh/uv/) sets up the workers' pinned Python environment on first run.
+infill.build runs one container image, built by CI from `main` and deployed by hand ([deploy/](../deploy/README.md)). For development, `npm install` and `npm run dev` from a checkout; [development.md](development.md) lists what has to be installed first, and [uv](https://docs.astral.sh/uv/) sets up the workers' pinned Python environment on first run.
 
 ## 3. Project model
 

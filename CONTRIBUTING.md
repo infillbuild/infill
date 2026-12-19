@@ -12,7 +12,7 @@ Thanks for helping. Infill is the app that runs at [infill.build](https://infill
 
 For anything larger than a fix, open an issue first and say what you have in mind, so nobody builds something that won't be merged.
 
-1. Set up as the README's [Development](README.md#development) section describes: `npm install`, then `npm run dev`. A local server needs no account and no outside services.
+1. Set up as [docs/development.md](docs/development.md) describes: `npm install`, then `npm run dev`. A local server needs no account and no outside services.
 2. Make the change on a branch of your fork. Keep a pull request to one thing.
 3. Run what CI runs:
 
@@ -35,7 +35,7 @@ For anything larger than a fix, open an issue first and say what you have in min
 
 4. Open the pull request. Say what changes for the people who use Infill and why, then how you tested it. Update the README, [docs/](docs) and the user docs in `apps/site/src/docs/content` when what they describe changes.
 
-Where things are is in the README's [Repository layout](README.md#repository-layout); how they fit together is in [docs/architecture.md](docs/architecture.md).
+Where things are is in [docs/development.md](docs/development.md#repository-layout); how they fit together is in [docs/architecture.md](docs/architecture.md).
 
 ## The CLA
 
