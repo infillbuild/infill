@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import logo from "./assets/logo.svg?url";
 import { ButtonLink, Frame, GitHubIcon, Sheet, TextLink } from "./components";
 import { LETTERS, LETTERS_VIEWBOX } from "./logotype";
-import { REPO_URL } from "./site-url";
+import { REPO_URL, X_URL } from "./site-url";
 
 /** Where the app is: same origin for now, so "Sign in" and "Start making" are plain links to its pages. */
 export const APP_URL = "/projects";
@@ -66,6 +66,9 @@ export function SiteLayout({ signedIn = false, children }: { signedIn?: boolean;
                         <TextLink href="/terms">Terms</TextLink>
                         <TextLink href={REPO_URL} external>
                             GitHub
+                        </TextLink>
+                        <TextLink href={X_URL} external>
+                            X
                         </TextLink>
                     </nav>
                 </Sheet>

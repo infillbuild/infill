@@ -2,7 +2,7 @@
 // needs a browser or a renderer, so it can go in any bundle.
 
 import { DOC_GROUPS, DOCS, DOCS_HOME, docMarkdown, questions, type Doc } from "./docs/pages";
-import { REPO_URL, SITE_URL } from "./site-url";
+import { REPO_URL, SITE_URL, X_URL } from "./site-url";
 
 export { SITE_URL };
 
@@ -87,7 +87,7 @@ export function structuredData() {
                 name: "Infill",
                 url: SITE_URL,
                 logo: `${SITE_URL}/logo.svg`,
-                sameAs: [REPO_URL],
+                sameAs: [REPO_URL, X_URL],
             },
             {
                 "@type": "WebSite",
