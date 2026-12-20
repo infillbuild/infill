@@ -65,18 +65,52 @@ export function recordedResult(content: Content[]): string {
     );
 }
 
+/**
+ * What clients show for each tool and how they treat it (the MCP tool annotations; connector directories require them):
+ * - "reads" changes nothing;
+ * - "adds" makes something new and leaves what is there as it was (a project, a version, an export link);
+ * - "changes" replaces or removes what is there: the working files. Saved versions stay, and no tool deletes a project.
+ */
+const TOOLS = {
+    list_projects: { title: "List projects", effect: "reads" },
+    create_project: { title: "Create project", effect: "adds" },
+    get_project: { title: "Get project", effect: "reads" },
+    list_checks: { title: "List design checks", effect: "reads" },
+    view: { title: "View file", effect: "reads" },
+    str_replace: { title: "Replace text in file", effect: "changes" },
+    insert: { title: "Insert text in file", effect: "changes" },
+    create: { title: "Create or overwrite file", effect: "changes" },
+    undo_edit: { title: "Undo last edit", effect: "changes" },
+    build: { title: "Build model", effect: "adds" },
+    render: { title: "Render model", effect: "reads" },
+    query: { title: "Measure the build", effect: "reads" },
+    changes_since: { title: "List the user's changes", effect: "reads" },
+    compare_versions: { title: "Compare versions", effect: "reads" },
+    list_versions: { title: "List versions", effect: "reads" },
+    revert: { title: "Revert to version", effect: "changes" },
+    resolve_link: { title: "Resolve link", effect: "reads" },
+    docs: { title: "Read Infill docs", effect: "reads" },
+    get_printer_profile: { title: "Get printer profile", effect: "reads" },
+    export: { title: "Export for printing", effect: "adds" },
+    open_in_slicer: { title: "Open in slicer", effect: "adds" },
+} as const satisfies Record<string, { title: string; effect: "reads" | "adds" | "changes" }>;
+type ToolName = keyof typeof TOOLS;
+
 /** An MCP server for one request, acting for `user`. */
 export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: User, log: FastifyBaseLogger): McpServer {
     const server = new McpServer({ name: "infill", version: "0.1.0" }, { instructions: MCP_INSTRUCTIONS });
 
     /** Tools return text, or text plus images. */
     const tool = <Shape extends z.ZodRawShape>(
-        name: string,
+        name: ToolName,
         description: string,
         shape: Shape,
         run: (args: z.infer<z.ZodObject<Shape>>, call: Call) => Promise<string | Content[]> | string | Content[],
     ) => {
-        server.registerTool(name, { description, inputSchema: z.object(shape) }, async (args): Promise<CallToolResult> => {
+        const { title, effect } = TOOLS[name];
+        // Both hints on every tool, and never the open world: a tool only reaches the user's own Infill projects.
+        const annotations = { title, readOnlyHint: effect === "reads", destructiveHint: effect === "changes", openWorldHint: false };
+        server.registerTool(name, { title, description, annotations, inputSchema: z.object(shape) }, async (args): Promise<CallToolResult> => {
             let projectId = null as string | null;
             let structuredContent: Record<string, unknown> | undefined;
             const call: Call = {

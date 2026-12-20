@@ -32,6 +32,17 @@ console.log(`tools: ${tools.map((t) => t.name).join(", ")}`);
 let failures = 0;
 let imageCount = 0;
 
+// Connector directories require a title and both hints on every tool, and a tool can't both read only and destroy.
+const unannotated = tools.filter((t) => {
+    const a = t.annotations;
+    return !t.title || !a?.title || typeof a.readOnlyHint !== "boolean" || typeof a.destructiveHint !== "boolean" || (a.readOnlyHint && a.destructiveHint);
+});
+check(
+    "every tool has a title and both hints",
+    unannotated.length === 0,
+    unannotated.map((t) => t.name),
+);
+
 type Expect = { error?: boolean; images?: number; includes?: string[]; excludes?: string[] };
 
 // The server is stateless: tools that work on a project take it as an argument. Calls pass the one in `project`
