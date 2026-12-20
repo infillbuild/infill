@@ -68,7 +68,7 @@ export function recordedResult(content: Content[]): string {
 /**
  * What clients show for each tool and how they treat it (the MCP tool annotations; connector directories require them):
  * - "reads" changes nothing;
- * - "adds" makes something new and leaves what is there as it was (a project, a version, an export link);
+ * - "adds" makes something new and leaves what is there as it was (a project, a version, an export link, inserted lines);
  * - "changes" replaces or removes what is there: the working files. Saved versions stay, and no tool deletes a project.
  */
 const TOOLS = {
@@ -78,7 +78,7 @@ const TOOLS = {
     list_checks: { title: "List design checks", effect: "reads" },
     view: { title: "View file", effect: "reads" },
     str_replace: { title: "Replace text in file", effect: "changes" },
-    insert: { title: "Insert text in file", effect: "changes" },
+    insert: { title: "Insert text in file", effect: "adds" },
     create: { title: "Create or overwrite file", effect: "changes" },
     undo_edit: { title: "Undo last edit", effect: "changes" },
     build: { title: "Build model", effect: "adds" },
