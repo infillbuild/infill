@@ -370,6 +370,28 @@ export const ProjectSummarySchema = z.object({
 });
 export type ProjectSummary = z.infer<typeof ProjectSummarySchema>;
 
+/**
+ * What the caller is to a project: its owner, or someone it is shared with. A viewer sees everything and changes nothing;
+ * only the owner deletes the project or decides who it is shared with.
+ */
+export const ProjectRoleSchema = z.enum(["owner", "editor", "viewer"]);
+export type ProjectRole = z.infer<typeof ProjectRoleSchema>;
+
+/** Someone a project is shared with, as its owner sees them: the address it was shared with, not their account. */
+export const ProjectMemberSchema = z.object({
+    email: z.string(),
+    role: ProjectRoleSchema.exclude(["owner"]),
+    invitedAt: z.string(),
+});
+export type ProjectMember = z.infer<typeof ProjectMemberSchema>;
+
+/** Whose project it is and what the caller may do there: the list and the editor both say so. */
+const AccessFields = {
+    role: ProjectRoleSchema,
+    /** The owner's name, on a project shared with the caller; null on the caller's own. */
+    sharedBy: z.string().nullable(),
+};
+
 /** What a project card shows about the latest version, without loading the project. */
 export const LatestBuildSchema = z.object({
     seq: z.number().int(),
@@ -384,7 +406,7 @@ export const LatestBuildSchema = z.object({
 export type LatestBuild = z.infer<typeof LatestBuildSchema>;
 
 /** A project in the browser's project list. */
-export const ProjectListItemSchema = ProjectSummarySchema.extend({ latest: LatestBuildSchema.nullable() });
+export const ProjectListItemSchema = ProjectSummarySchema.extend({ ...AccessFields, latest: LatestBuildSchema.nullable() });
 export type ProjectListItem = z.infer<typeof ProjectListItemSchema>;
 
 export const VersionSummarySchema = BuildChecksSchema.extend({
@@ -416,6 +438,7 @@ export const BuildStatusSchema = z.discriminatedUnion("state", [
     z.object({ state: z.literal("failed"), error: BuildErrorSchema.nullable(), at: z.string(), revision: z.number() }),
 ]);
 export const ProjectDetailSchema = ProjectSummarySchema.extend({
+    ...AccessFields,
     requirements: RequirementReportSchema,
     files: z.record(z.string(), z.string()),
     versions: z.array(VersionSummarySchema),
@@ -514,7 +537,8 @@ export type BuildStatus = z.infer<typeof BuildStatusSchema>;
 
 export type ServerEvent =
     | { type: "projects.changed" }
-    | { type: "project.deleted"; projectId: string }
+    /** The project is gone for this user: deleted, or no longer shared with them. */
+    | { type: "project.removed"; projectId: string }
     | { type: "files.changed"; projectId: string; path: string; by: "agent" | "user" }
     | { type: "build.started"; projectId: string }
     | { type: "build.finished"; projectId: string; ok: boolean; version: number | null; error: BuildError | null }

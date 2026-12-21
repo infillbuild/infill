@@ -35,6 +35,7 @@ export function RequirementsTab({
     report,
     version,
     historical,
+    readOnly,
     selected,
     comparison,
 }: {
@@ -42,6 +43,8 @@ export function RequirementsTab({
     report?: RequirementReport;
     version: VersionSummary | null;
     historical: boolean;
+    /** Shared with the caller to view: the checks show, and nothing changes them. */
+    readOnly: boolean;
     comparison?: Comparison;
     selected?: string;
 }) {
@@ -54,6 +57,7 @@ export function RequirementsTab({
     const revision = report?.revision ?? 0;
     const passed = items.filter((i) => i.result.status === "pass").length;
     const busy = edit.isPending;
+    const locked = historical || readOnly;
     function submit(change: RequirementAction) {
         edit.mutate(
             { change, version: draft ? draft.seq : (version?.seq ?? null), revision: draft?.revision ?? revision },
@@ -74,7 +78,7 @@ export function RequirementsTab({
         <div className="text-xs">
             <div className="flex items-center justify-between gap-1 px-3 pt-3">
                 <h3 className="text-sm font-medium">{draft ? (draft.item ? "Edit check" : "New check") : "Design checks"}</h3>
-                {!historical && !draft && (
+                {!locked && !draft && (
                     <Button
                         size="xs"
                         variant="outline"
@@ -136,6 +140,8 @@ export function RequirementsTab({
                 <div className="space-y-3 p-3 text-muted-foreground">
                     {historical ? (
                         <p>No checks saved with this build.</p>
+                    ) : readOnly ? (
+                        <p>No design checks yet.</p>
                     ) : (
                         <p>Tell your agent what needs to fit, or use Add to set a limit. Checks run automatically on every build.</p>
                     )}
@@ -147,7 +153,7 @@ export function RequirementsTab({
                     const change = comparison?.checks.find((entry) => entry.id === id);
                     const [Icon, label, color] = statuses[r.status];
                     const unit = c.kind === "measure" ? measurements[c.metric].unit : "";
-                    const editable = !historical && !report?.unbuiltFiles?.length;
+                    const editable = !locked && !report?.unbuiltFiles?.length;
                     return (
                         <div key={id} className="flex items-start gap-2 border-t p-3">
                             <Icon aria-label={label} className={"mt-0.5 size-4 shrink-0 " + color} />

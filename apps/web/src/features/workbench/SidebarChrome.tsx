@@ -8,9 +8,10 @@ import { useRef, useState } from "react";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { ProjectDetail } from "@infill/schemas";
-import { AlertTriangle, ArrowLeft, Check, ChevronDown, Download, ExternalLink, Link2, Pencil, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, ChevronDown, Download, Eye, ExternalLink, Link2, LogOut, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { projectListQuery, useRenameProject } from "@/api/projects";
+import { configQuery } from "@/api/app";
+import { canEdit, projectListQuery, useRenameProject } from "@/api/projects";
 import { WithTooltip } from "@/components/WithTooltip";
 import { Button } from "@infill/ui/components/button";
 import {
@@ -24,12 +25,16 @@ import {
 } from "@infill/ui/components/dropdown-menu";
 import { Spinner } from "@infill/ui/components/spinner";
 import { DeleteProjectDialog } from "@/features/projects/DeleteProjectDialog";
+import { LeaveProjectDialog } from "@/features/projects/LeaveProjectDialog";
+import { ShareMenu } from "./ShareMenu";
 
 /** The top of the left panel: the way back and the project. As tall as the bar atop the right panel, so the two line up. */
 export function ProjectHeader({ project }: { project: ProjectDetail }) {
     const { data: projects } = useSuspenseQuery(projectListQuery);
     const [deleting, setDeleting] = useState(false);
+    const [leaving, setLeaving] = useState(false);
     const [renaming, setRenaming] = useState(false);
+    const owner = project.role === "owner";
     // Picking Rename in the menu: the input takes the focus, so the menu must not hand it back to its button.
     const renameChosen = useRef(false);
     const recent = projects.filter((p) => p.id !== project.id).slice(0, 5);
@@ -59,7 +64,11 @@ export function ProjectHeader({ project }: { project: ProjectDetail }) {
                         )}
                     </DropdownMenuContent>
                 </DropdownMenu>
-                <ProjectName project={project} editing={renaming} onEditingChange={setRenaming} />
+                {canEdit(project) ? (
+                    <ProjectName project={project} editing={renaming} onEditingChange={setRenaming} />
+                ) : (
+                    <h1 className="min-w-0 flex-1 truncate px-1.5 text-sm font-semibold">{project.name}</h1>
+                )}
                 <DropdownMenu>
                     <DropdownMenuTrigger
                         render={<Button variant="ghost" size="icon-xs" aria-label="Project menu" className="shrink-0 text-muted-foreground" />}
@@ -75,22 +84,38 @@ export function ProjectHeader({ project }: { project: ProjectDetail }) {
                             return handBack;
                         }}
                     >
-                        <DropdownMenuItem
-                            onClick={() => {
-                                renameChosen.current = true;
-                                setRenaming(true);
-                            }}
-                        >
-                            <Pencil /> Rename
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem variant="destructive" onClick={() => setDeleting(true)}>
-                            <Trash2 /> Delete project
-                        </DropdownMenuItem>
+                        {canEdit(project) && (
+                            <DropdownMenuItem
+                                onClick={() => {
+                                    renameChosen.current = true;
+                                    setRenaming(true);
+                                }}
+                            >
+                                <Pencil /> Rename
+                            </DropdownMenuItem>
+                        )}
+                        {owner ? (
+                            <>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem variant="destructive" onClick={() => setDeleting(true)}>
+                                    <Trash2 /> Delete project
+                                </DropdownMenuItem>
+                            </>
+                        ) : (
+                            <>
+                                <DropdownMenuGroup>
+                                    <DropdownMenuLabel>Shared by {project.sharedBy || "its owner"}</DropdownMenuLabel>
+                                </DropdownMenuGroup>
+                                <DropdownMenuItem onClick={() => setLeaving(true)}>
+                                    <LogOut /> Leave project
+                                </DropdownMenuItem>
+                            </>
+                        )}
                     </DropdownMenuContent>
                 </DropdownMenu>
             </div>
-            <DeleteProjectDialog project={deleting ? project : null} onClose={() => setDeleting(false)} />
+            {owner && <DeleteProjectDialog project={deleting ? project : null} onClose={() => setDeleting(false)} />}
+            {!owner && <LeaveProjectDialog project={leaving ? project : null} onClose={() => setLeaving(false)} />}
         </header>
     );
 }
@@ -146,12 +171,17 @@ function ProjectName({ project, editing, onEditingChange }: { project: ProjectDe
     );
 }
 
-/** The top of the right panel: sharing the project at the version on screen. */
+/**
+ * The top of the right panel: the code, and sharing the project at the version on screen. Its owner shares it with
+ * people (where people sign in); someone it's shared with to view copies the link, and has no code workspace.
+ */
 export function ShareBar({ project, viewingSeq, pair }: { project: ProjectDetail; viewingSeq: number | null; pair?: Pair }) {
+    const { data: config } = useSuspenseQuery(configQuery);
     const codeOpen = useWorkbench((s) => s.codeOpen);
     const setCodeOpen = useWorkbench((s) => s.setCodeOpen);
     const [copied, setCopied] = useState(false);
-    const share = () => {
+    const editable = canEdit(project);
+    const copyLink = () => {
         const url = `${window.location.origin}/p/${project.id}${pair ? `?from=${pair.from}&to=${pair.to}` : viewingSeq ? `?v=${viewingSeq}` : ""}`;
         navigator.clipboard.writeText(url).then(
             () => {
@@ -162,25 +192,40 @@ export function ShareBar({ project, viewingSeq, pair }: { project: ProjectDetail
             () => toast.error("The browser didn't allow copying the link."),
         );
     };
+    const linkLabel = pair ? "Copy comparison link" : viewingSeq ? `Copies a link to v${viewingSeq}` : "Copies a link to this project";
     return (
         <div className="flex h-11 shrink-0 items-center gap-2 border-b px-2">
-            <WithTooltip label={(codeOpen ? "Close" : "Open") + " code workspace · " + MOD_KEY + "E"} side="bottom">
-                <Button
-                    variant={codeOpen ? "secondary" : "ghost"}
-                    size="xs"
-                    className="ml-auto"
-                    aria-expanded={codeOpen}
-                    onClick={() => setCodeOpen(!codeOpen)}
-                >
-                    <CodeXml /> Code
-                </Button>
-            </WithTooltip>
-            <WithTooltip label={pair ? "Copy comparison link" : viewingSeq ? `Copies a link to v${viewingSeq}` : "Copies a link to this project"} side="bottom">
-                <Button variant="outline" size="xs" onClick={share}>
-                    {copied ? <Check /> : <Link2 />}
-                    Share
-                </Button>
-            </WithTooltip>
+            {!editable && (
+                <WithTooltip label={`Shared by ${project.sharedBy || "its owner"}. Only they change it.`} side="bottom">
+                    <span className="flex min-w-0 items-center gap-1.5 px-1 text-xs text-muted-foreground">
+                        <Eye className="size-3.5 shrink-0" />
+                        <span className="truncate">View only</span>
+                    </span>
+                </WithTooltip>
+            )}
+            {editable && (
+                <WithTooltip label={(codeOpen ? "Close" : "Open") + " code workspace · " + MOD_KEY + "E"} side="bottom">
+                    <Button
+                        variant={codeOpen ? "secondary" : "ghost"}
+                        size="xs"
+                        className="ml-auto"
+                        aria-expanded={codeOpen}
+                        onClick={() => setCodeOpen(!codeOpen)}
+                    >
+                        <CodeXml /> Code
+                    </Button>
+                </WithTooltip>
+            )}
+            {project.role === "owner" && config.signIn.required ? (
+                <ShareMenu project={project} copyLink={copyLink} copied={copied} />
+            ) : (
+                <WithTooltip label={linkLabel} side="bottom">
+                    <Button variant="outline" size="xs" className={editable ? undefined : "ml-auto"} onClick={copyLink}>
+                        {copied ? <Check /> : <Link2 />}
+                        {editable ? "Share" : "Copy link"}
+                    </Button>
+                </WithTooltip>
+            )}
         </div>
     );
 }

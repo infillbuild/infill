@@ -14,12 +14,16 @@ import {
     PreviewReplySchema,
     ProfileReplySchema,
     ProjectDetailSchema,
+    ProjectMemberSchema,
     TimelineEntrySchema,
     VersionSummarySchema,
     ProjectSummarySchema,
+    type ProjectRole,
     type ProjectSummary,
 } from "@infill/schemas";
-import { NotFoundError } from "../workspace.ts";
+import { config } from "../config.ts";
+import { Mailer } from "../email.ts";
+import { NotFoundError, UserFacingError, type Access } from "../workspace.ts";
 import { replies } from "./replies.ts";
 
 const ParamValue = z.union([z.number(), z.string(), z.boolean()]);
@@ -32,26 +36,43 @@ declare module "fastify" {
     interface FastifyRequest {
         /** The project an /api/projects/:id route names, already checked against the caller. */
         project: ProjectSummary;
+        /** What the caller is to it. */
+        role: ProjectRole;
+    }
+    interface FastifyContextConfig {
+        /** What a project route does with the project, and so who may call it (workspace.ts, `Access`); unset: it changes it. */
+        access?: Access;
     }
 }
 
+/** A route that only reads the project: everyone it is shared with may call it. */
+const viewing = { access: "view" } as const;
+
 /**
  * One project's routes, registered under /api/projects/:id. Every request resolves the caller and the project first,
- * so a handler only sees `req.project` once the caller may see it; anyone else's project is a 404, like a missing one.
+ * so a handler only sees `req.project` once the caller may do what the route does (its `access`; unset, it changes the
+ * project). A project the caller can't see is a 404, like a missing one; one shared with them to view refuses a change
+ * with 403.
  */
 export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
     const { workspace } = app;
+    const mailer = new Mailer(app.log);
     app.decorateRequest("project", null as never);
+    app.decorateRequest("role", null as never);
     app.addHook("onRequest", app.authenticate);
     app.addHook("onRequest", async (req) => {
-        req.project = await workspace.resolveProject(req.user, (req.params as { id: string }).id);
+        const access = req.routeOptions.config.access ?? "edit";
+        ({ project: req.project, role: req.role } = await workspace.openProject(req.user, (req.params as { id: string }).id, access));
     });
 
     // "" rather than "/": the project itself is /api/projects/:id, without a trailing slash.
     app.get(
         "",
-        { schema: { tags, summary: "Working files, revision, build status, latest version and edit lock", response: replies({ 200: ProjectDetailSchema }) } },
-        async (req) => workspace.detail(req.project.id),
+        {
+            config: viewing,
+            schema: { tags, summary: "Working files, revision, build status, latest version and edit lock", response: replies({ 200: ProjectDetailSchema }) },
+        },
+        async (req) => workspace.detail(req.project.id, req.role),
     );
 
     app.post(
@@ -100,7 +121,10 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
 
     app.delete(
         "",
-        { schema: { tags, summary: "Delete the project with all its versions and links", response: replies({ 204: z.undefined() }) } },
+        {
+            config: { access: "own" },
+            schema: { tags, summary: "Delete the project with all its versions and links", response: replies({ 204: z.undefined() }) },
+        },
         async (req, reply) => {
             await workspace.deleteProject(req.project.id);
             return reply.code(204).send();
@@ -110,6 +134,7 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
     app.get(
         "/compare",
         {
+            config: viewing,
             schema: {
                 tags,
                 summary: "Compare two saved assemblies",
@@ -122,6 +147,7 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
     app.get(
         "/versions",
         {
+            config: viewing,
             schema: {
                 tags,
                 summary: "Up to 50 timeline entries, newest first",
@@ -134,6 +160,7 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
     app.get(
         "/versions/:seq",
         {
+            config: viewing,
             schema: {
                 tags,
                 summary: "Checks and profile for a saved version",
@@ -149,6 +176,7 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
     app.get(
         "/versions/:seq/mesh",
         {
+            config: viewing,
             schema: {
                 tags,
                 summary: "A version's mesh",
@@ -172,6 +200,7 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
     app.get(
         "/download",
         {
+            config: viewing,
             schema: {
                 tags,
                 summary: "Export a version as a file: 3MF or STL (one plate) or STEP (the assembly, or one plate)",
@@ -188,6 +217,7 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
     app.post(
         "/exports",
         {
+            config: viewing,
             schema: {
                 tags,
                 summary: 'Export a version to a link that works without a session for a day ("Open in Bambu Studio" opens Bambu Studio\'s link to it)',
@@ -248,6 +278,7 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
     app.get(
         "/versions/:seq/files",
         {
+            config: viewing,
             schema: {
                 tags,
                 summary: "Read a version's source files",
@@ -310,13 +341,17 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
 
     app.post(
         "/describe",
-        { schema: { tags, summary: "Describe picked faces, edges and vertices", body: Entities, response: replies({ 200: DescribeReplySchema }) } },
+        {
+            config: viewing,
+            schema: { tags, summary: "Describe picked faces, edges and vertices", body: Entities, response: replies({ 200: DescribeReplySchema }) },
+        },
         async (req) => ({ entities: await workspace.describe(req.user, req.project.id, req.body.version, req.body.entities) }),
     );
 
     app.post(
         "/links",
         {
+            config: viewing,
             schema: {
                 tags,
                 summary: "Make an immutable link to picked entities",
@@ -327,6 +362,66 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
         async (req, reply) => {
             const link = await workspace.createLink(req.user, req.project.id, req.body.version, req.body.entities, req.body.camera ?? null);
             return reply.code(201).header("location", `/api/links/${link.id}`).send(link);
+        },
+    );
+
+    // -- sharing: who else sees the project ---------------------------------------------------
+
+    const owning = { access: "own" } as const;
+    const MemberParams = z.object({ id: z.string(), email: z.string() });
+
+    app.get(
+        "/members",
+        { config: owning, schema: { tags, summary: "Who the project is shared with", response: replies({ 200: z.array(ProjectMemberSchema) }) } },
+        async (req) => workspace.members(req.project.id),
+    );
+
+    app.post(
+        "/members",
+        {
+            config: owning,
+            schema: {
+                tags,
+                summary: "Share the project with an address, to view; a new one gets an email with the project's link",
+                body: z.object({ email: z.email().max(254) }),
+                response: replies({ 200: ProjectMemberSchema, 201: ProjectMemberSchema }),
+            },
+        },
+        async (req, reply) => {
+            // Nobody else can sign in to a server without sign-in, so there's nobody to share with.
+            if (!config.signIn) throw new UserFacingError("Nobody else can sign in to this copy of Infill, so there's nobody to share projects with.");
+            const { member, invited } = await workspace.share(req.user, req.project.id, req.body.email);
+            if (!invited) return member;
+            const owner = await workspace.store.contact(req.user.id);
+            mailer.later(
+                mailer.projectInvite(member.email, {
+                    from: owner?.name.trim() || "Someone",
+                    project: req.project.name,
+                    url: `${config.publicUrl}/p/${req.project.id}`,
+                }),
+            );
+            return reply.code(201).send(member);
+        },
+    );
+
+    app.delete(
+        "/members/:email",
+        {
+            config: owning,
+            schema: { tags, summary: "Stop sharing the project with an address", params: MemberParams, response: replies({ 204: z.undefined() }) },
+        },
+        async (req, reply) => {
+            await workspace.unshare(req.project.id, req.params.email);
+            return reply.code(204).send();
+        },
+    );
+
+    app.delete(
+        "/membership",
+        { config: viewing, schema: { tags, summary: "Leave a project shared with the caller", response: replies({ 204: z.undefined() }) } },
+        async (req, reply) => {
+            await workspace.leave(req.user, req.project.id);
+            return reply.code(204).send();
         },
     );
 };

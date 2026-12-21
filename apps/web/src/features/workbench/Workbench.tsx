@@ -19,7 +19,7 @@ import {
     X,
 } from "lucide-react";
 import { toast } from "sonner";
-import { downloadUrl, versionQuery, meshQuery, projectQuery, useOpenInSlicer, useRevert } from "@/api/projects";
+import { canEdit, downloadUrl, versionQuery, meshQuery, projectQuery, useOpenInSlicer, useRevert } from "@/api/projects";
 import { FloatingBar, FloatingBarSeparator, ToolButton } from "@/components/floating-bar";
 import { ComparisonBar, ComparisonModes, ComparisonLegend, useComparison, type Pair } from "./Comparison";
 import { CodeDock } from "./editor/CodeDock";
@@ -66,11 +66,14 @@ const MODES = [
 
 /** Remount transient state and read local layout preferences when switching projects. */
 export function Workbench(props: Props) {
-    return <WorkbenchScope key={props.projectId} {...props} />;
+    const { data: project } = useSuspenseQuery(projectQuery(props.projectId));
+    // The code is for those who change the project: someone it's shared with to view gets no code workspace.
+    const code = canEdit(project);
+    return <WorkbenchScope key={`${props.projectId}:${code}`} code={code} {...props} />;
 }
 
-function WorkbenchScope(props: Props) {
-    const [store] = useState(() => createWorkbenchStore(props.projectId));
+function WorkbenchScope({ code, ...props }: Props & { code: boolean }) {
+    const [store] = useState(() => createWorkbenchStore(props.projectId, code));
     return (
         <WorkbenchStoreContext value={store}>
             <WorkbenchView {...props} />
@@ -83,6 +86,7 @@ function WorkbenchView({ pair, onCompare, projectId, seq, tab, link, onTabChange
     const now = useNow();
     const { data: project } = useSuspenseQuery(projectQuery(projectId));
     const build = project.build;
+    const editable = canEdit(project);
     const activity = useActivity(projectId);
     const preview = useWorkbench((s) => s.preview);
     const setPreview = useWorkbench((s) => s.setPreview);
@@ -329,18 +333,20 @@ function WorkbenchView({ pair, onCompare, projectId, seq, tab, link, onTabChange
                                         <span className="hidden min-w-0 truncate text-muted-foreground @2xl:inline" title={shownVersion.summary}>
                                             · {shownVersion.summary}
                                         </span>
-                                        <WithTooltip label={`Restore v${viewingSeq} as a new version`} side="bottom">
-                                            <Button
-                                                size="xs"
-                                                variant="outline"
-                                                aria-label="Restore"
-                                                disabled={revert.isPending}
-                                                onClick={() => restore(viewingSeq)}
-                                            >
-                                                <RotateCcw />
-                                                <span className="hidden @md:inline">Restore</span>
-                                            </Button>
-                                        </WithTooltip>
+                                        {editable && (
+                                            <WithTooltip label={`Restore v${viewingSeq} as a new version`} side="bottom">
+                                                <Button
+                                                    size="xs"
+                                                    variant="outline"
+                                                    aria-label="Restore"
+                                                    disabled={revert.isPending}
+                                                    onClick={() => restore(viewingSeq)}
+                                                >
+                                                    <RotateCcw />
+                                                    <span className="hidden @md:inline">Restore</span>
+                                                </Button>
+                                            </WithTooltip>
+                                        )}
                                         <Button size="xs" aria-label="Back to latest" onClick={() => onViewVersion(null)}>
                                             <span className="hidden @sm:inline">Back to latest</span>
                                             <span className="@sm:hidden">Latest</span>
@@ -381,7 +387,7 @@ function WorkbenchView({ pair, onCompare, projectId, seq, tab, link, onTabChange
                                 <AlertCircle />
                                 <AlertTitle>Build failed</AlertTitle>
                                 <AlertDescription className="text-xs">
-                                    {!codeOpen && <p>Ask your agent to review the latest changes and rebuild.</p>}
+                                    {!codeOpen && editable && <p>Ask your agent to review the latest changes and rebuild.</p>}
                                     {build.error && (
                                         <details open={codeOpen}>
                                             <summary className="cursor-pointer">Error details</summary>
@@ -482,7 +488,7 @@ function WorkbenchView({ pair, onCompare, projectId, seq, tab, link, onTabChange
                             onViewVersion,
                             pair,
                             onCompare,
-                            onRestore: restore,
+                            onRestore: editable ? restore : undefined,
                             midChange: Boolean(project.agentEdits),
                             build,
                             activity,

@@ -1,5 +1,5 @@
-// Owners test: a user sees only their own projects, through the browser API, MCP (also over OAuth, as an MCP client
-// signs in) and live events. Runs the whole server in-process with sign-in required, against a temporary data folder,
+// Owners test: a user sees only their own projects and the ones shared with them, through the browser API, MCP (also
+// over OAuth, as an MCP client signs in) and live events; someone a project is shared with views it and changes nothing. Runs the whole server in-process with sign-in required, against a temporary data folder,
 // listening on a free local port only because MCP checks access tokens against the server's own published keys.
 //   npx tsx apps/server/scripts/owners.ts
 import { createHash, randomBytes } from "node:crypto";
@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
-import type { MeshPayload } from "@infill/schemas";
+import type { MeshPayload, ServerEvent } from "@infill/schemas";
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "infill-owners-"));
 process.env.INFILL_HOME = home;
@@ -46,7 +46,8 @@ const { app, workspace, auth, localUser } = infill;
     const applied = (db.prepare(`SELECT name FROM kysely_migration ORDER BY name`).all() as { name: string }[]).map((r) => r.name);
     check(
         "a new database gets every migration",
-        applied.join() === "0001_initial,0002_project_printer,0003_tool_calls,0004_mesh_blobs,0005_working_state,0006_usage,0007_limit_exemptions",
+        applied.join() ===
+            "0001_initial,0002_project_printer,0003_tool_calls,0004_mesh_blobs,0005_working_state,0006_usage,0007_limit_exemptions,0008_project_members",
         applied,
     );
     db.close();
@@ -237,6 +238,10 @@ const forBob: Inject[] = [
     { method: "POST", url: `${p}/describe`, payload: { version: 1, entities: [{ part, kind: "face", id: 0 }] } },
     { method: "POST", url: `${p}/links`, payload: { version: 1, entities: [{ part, kind: "face", id: 0 }] } },
     { method: "PUT", url: `${p}/profile`, payload: { printerId: "bambu-a1", materialId: "pla" } },
+    { method: "GET", url: `${p}/members` },
+    { method: "POST", url: `${p}/members`, payload: { email: "bob@example.test" } },
+    { method: "DELETE", url: `${p}/members/bob%40example.test` },
+    { method: "DELETE", url: `${p}/membership` },
 ];
 /** A 404 problem (RFC 9457) whose detail starts with `detail`. */
 const isNotFound = (res: Awaited<ReturnType<typeof as>>, detail: string) => {
@@ -295,6 +300,9 @@ const expected = [
     "/api/projects/{id}/exports",
     "/api/projects/{id}/files",
     "/api/projects/{id}/links",
+    "/api/projects/{id}/members",
+    "/api/projects/{id}/members/{email}",
+    "/api/projects/{id}/membership",
     "/api/projects/{id}/params",
     "/api/projects/{id}/preview",
     "/api/projects/{id}/profile",
@@ -1043,6 +1051,341 @@ check("Bob still heard nothing", heard.bob === 1, heard); // his own printer cha
     const set = await http("/api/auth/reset-password", json({ token, newPassword: firstPassword }));
     const erinIn = await http("/api/auth/sign-in/email", json({ email: erin.email, password: firstPassword }));
     check("and signs in with it", set.ok && erinIn.ok, [set.status, erinIn.status]);
+}
+
+// -- sharing: Alice shares her project with people, to view ---------------------------------------
+
+{
+    const { internalAdapter } = await auth.$context;
+    const outboxCount = (kind: string) =>
+        fs.existsSync(path.join(home, "outbox")) ? fs.readdirSync(path.join(home, "outbox")).filter((f) => f.endsWith(`-${kind}.txt`)).length : 0;
+    const members = `${p}/members`;
+    const dana = await signUp("Dana");
+    const danaUser = { id: dana.id };
+    let danaHeard: string[] = [];
+    events.subscribe(dana.id, (e) => danaHeard.push(e.type));
+
+    const owned = (await as(alice.cookie, { method: "GET", url: "/api/projects" })).json() as { id: string; role: string; sharedBy: string | null }[];
+    check(
+        "Alice's own projects say so",
+        owned.every((x) => x.role === "owner" && x.sharedBy === null),
+        owned,
+    );
+    check("nobody else sees a project nobody shared", (await as(dana.cookie, { method: "GET", url: "/api/projects" })).json<unknown[]>().length === 0);
+
+    // Dana has an account at the address: she takes the invite at once, and her list hears about it.
+    const shared = await as(alice.cookie, { method: "POST", url: members, payload: { email: "Dana@Example.test" } });
+    const member = shared.json() as { email: string; role: string; invitedAt: string };
+    check(
+        "sharing with an address is 201, as written in lower case, to view",
+        shared.statusCode === 201 && member.email === "dana@example.test" && member.role === "viewer",
+        shared.body,
+    );
+    const invite = await emailed("project-invite", "dana@example.test");
+    check(
+        "the address gets an invite: who, what, and the project's link",
+        (invite?.includes("Alice Maker shared “Alice bracket” with you") ?? false) && (invite?.includes(`${config.publicUrl}/p/${project.id}`) ?? false),
+        invite,
+    );
+    check("which doesn't give away the owner's address", !(invite ?? "").includes("alice.new@example.test"));
+    check("Dana's open pages hear her list changed", danaHeard.includes("projects.changed"), danaHeard);
+    const again = await as(alice.cookie, { method: "POST", url: members, payload: { email: "dana@example.test" } });
+    check("sharing with the same address again is 200, and sends nothing", again.statusCode === 200 && outboxCount("project-invite") === 1, [
+        again.statusCode,
+        outboxCount("project-invite"),
+    ]);
+    const self = await as(alice.cookie, { method: "POST", url: members, payload: { email: "alice.new@example.test" } });
+    check("sharing with your own address is refused", self.statusCode === 400, self.body);
+    const notAnAddress = await as(alice.cookie, { method: "POST", url: members, payload: { email: "dana" } });
+    check("so is something that isn't an address", notAnAddress.statusCode === 400 && notAnAddress.json().code === "invalid_request", notAnAddress.body);
+
+    const danas = (await as(dana.cookie, { method: "GET", url: "/api/projects" })).json() as {
+        id: string;
+        role: string;
+        sharedBy: string | null;
+        latest: unknown;
+    }[];
+    check(
+        "Dana's list has it, to view, shared by Alice",
+        danas.length === 1 && danas.every((x) => x.id === project.id && x.role === "viewer" && x.sharedBy === "Alice Maker" && x.latest !== null),
+        danas,
+    );
+    const opened = await as(dana.cookie, { method: "GET", url: p });
+    check("Dana opens it, as a viewer", opened.statusCode === 200 && opened.json().role === "viewer" && opened.json().sharedBy === "Alice Maker", opened.body);
+    check("Alice opens it as its owner", (await as(alice.cookie, { method: "GET", url: p })).json().role === "owner");
+
+    const latestSeq = (await workspace.detail(project.id)).latestVersion ?? 1;
+    const views: Inject[] = [
+        { method: "GET", url: `${p}/compare?from=1&to=${latestSeq}` },
+        { method: "GET", url: `${p}/versions` },
+        { method: "GET", url: `${p}/versions/1` },
+        { method: "GET", url: `${p}/versions/1/files` },
+        { method: "GET", url: `${p}/versions/1/mesh` },
+        { method: "GET", url: `${p}/download?format=stl` },
+        { method: "POST", url: `${p}/exports`, payload: { format: "stl" } },
+        { method: "POST", url: `${p}/describe`, payload: { version: 1, entities: [{ part, kind: "face", id: 0 }] } },
+        { method: "POST", url: `${p}/links`, payload: { version: 1, entities: [{ part, kind: "face", id: 0 }] } },
+        { method: "GET", url: `/api/links/${link.id}` },
+        { method: "GET", url: `/l/${link.id}` },
+    ];
+    for (const r of views) {
+        const res = await as(dana.cookie, r);
+        check(
+            `Dana views: ${r.method} ${r.url.replace(project.id, ":alice").replace(link.id, ":link")}`,
+            res.statusCode < 300,
+            `${res.statusCode} ${res.body.slice(0, 200)}`,
+        );
+    }
+    const state = async () => {
+        const [d, f, profile] = await Promise.all([workspace.detail(project.id), workspace.files(project.id), workspace.projectProfile(project.id)]);
+        return JSON.stringify([d.name, d.revision, d.latestVersion, f, profile.printer.id, profile.material.id]);
+    };
+    const before = await state();
+    const changes: Inject[] = [
+        { method: "PATCH", url: p, payload: { name: "Dana's now" } },
+        { method: "PATCH", url: `${p}/files`, payload: { files: { "model.py": "x" } } },
+        { method: "POST", url: `${p}/build`, payload: {} },
+        { method: "POST", url: `${p}/preview`, payload: { overrides: {} } },
+        { method: "POST", url: `${p}/params`, payload: { name: "wall", value: 3 } },
+        { method: "POST", url: `${p}/requirements`, payload: {} },
+        { method: "POST", url: `${p}/revert`, payload: { version: 1 } },
+        { method: "PUT", url: `${p}/profile`, payload: { printerId: "bambu-a1", materialId: "pla" } },
+    ];
+    const isForbidden = (res: Awaited<ReturnType<typeof as>>, detail: string) =>
+        res.statusCode === 403 &&
+        String(res.headers["content-type"]).startsWith("application/problem+json") &&
+        res.json().code === "forbidden" &&
+        String(res.json().detail).startsWith(detail);
+    for (const r of changes) {
+        const res = await as(dana.cookie, r);
+        check(
+            `Dana can't change it: ${r.method} ${r.url.replace(project.id, ":alice")} is 403`,
+            isForbidden(res, "This project is shared with you to view"),
+            `${res.statusCode} ${res.body}`,
+        );
+    }
+    for (const r of [
+        { method: "DELETE", url: p },
+        { method: "GET", url: members },
+        { method: "POST", url: members, payload: { email: "eve@example.test" } },
+        { method: "DELETE", url: `${members}/dana%40example.test` },
+    ] satisfies Inject[]) {
+        const res = await as(dana.cookie, r);
+        check(
+            `only the owner: ${r.method} ${r.url.replace(project.id, ":alice")} is 403 for Dana`,
+            isForbidden(res, "Only the project's owner"),
+            `${res.statusCode} ${res.body}`,
+        );
+    }
+    check("and nothing changed", (await state()) === before);
+    // Alice's unbuilt draft stays hers: Dana sees the files as last built.
+    {
+        const working = await workspace.files(project.id);
+        const model = working["model.py"] ?? "";
+        const draft = `${model}\n# Alice's draft, not built\n`;
+        const at = (await workspace.detail(project.id)).revision;
+        await workspace.saveDraft(aliceUser, project.id, at, [{ path: "model.py", content: draft, base: model }]);
+        const danaSees = (await as(dana.cookie, { method: "GET", url: p })).json() as {
+            files: Record<string, string>;
+            requirements: { unbuiltFiles?: string[] };
+        };
+        const aliceSees = (await as(alice.cookie, { method: "GET", url: p })).json() as { files: Record<string, string> };
+        const lastBuilt = (await workspace.version(project.id, (await workspace.detail(project.id)).latestVersion ?? 1)).files["model.py"];
+        check(
+            "Dana sees the files as last built, not Alice's unbuilt draft",
+            danaSees.files["model.py"] === lastBuilt && !danaSees.requirements.unbuiltFiles && aliceSees.files["model.py"] === draft,
+            danaSees.requirements,
+        );
+
+        // Nor anything else of unbuilt work: why a draft failed to build, an agent's unbuilt edits, its tool calls.
+        const danaEvents: ServerEvent[] = [];
+        const aliceEvents: ServerEvent[] = [];
+        const stopDana = events.subscribe(dana.id, (e) => danaEvents.push(e));
+        const stopAlice = events.subscribe(alice.id, (e) => aliceEvents.push(e));
+        const broken = `${draft}raise ValueError("Alice's secret draft")\n`;
+        const brokenAt = (await workspace.detail(project.id)).revision;
+        await workspace.saveDraft(aliceUser, project.id, brokenAt, [{ path: "model.py", content: broken, base: draft }]);
+        await workspace.build(aliceUser, project.id, "Broken draft", "user", brokenAt + 1);
+        await workspace.writeFile(aliceUser, project.id, "notes.py", "# the agent's unbuilt note\n", "agent", (await workspace.detail(project.id)).revision);
+        await workspace.activity(aliceUser, project.id, "query", "the agent's query code");
+        stopDana();
+        stopAlice();
+        type Detail = { build: { state: string }; agentEdits: unknown };
+        const aliceDetail = (await as(alice.cookie, { method: "GET", url: p })).json<Detail>();
+        const danaDetail = (await as(dana.cookie, { method: "GET", url: p })).json<Detail>();
+        check(
+            "Alice sees why her draft didn't build and her agent's unbuilt edits; Dana sees neither",
+            aliceDetail.build.state === "failed" && aliceDetail.agentEdits !== null && danaDetail.build.state === "idle" && danaDetail.agentEdits === null,
+            [aliceDetail.build.state, danaDetail.build, danaDetail.agentEdits],
+        );
+        const danaFinished = danaEvents.filter((e) => e.type === "build.finished");
+        check(
+            "Dana's open pages hear the build ended, without its error, and no file edits or tool calls",
+            danaFinished.length === 1 &&
+                danaFinished.every((e) => e.error === null) &&
+                !danaEvents.some((e) => e.type === "files.changed" || e.type === "activity"),
+            danaEvents,
+        );
+        check(
+            "while Alice's hear all of it",
+            aliceEvents.some((e) => e.type === "build.finished" && e.error !== null) &&
+                aliceEvents.some((e) => e.type === "files.changed") &&
+                aliceEvents.some((e) => e.type === "activity"),
+            aliceEvents.map((e) => e.type),
+        );
+        const nextRevision = (await workspace.detail(project.id)).revision;
+        await workspace.saveDraft(aliceUser, project.id, nextRevision, [
+            { path: "model.py", content: model, base: broken },
+            { path: "notes.py", content: null, base: "# the agent's unbuilt note\n" },
+        ]);
+        await workspace.build(aliceUser, project.id, "Back to the last version", "user", (await workspace.detail(project.id)).revision);
+        check("(and Alice is back where she was)", (await workspace.detail(project.id)).build.state === "idle");
+    }
+
+    const danaMcp = await mcpAs(danaUser);
+    const danaLists = text(await danaMcp.callTool({ name: "list_projects", arguments: {} }));
+    const danaGets = await danaMcp.callTool({ name: "get_project", arguments: { project: project.id } });
+    check("Dana's agent doesn't reach it (agents work on their user's own projects)", danaLists.includes("No projects yet") && Boolean(danaGets.isError), [
+        danaLists,
+        text(danaGets),
+    ]);
+    await danaMcp.close();
+
+    danaHeard = [];
+    await as(alice.cookie, { method: "PATCH", url: p, payload: { name: "Alice bracket" } });
+    await as(alice.cookie, { method: "PATCH", url: p, payload: { name: "Alice bracket 2" } });
+    await as(alice.cookie, { method: "PATCH", url: p, payload: { name: "Alice bracket" } });
+    check("Dana's open pages follow Alice's changes live", danaHeard.includes("project.changed"), danaHeard);
+
+    // Grace has no account yet: the invite waits for whoever signs up with her address.
+    const toGrace = await as(alice.cookie, { method: "POST", url: members, payload: { email: "grace@example.test" } });
+    check(
+        "an address without an account is answered the same",
+        toGrace.statusCode === 201 && (await emailed("project-invite", "grace@example.test")) !== null,
+        toGrace.body,
+    );
+    const grace = await signUp("Grace");
+    const graces = (await as(grace.cookie, { method: "GET", url: "/api/projects" })).json() as { id: string }[];
+    check(
+        "Grace signs up with it, and the project is on her list",
+        graces.some((x) => x.id === project.id),
+        graces,
+    );
+
+    // Frank is invited at a Gmail address as he wrote it once, and signs in with Google: Google vouches for his address.
+    await as(alice.cookie, { method: "POST", url: members, payload: { email: "Frank.Lee+prints@googlemail.com" } });
+    const frank = await internalAdapter.createUser({ email: "franklee@gmail.com", name: "Frank", emailVerified: true });
+    const franks = await workspace.listProjectItems({ id: frank.id });
+    check(
+        "a Google account at the same Gmail inbox takes the invite (dots, +tags, googlemail.com)",
+        franks.some((x) => x.id === project.id),
+        franks.map((x) => x.id),
+    );
+    const opensDirectly = await internalAdapter.createUser({ email: "heidi@example.test", name: "Heidi", emailVerified: true });
+    await as(alice.cookie, { method: "POST", url: members, payload: { email: "heidi@example.test" } });
+    const heidiOpens = await workspace.openProject({ id: opensDirectly.id }, project.id, "view").then(
+        (x) => x.role,
+        () => null,
+    );
+    check("and so does an account that opens the project's link before its list", heidiOpens === "viewer", heidiOpens);
+    // An address nobody has verified proves nothing: GitHub, say, can hand over one it hasn't checked.
+    await as(alice.cookie, { method: "POST", url: members, payload: { email: "ivan@example.test" } });
+    const unverified = await internalAdapter.createUser({ email: "ivan@example.test", name: "Ivan", emailVerified: false });
+    const ivans = await workspace.listProjectItems({ id: unverified.id });
+    const ivanOpens = await workspace.openProject({ id: unverified.id }, project.id, "view").then(
+        () => "opened",
+        (e: Error) => e.constructor.name,
+    );
+    check("an account whose address isn't verified takes nothing", ivans.length === 0 && ivanOpens === "NotFoundError", [ivans.length, ivanOpens]);
+    const unclaimed = await workspace.store.claimInvites(unverified.id, "nobody");
+    check("(and claiming takes only invites to the account's own address)", unclaimed === 0);
+
+    // Pat shares one address twice at once: only one of them is new (and so emailed).
+    const pat = await internalAdapter.createUser({ email: "pat@example.test", name: "Pat", emailVerified: true });
+    const patUser = { id: pat.id };
+    const pats = await workspace.createProject(patUser, "Pat's");
+    const twice = await Promise.all([workspace.share(patUser, pats.id, "pat.other@example.test"), workspace.share(patUser, pats.id, "Pat.Other@example.test")]);
+    check(
+        "sharing one address twice at once makes one invite",
+        twice.filter((x) => x.invited).length === 1 && (await workspace.store.members(pats.id)).length === 1,
+        twice.map((x) => x.invited),
+    );
+    // Then Pat moves their account to that address: the invite isn't theirs to take on their own project.
+    await internalAdapter.updateUser(pat.id, { email: "pat.other@example.test", emailVerified: true });
+    const patsList = await workspace.listProjectItems(patUser);
+    check(
+        "an owner who moves their account to an address they shared with stays its owner, listed once",
+        patsList
+            .filter((x) => x.id === pats.id)
+            .map((x) => x.role)
+            .join() === "owner",
+        patsList.map((x) => [x.id === pats.id, x.role]),
+    );
+    await workspace.deleteProject(pats.id);
+
+    const listed = (await as(alice.cookie, { method: "GET", url: members })).json() as { email: string; role: string }[];
+    check(
+        "Alice sees who it's shared with, by the address she gave, in the order she shared",
+        listed.map((m) => m.email).join() === "dana@example.test,grace@example.test,frank.lee+prints@googlemail.com,heidi@example.test,ivan@example.test",
+        listed,
+    );
+    check(
+        "and nothing about their accounts",
+        listed.every((m) => Object.keys(m).toSorted().join() === "email,invitedAt,role"),
+        listed,
+    );
+
+    // Grace leaves; Alice stops sharing with Dana.
+    const graceLeaves = await as(grace.cookie, { method: "DELETE", url: `${p}/membership` });
+    const graceAfter = await as(grace.cookie, { method: "GET", url: p });
+    check("Grace leaves it, and can't open it any more", graceLeaves.statusCode === 204 && isNotFound(graceAfter, "No project"), [
+        graceLeaves.statusCode,
+        graceAfter.statusCode,
+    ]);
+    const ownerLeaves = await as(alice.cookie, { method: "DELETE", url: `${p}/membership` });
+    check("its owner can't leave it", ownerLeaves.statusCode === 400, ownerLeaves.body);
+    danaHeard = [];
+    const removed = await as(alice.cookie, { method: "DELETE", url: `${members}/${encodeURIComponent("DANA@example.test")}` });
+    check("Alice stops sharing with Dana", removed.statusCode === 204, removed.body);
+    check("Dana's open pages hear it's gone", danaHeard.includes("project.removed") && danaHeard.includes("projects.changed"), danaHeard);
+    const danaAfter = await as(dana.cookie, { method: "GET", url: p });
+    const danaLinkAfter = await as(dana.cookie, { method: "GET", url: `/api/links/${link.id}` });
+    check("and she can't open it or its links", isNotFound(danaAfter, "No project") && isNotFound(danaLinkAfter, "No link"), [
+        danaAfter.statusCode,
+        danaLinkAfter.statusCode,
+    ]);
+    check("nor is it on her list", (await as(dana.cookie, { method: "GET", url: "/api/projects" })).json<unknown[]>().length === 0);
+    const removedTwice = await as(alice.cookie, { method: "DELETE", url: `${members}/dana%40example.test` });
+    check("stopping twice is a 404", removedTwice.statusCode === 404, removedTwice.body);
+
+    // Deleting a project tells everyone it was shared with, and leaves no invites behind.
+    const toDelete = await workspace.createProject(aliceUser, "Shared then deleted");
+    await as(alice.cookie, { method: "POST", url: `/api/projects/${toDelete.id}/members`, payload: { email: dana.email } });
+    danaHeard = [];
+    const deleted = await as(alice.cookie, { method: "DELETE", url: `/api/projects/${toDelete.id}` });
+    const invitesLeft = await workspace.store.members(toDelete.id);
+    check(
+        "deleting a shared project tells them, and its invites go too",
+        deleted.statusCode === 204 && danaHeard.includes("project.removed") && invitesLeft.length === 0,
+        [danaHeard, invitesLeft.length],
+    );
+
+    // How many people one account shares with in a day: each is an email to someone who didn't ask for it.
+    const spare = await workspace.createProject(aliceUser, "Shared widely");
+    let sent = 0;
+    let tooMany: Awaited<ReturnType<typeof as>> | null = null;
+    for (let i = 0; i < 40 && !tooMany; i++) {
+        const res = await as(alice.cookie, { method: "POST", url: `/api/projects/${spare.id}/members`, payload: { email: `friend${i}@example.test` } });
+        if (res.statusCode === 201) sent++;
+        else tooMany = res;
+    }
+    // Six new addresses so far today: Dana, Grace, Frank, Heidi, Ivan, and Dana again on the deleted project.
+    check(
+        "one account shares with 30 people a day, then is refused with 429",
+        sent + 6 === 30 && tooMany?.statusCode === 429 && tooMany.json().code === "limited",
+        [sent, tooMany?.body],
+    );
+    await workspace.deleteProject(spare.id);
 }
 
 // -- limits: what one user may use ------------------------------------------------------------------

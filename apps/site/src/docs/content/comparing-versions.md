@@ -1,7 +1,7 @@
 ---
 title: Versions and comparing
 description: Every successful build in Infill is saved as a version. Compare any two versions side by side or as an overlay to see what the agent changed, and restore an earlier version at any time.
-updated: 2026-12-17
+updated: 2026-12-21
 ---
 
 Every successful build is saved as a version, with a summary and who made it: you or the agent. You can compare any two versions to see exactly what changed, and restore an earlier one.
@@ -39,4 +39,4 @@ In **History**, select the version and choose **Restore**. Infill builds its fil
 
 ## Sharing
 
-**Share** copies a link to the project or to what you are looking at. Links only work for people who have access to the project; today that is you.
+**Share** adds people to the project by email address, and **Copy link** in it copies a link to the project or to what you are looking at. Links only work for people the project is shared with. See [Your designs and data](/docs/your-designs-and-data#sharing-a-project).

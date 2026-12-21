@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { LatestBuild, ProjectListItem } from "@infill/schemas";
-import { Bot, LayoutGrid, List, MoreHorizontal, Search, Trash2, User } from "lucide-react";
+import { Bot, LayoutGrid, List, LogOut, MoreHorizontal, Search, Trash2, User, Users } from "lucide-react";
 import { configQuery } from "@/api/app";
 import { projectListQuery } from "@/api/projects";
 import { Badge } from "@infill/ui/components/badge";
@@ -15,6 +15,7 @@ import { ToggleGroup, ToggleGroupItem } from "@infill/ui/components/toggle-group
 import { DashboardNav } from "@/features/projects/DashboardNav";
 import { AgentSetup, AgentSetupCard } from "@/features/projects/AgentSetup";
 import { DeleteProjectDialog } from "@/features/projects/DeleteProjectDialog";
+import { LeaveProjectDialog } from "@/features/projects/LeaveProjectDialog";
 import { useThumbnail } from "@/features/projects/thumbnail";
 import { useNow, useSystemTheme } from "@/lib/hooks";
 import { readStored, STORAGE_KEYS, writeStored } from "@/lib/storage";
@@ -32,6 +33,7 @@ export function ProjectsPage() {
     const [sort, setSort] = useState<Sort>("edited");
     const [view, setView] = useState<View>(() => (readStored(STORAGE_KEYS.projectsView) === "list" ? "list" : "grid"));
     const [pendingDelete, setPendingDelete] = useState<ProjectListItem | null>(null);
+    const [pendingLeave, setPendingLeave] = useState<ProjectListItem | null>(null);
 
     const q = query.trim().toLowerCase();
     const projects = all
@@ -94,7 +96,13 @@ export function ProjectsPage() {
                                 className={cn(view === "grid" ? "grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] pt-px pl-px" : "divide-y border bg-card")}
                             >
                                 {projects.map((p) => (
-                                    <ProjectItem key={p.id} project={p} view={view} now={now} onDelete={() => setPendingDelete(p)} />
+                                    <ProjectItem
+                                        key={p.id}
+                                        project={p}
+                                        view={view}
+                                        now={now}
+                                        onRemove={() => (p.role === "owner" ? setPendingDelete(p) : setPendingLeave(p))}
+                                    />
                                 ))}
                             </ul>
                         </>
@@ -102,12 +110,17 @@ export function ProjectsPage() {
                 </div>
             </main>
             <DeleteProjectDialog project={pendingDelete} onClose={() => setPendingDelete(null)} />
+            <LeaveProjectDialog project={pendingLeave} onClose={() => setPendingLeave(null)} />
         </div>
     );
 }
 
-/** A project as a card (grid) or a row (list). Opening it is the only way the UI changes project. */
-function ProjectItem({ project, view, now, onDelete }: { project: ProjectListItem; view: View; now: number; onDelete: () => void }) {
+/**
+ * A project as a card (grid) or a row (list). Opening it is the only way the UI changes project. One shared with the
+ * caller says who shared it, and its menu leaves it rather than deleting it.
+ */
+function ProjectItem({ project, view, now, onRemove }: { project: ProjectListItem; view: View; now: number; onRemove: () => void }) {
+    const own = project.role === "owner";
     const theme = useSystemTheme();
     const thumb = useThumbnail(project.id, project.latestVersion, theme);
     const latest = project.latest;
@@ -118,10 +131,24 @@ function ProjectItem({ project, view, now, onDelete }: { project: ProjectListIte
     );
     const meta = (
         <p className="flex items-center gap-1 font-mono text-xs font-medium text-muted-foreground">
-            {latest && (latest.author === "agent" ? <Bot className="size-3" aria-label="Agent" /> : <User className="size-3" aria-label="You" />)}
-            <span className="tabular-nums">{latest ? `v${latest.seq}` : "No build yet"}</span>
+            {latest &&
+                (latest.author === "agent" ? (
+                    <Bot className="size-3 shrink-0" aria-label="Agent" />
+                ) : (
+                    <User className="size-3 shrink-0" aria-label={own ? "You" : (project.sharedBy ?? "Owner")} />
+                ))}
+            <span className="shrink-0 tabular-nums">{latest ? `v${latest.seq}` : "No build yet"}</span>
             <span aria-hidden>·</span>
-            <span>{relativeTime(project.updatedAt, now)}</span>
+            <span className="shrink-0">{relativeTime(project.updatedAt, now)}</span>
+            {!own && (
+                <>
+                    <span aria-hidden>·</span>
+                    <Users className="size-3 shrink-0" aria-hidden />
+                    <span className="truncate" title={`Shared with you by ${project.sharedBy || "its owner"}`}>
+                        {project.sharedBy || "Shared"}
+                    </span>
+                </>
+            )}
         </p>
     );
     const menu = (
@@ -130,9 +157,15 @@ function ProjectItem({ project, view, now, onDelete }: { project: ProjectListIte
                 <MoreHorizontal />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-                <DropdownMenuItem variant="destructive" onClick={onDelete}>
-                    <Trash2 /> Delete project
-                </DropdownMenuItem>
+                {own ? (
+                    <DropdownMenuItem variant="destructive" onClick={onRemove}>
+                        <Trash2 /> Delete project
+                    </DropdownMenuItem>
+                ) : (
+                    <DropdownMenuItem onClick={onRemove}>
+                        <LogOut /> Leave project
+                    </DropdownMenuItem>
+                )}
             </DropdownMenuContent>
         </DropdownMenu>
     );

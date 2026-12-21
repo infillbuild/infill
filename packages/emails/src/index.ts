@@ -5,6 +5,7 @@
 import { createElement, type FunctionComponent } from "react";
 import { plainTextSelectors, render } from "react-email";
 import ApproveEmailChange, { approveEmailChangeSubject, type ApproveEmailChangeProps } from "./emails/approve-email-change.tsx";
+import ProjectInvite, { projectInviteSubject, type ProjectInviteProps } from "./emails/project-invite.tsx";
 import ResetPassword, { resetPasswordSubject, type ResetPasswordProps } from "./emails/reset-password.tsx";
 import VerifyEmail, { verifyEmailSubject, type VerifyEmailProps } from "./emails/verify-email.tsx";
 import Welcome, { welcomeSubject, type WelcomeProps } from "./emails/welcome.tsx";
@@ -29,7 +30,8 @@ export const emails = {
     approveEmailChange: (props: ApproveEmailChangeProps) => renderEmail(approveEmailChangeSubject, ApproveEmailChange, props),
     resetPassword: (props: ResetPasswordProps) => renderEmail(resetPasswordSubject, ResetPassword, props),
     welcome: (props: WelcomeProps) => renderEmail(welcomeSubject, Welcome, props),
+    projectInvite: (props: ProjectInviteProps) => renderEmail(projectInviteSubject, ProjectInvite, props),
 };
 
 export type EmailKind = keyof typeof emails;
-export type { ApproveEmailChangeProps, ResetPasswordProps, VerifyEmailProps, WelcomeProps };
+export type { ApproveEmailChangeProps, ProjectInviteProps, ResetPasswordProps, VerifyEmailProps, WelcomeProps };

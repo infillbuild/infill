@@ -6,6 +6,7 @@ import { Spinner } from "@infill/ui/components/spinner";
 import { Tabs, TabsList, TabsTrigger } from "@infill/ui/components/tabs";
 import { HistoryTab } from "@/features/workbench/inspector/HistoryTab";
 import { InspectTab } from "@/features/workbench/inspector/InspectTab";
+import { canEdit } from "@/api/projects";
 import { cn } from "@/lib/utils";
 
 export type InspectorTab = "inspect" | "requirements" | "history";
@@ -74,6 +75,7 @@ export function Inspector({
                         version={inspect.version}
                         comparison={review?.delta}
                         historical={!!inspect.viewingSeq}
+                        readOnly={!canEdit(inspect.project)}
                         selected={inspect.part && isPrintedPart(inspect.part) ? inspect.part.name : undefined}
                     />
                 ) : tab === "history" ? (

@@ -1,7 +1,7 @@
 ---
 title: Pricing and limits
 description: Infill is free during early access and will become a paid product later. Each account can hold 25 projects and 1 GB of saved versions, start 30 builds in any 10 minutes, and build 2 projects at once.
-updated: 2026-12-17
+updated: 2026-12-21
 ---
 
 Infill is free during early access. It will become a paid product later; pricing isn't decided yet, and you won't be charged without agreeing to it first.
@@ -29,7 +29,7 @@ Every account has limits, so that one account's use can't crowd out everyone els
 | Builds that save a version         | 30 started in any 10 minutes |
 | Projects building at the same time | 2                            |
 
-Slider previews don't count as builds. Your current usage is on your [account page](/account).
+Slider previews don't count as builds, and projects shared with you don't count toward yours. Your current usage is on your [account page](/account).
 
 ## When you reach a limit
 

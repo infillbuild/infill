@@ -11,6 +11,7 @@ import {
     type Param,
     type PartSummary,
     type PrinterProfile,
+    type ProjectMember,
     type ProjectSummary,
     type VersionSummary,
 } from "@infill/schemas";
@@ -42,6 +43,9 @@ export type ChangeRecord = { id: string; projectId: string; at: string; kind: Ch
 
 /** Who changed a project's files last: the agent or a person, as which user, and when. Drives the edit lock. */
 export type LastEdit = { by: Author; userId: string | null; at: string };
+
+/** What someone a project is shared with may do there. */
+export type MemberRole = Database["project_members"]["role"];
 
 /** A user's total of one kind of usage (db.ts, `usage_days`) over some days. */
 export type UsageTotal = { userId: string; kind: string; count: number; ms: number };
@@ -89,13 +93,13 @@ export class Store {
         return rows.map(toProject);
     }
 
-    /** The latest version of each of the owner's projects, summarized for the browser's project cards. */
-    async latestBuilds(ownerId: string): Promise<Map<string, LatestBuild>> {
+    /** The latest version of each of these projects, summarized for the browser's project cards. */
+    async latestBuilds(projectIds: string[]): Promise<Map<string, LatestBuild>> {
+        if (projectIds.length === 0) return new Map();
         const rows = await this.db
             .selectFrom("versions as v")
-            .innerJoin("projects as p", "p.id", "v.project_id")
             .select(["v.project_id", "v.seq", "v.author", "v.summary", "v.created_at", "v.result"])
-            .where("p.owner_id", "=", ownerId)
+            .where("v.project_id", "in", projectIds)
             .where((eb) =>
                 eb(
                     "v.seq",
@@ -166,7 +170,7 @@ export class Store {
     /** Remove a project and everything that belongs to it: its rows in one transaction, then its meshes. */
     async deleteProject(id: string): Promise<void> {
         await this.db.transaction().execute(async (trx) => {
-            for (const table of ["files", "versions", "links", "changes", "tool_calls"] as const) {
+            for (const table of ["files", "versions", "links", "changes", "tool_calls", "project_members"] as const) {
                 await trx.deleteFrom(table).where("project_id", "=", id).execute();
             }
             // Agent cursors go with it (they reference the project).
@@ -228,7 +232,127 @@ export class Store {
             .execute();
     }
 
+    // -- sharing ----------------------------------------------------------------
+    // A project is shared with addresses (project_members). The first account whose verified address matches one takes
+    // that invite (user_id), and from then on the project is shared with that account.
+
+    /** Who the project is shared with, in the order they were invited. */
+    async members(projectId: string): Promise<ProjectMember[]> {
+        const rows = await this.db
+            .selectFrom("project_members")
+            .select(["email", "role", "invited_at"])
+            .where("project_id", "=", projectId)
+            .orderBy("invited_at")
+            .execute();
+        return rows.map((r) => ({ email: r.email, role: r.role, invitedAt: r.invited_at }));
+    }
+
+    /**
+     * Shares the project with an address: "added", or "shared" when it already is with one that matches it (the same
+     * key), or "full" when it is shared with `max` addresses. In one transaction, so two at once can't both add the same
+     * address or go past `max`.
+     */
+    addMember(projectId: string, email: string, key: string, role: MemberRole, max: number): Promise<"added" | "shared" | "full"> {
+        return this.db.transaction().execute(async (trx) => {
+            const keys = await trx.selectFrom("project_members").select("email_key").where("project_id", "=", projectId).execute();
+            if (keys.some((r) => r.email_key === key)) return "shared";
+            if (keys.length >= max) return "full";
+            await trx
+                .insertInto("project_members")
+                .values({ project_id: projectId, email, email_key: key, role, user_id: null, invited_at: new Date().toISOString() })
+                .execute();
+            return "added";
+        });
+    }
+
+    /** Stops sharing the project with an address. Says who had taken the invite (null: nobody yet), or undefined if there was none. */
+    async removeMember(projectId: string, key: string): Promise<string | null | undefined> {
+        const row = await this.db
+            .selectFrom("project_members")
+            .select("user_id")
+            .where("project_id", "=", projectId)
+            .where("email_key", "=", key)
+            .executeTakeFirst();
+        if (!row) return undefined;
+        await this.db.deleteFrom("project_members").where("project_id", "=", projectId).where("email_key", "=", key).execute();
+        return row.user_id;
+    }
+
+    /** The user leaves a project shared with them. False when it wasn't. */
+    async leave(projectId: string, userId: string): Promise<boolean> {
+        const result = await this.db.deleteFrom("project_members").where("project_id", "=", projectId).where("user_id", "=", userId).executeTakeFirst();
+        return Number(result.numDeletedRows) > 0;
+    }
+
+    /** The user takes every invite to their address that no account has taken yet. Returns how many. */
+    async claimInvites(userId: string, key: string): Promise<number> {
+        const result = await this.db
+            .updateTable("project_members")
+            .set({ user_id: userId })
+            .where("email_key", "=", key)
+            .where("user_id", "is", null)
+            // Not on their own projects: an owner who invited an address and then moved their account to it stays the owner.
+            .where("project_id", "not in", (eb) => eb.selectFrom("projects").select("id").where("owner_id", "=", userId))
+            .executeTakeFirst();
+        return Number(result.numUpdatedRows);
+    }
+
+    /** The user's role in a project shared with them; null when it isn't shared with them. */
+    async memberRole(projectId: string, userId: string): Promise<MemberRole | null> {
+        const row = await this.db
+            .selectFrom("project_members")
+            .select("role")
+            .where("project_id", "=", projectId)
+            .where("user_id", "=", userId)
+            .executeTakeFirst();
+        return row?.role ?? null;
+    }
+
+    /** The accounts the project is shared with (the invites taken), or those with one of these roles. */
+    async memberUsers(projectId: string, roles?: MemberRole[]): Promise<string[]> {
+        const rows = await this.db
+            .selectFrom("project_members")
+            .select("user_id")
+            .where("project_id", "=", projectId)
+            .where("user_id", "is not", null)
+            .$if(roles !== undefined, (q) => q.where("role", "in", roles!))
+            .execute();
+        return rows.map((r) => r.user_id!);
+    }
+
+    /** The projects shared with the user, with their role and the owner. */
+    async sharedWith(userId: string): Promise<(ProjectSummary & { role: MemberRole; ownerId: string })[]> {
+        const rows = await this.projects()
+            .innerJoin("project_members as m", "m.project_id", "p.id")
+            .select(["m.role", "p.owner_id"])
+            .where("m.user_id", "=", userId)
+            .orderBy("p.updated_at", "desc")
+            .execute();
+        return rows.map((r) => ({ ...toProject(r), role: r.role, ownerId: r.owner_id }));
+    }
+
     // -- users ------------------------------------------------------------------
+
+    /** The user's address, when it is verified (an address signing in with a password, or one Google or GitHub vouches for). */
+    async verifiedEmail(userId: string): Promise<string | null> {
+        const row: { email: string; emailVerified: number | boolean } | undefined = await (this.db as Kysely<any>)
+            .selectFrom("user")
+            .select(["email", "emailVerified"])
+            .where("id", "=", userId)
+            .executeTakeFirst();
+        return row?.emailVerified ? row.email : null;
+    }
+
+    /** The account with this address, if it is verified. */
+    async userWithEmail(email: string): Promise<string | null> {
+        // The flag is checked here rather than in SQL: SQLite keeps it as a number, Postgres would as a boolean.
+        const row: { id: string; emailVerified: number | boolean } | undefined = await (this.db as Kysely<any>)
+            .selectFrom("user")
+            .select(["id", "emailVerified"])
+            .where((eb) => eb(eb.fn("lower", ["email"]), "=", email.toLowerCase()))
+            .executeTakeFirst();
+        return row?.emailVerified ? row.id : null;
+    }
 
     /** The user's default printer and material, which new projects start with; null until they pick one. */
     async defaultPrinter(userId: string): Promise<PrinterChoice | null> {

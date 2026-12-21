@@ -1,7 +1,7 @@
 ---
 title: FAQ
 description: Answers to common questions about Infill: what it is, whether you need CAD skills, which agents and printers work, what it costs, who owns the designs, and how it differs from text-to-3D tools.
-updated: 2026-12-17
+updated: 2026-12-21
 faq: true
 ---
 
@@ -57,7 +57,7 @@ Mounts, brackets, clips, adapters, enclosures, organizers, multi-part mechanisms
 
 ## Who owns the designs?
 
-You do. Projects are private to your account. See [Your designs and data](/docs/your-designs-and-data).
+You do. Projects are private to your account until you share them with someone. See [Your designs and data](/docs/your-designs-and-data).
 
 ## Can I import an STL or STEP file?
 
