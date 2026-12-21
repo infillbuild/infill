@@ -22,6 +22,7 @@ import { config } from "./config.ts";
 import { newId } from "./ids.ts";
 import type { Db } from "./db.ts";
 import { emailDelivery, Mailer } from "./email.ts";
+import { personName } from "./names.ts";
 import type { User } from "./users.ts";
 
 /**
@@ -140,7 +141,10 @@ function authOptions(db: Db, mailer: Mailer) {
         },
         databaseHooks: {
             user: {
+                // However a name gets here (signing up, the account page, GitHub or Google), it is stored on one line.
+                update: { before: async (user) => ({ data: user.name === undefined ? {} : { name: personName(user.name) } }) },
                 create: {
+                    before: async (user) => ({ data: { name: personName(user.name) } }),
                     after: async (user) => {
                         if (user.emailVerified && user.email !== LOCAL_EMAIL) mailer.later(mailer.welcome(user));
                     },

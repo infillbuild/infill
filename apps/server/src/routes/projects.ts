@@ -384,7 +384,7 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
             schema: {
                 tags,
                 summary:
-                    "Share the project with an address, to view (the default) or to edit; a new one gets an email with the project's link. Sharing again with another role changes theirs",
+                    "Share the project with an address, to view (the default) or to edit; a new one gets an email with the project's link. One it's already shared with keeps its role (PATCH changes it)",
                 body: z.object({ email: z.email().max(254), role: MemberRoleSchema.default("viewer") }),
                 response: replies({ 200: ProjectMemberSchema, 201: ProjectMemberSchema }),
             },

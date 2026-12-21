@@ -31,7 +31,7 @@ Files are edited with the same operations as a standard text-editor tool, which 
 | `str_replace` | Replaces one exact piece of text              |
 | `insert`      | Inserts text at a line                        |
 | `create`      | Creates or replaces a file                    |
-| `undo_edit`   | Undoes the last edit to a file                |
+| `undo_edit`   | Undoes your agent's last edit to a file       |
 
 Each edit carries the revision the agent last read. If you changed the files in between, the edit is refused and the agent has to read again, so it can't overwrite your work.
 

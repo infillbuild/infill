@@ -16,7 +16,9 @@ export function useMyId(): string | null {
 /** Someone else, by name: null when it's the person looking (or nobody can tell, as on old versions). */
 export function otherPerson(by: Person | null, me: string | null): string | null {
     if (!by || !me || by.id === me) return null;
-    return by.name.trim() || "Someone";
+    const name = by.name.trim() || "Someone";
+    // Quotes keep someone who calls themselves "You" apart from the person looking.
+    return /^(you|your agent|the agent)$/i.test(name) ? `“${name}”` : name;
 }
 
 /** Who made a version or did something, as the person looking says it: "You", "Your agent", "Sam", "Sam's agent". */

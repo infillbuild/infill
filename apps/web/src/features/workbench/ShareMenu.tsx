@@ -51,6 +51,8 @@ export function ShareMenu({ project, copyLink, copied }: { project: ProjectDetai
         if (!address) return;
         share.mutate({ email: address, role }, { onSuccess: () => setEmail("") });
     };
+    // Inviting someone again leaves what they may do as it is, so say so when the field asked for something else.
+    const kept = share.isSuccess && share.data.role !== share.variables.role ? share.data : null;
 
     return (
         <Popover
@@ -83,7 +85,7 @@ export function ShareMenu({ project, copyLink, copied }: { project: ProjectDetai
                             aria-invalid={share.isError || undefined}
                             onChange={(e) => {
                                 setEmail(e.target.value);
-                                if (share.isError) share.reset();
+                                if (share.isError || share.isSuccess) share.reset();
                             }}
                         />
                         <InputGroupAddon align="inline-end">
@@ -98,6 +100,11 @@ export function ShareMenu({ project, copyLink, copied }: { project: ProjectDetai
                 {share.isError && (
                     <p role="alert" className="-mt-1 text-destructive">
                         {errorMessage(share.error)}
+                    </p>
+                )}
+                {kept && (
+                    <p role="status" className="-mt-1 text-muted-foreground">
+                        Already shared with {kept.email}. Change what they can do in the list.
                     </p>
                 )}
                 {setMemberRole.isError && (
@@ -119,7 +126,10 @@ export function ShareMenu({ project, copyLink, copied }: { project: ProjectDetai
                                 </span>
                                 <RoleSelect
                                     value={setMemberRole.isPending && setMemberRole.variables.email === m.email ? setMemberRole.variables.role : m.role}
-                                    onChange={(next) => setMemberRole.mutate({ email: m.email, role: next })}
+                                    onChange={(next) => {
+                                        share.reset();
+                                        setMemberRole.mutate({ email: m.email, role: next });
+                                    }}
                                     label={`What ${m.email} may do`}
                                 />
                                 <WithTooltip label={`Stop sharing with ${m.email}`}>
