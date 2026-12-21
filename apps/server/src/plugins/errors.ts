@@ -3,7 +3,7 @@ import type { FastifyReply } from "fastify";
 import fp from "fastify-plugin";
 import { hasZodFastifySchemaValidationErrors } from "fastify-type-provider-zod";
 import type { Problem, ProblemCode } from "@infill/schemas";
-import { RevisionConflictError, ConflictError, LimitError, NotFoundError, UserFacingError } from "../workspace.ts";
+import { RevisionConflictError, ConflictError, ForbiddenError, LimitError, NotFoundError, UserFacingError } from "../workspace.ts";
 import { SignInRequired } from "./authentication.ts";
 
 /** An RFC 9457 problem: `title` is the status phrase (as `about:blank` asks), `detail` the message to show. */
@@ -21,6 +21,7 @@ export const errors = fp(
         app.setErrorHandler((err, req, reply) => {
             if (err instanceof SignInRequired) return sendProblem(reply, problem(401, "sign_in_required", err.message));
             if (err instanceof NotFoundError) return sendProblem(reply, problem(404, "not_found", err.message));
+            if (err instanceof ForbiddenError) return sendProblem(reply, problem(403, "forbidden", err.message));
             if (err instanceof RevisionConflictError) return sendProblem(reply, problem(409, "conflict", err.message));
             if (err instanceof ConflictError)
                 return sendProblem(reply, problem(409, "conflict", err.message, { conflict: { path: err.path, current: err.current } }));

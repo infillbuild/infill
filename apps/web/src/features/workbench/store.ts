@@ -53,7 +53,11 @@ export const ASSEMBLED: Layout = { kind: "assembled" };
 
 export const DEFAULT_CODE_SPLIT = 0.38;
 
-export function createWorkbenchStore(projectId: string): StoreApi<WorkbenchState> {
+/**
+ * One project's workbench state. Without `code` (a project shared with the caller to view) there is no code workspace:
+ * it never opens, so nothing that offers to open it shows.
+ */
+export function createWorkbenchStore(projectId: string, code = true): StoreApi<WorkbenchState> {
     const openKey = "infill.code.open." + projectId;
     const splitKey = "infill.code.split." + projectId;
     const split = Number(readStored(splitKey));
@@ -66,7 +70,7 @@ export function createWorkbenchStore(projectId: string): StoreApi<WorkbenchState
         section: null,
         overhangs: readFlag(STORAGE_KEYS.overhangs),
         panelsHidden: readFlag(STORAGE_KEYS.panelsHidden),
-        codeOpen: readFlag(openKey),
+        codeOpen: code && readFlag(openKey),
         codeSplit: split > 0 && split < 1 ? split : DEFAULT_CODE_SPLIT,
         setCodeSplit: (codeSplit) => {
             writeStored(splitKey, String(codeSplit));
@@ -74,6 +78,7 @@ export function createWorkbenchStore(projectId: string): StoreApi<WorkbenchState
         },
         jump: null,
         goTo: (file, line) => {
+            if (!code) return;
             get().setCodeOpen(true);
             set({ jump: { file, line } });
         },
@@ -93,6 +98,7 @@ export function createWorkbenchStore(projectId: string): StoreApi<WorkbenchState
             set({ panelsHidden });
         },
         setCodeOpen: (codeOpen) => {
+            if (!code) return;
             writeFlag(openKey, codeOpen);
             if (codeOpen && get().panelsHidden) get().setPanelsHidden(false);
             set({ codeOpen });

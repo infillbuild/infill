@@ -1,12 +1,11 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { createFileRoute, Link, notFound } from "@tanstack/react-router";
-import { Placeholder } from "@/components/Placeholder";
-import { Button } from "@infill/ui/components/button";
+import { createFileRoute, notFound } from "@tanstack/react-router";
 import { ApiError } from "@/api/client";
 import { linkQuery } from "@/api/links";
 import { load } from "@/api/load";
 import { projectQuery } from "@/api/projects";
 import { linkSearch } from "@/features/workbench/search";
+import { NotFound } from "@/features/workbench/NotFound";
 import { Workbench } from "@/features/workbench/Workbench";
 
 /** A link someone copied (/l/<id>): its project and version, with the entities selected, seen from the link's camera. */
@@ -46,11 +45,5 @@ function LinkPage() {
 }
 
 function LinkNotFound() {
-    return (
-        <Placeholder title="Link not found" description="This link doesn't exist (any more)." className="bg-viewport">
-            <Button size="sm" variant="outline" nativeButton={false} render={<Link to="/projects" />}>
-                Open a project
-            </Button>
-        </Placeholder>
-    );
+    return <NotFound what="link" />;
 }

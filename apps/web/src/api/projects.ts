@@ -11,6 +11,8 @@ import type {
     ProfileReply,
     ProjectDetail,
     ProjectListItem,
+    ProjectMember,
+    ProjectRole,
     ProjectSummary,
 } from "@infill/schemas";
 import { apiUrl, request } from "@/api/client";
@@ -24,7 +26,12 @@ export const projectKeys = {
     mesh: (id: string, seq: number) => ["meshes", id, seq] as const,
 };
 
-/** The caller's projects, last edited first. */
+/** Whether the caller may change the project: its owner may; someone it is shared with to view may not. */
+export function canEdit(project: { role: ProjectRole }): boolean {
+    return project.role !== "viewer";
+}
+
+/** The caller's projects and the ones shared with them, last edited first. */
 export const projectListQuery = queryOptions({
     queryKey: projectKeys.list,
     queryFn: () => request<ProjectListItem[]>("GET", "/api/projects"),
@@ -137,5 +144,43 @@ export function useEditRequirements(id: string) {
         mutationFn: (edit: { revision: number; version: number | null; change: RequirementAction }) =>
             request<RequirementReport>("POST", `/api/projects/${id}/requirements`, edit),
         onSettled: () => client.invalidateQueries(projectQuery(id)),
+    });
+}
+
+// -- sharing -------------------------------------------------------------------------------------
+
+/** Who the project is shared with. Only its owner may ask. */
+export const membersQuery = (id: string) =>
+    queryOptions({
+        queryKey: [...projectKeys.detail(id), "members"],
+        queryFn: () => request<ProjectMember[]>("GET", `/api/projects/${id}/members`),
+    });
+
+/** Share the project with an address, to view. A new one gets an email with the project's link. */
+export function useShareProject(id: string) {
+    const queryClient = useQueryClient();
+    return useMutation({
+        meta: { silent: true },
+        mutationFn: (email: string) => request<ProjectMember>("POST", `/api/projects/${id}/members`, { email }),
+        onSuccess: () => queryClient.invalidateQueries(membersQuery(id)),
+    });
+}
+
+/** Stop sharing the project with an address. */
+export function useUnshareProject(id: string) {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (email: string) => request<void>("DELETE", `/api/projects/${id}/members/${encodeURIComponent(email)}`),
+        onSuccess: () => queryClient.invalidateQueries(membersQuery(id)),
+    });
+}
+
+/** Take a project shared with the caller off their list. */
+export function useLeaveProject() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (id: string) => request<void>("DELETE", `/api/projects/${id}/membership`),
+        // As with a delete, the project's own queries are left to expire rather than refetched (they would 404).
+        onSuccess: () => queryClient.invalidateQueries(projectListQuery),
     });
 }

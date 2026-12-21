@@ -57,6 +57,11 @@ export interface Database {
     user_settings: { user_id: string; printer: string; material: string };
     /** The last change an agent acting for the user was told about in the project. */
     agent_cursors: { user_id: string; project_id: string; change_id: string };
+    /**
+     * Who a project is shared with, by address. `email` is the address as the owner gave it; `email_key` is how it matches
+     * an account's verified address (members.ts). The first account to match takes the invite (`user_id`) and keeps it.
+     */
+    project_members: { project_id: string; email: string; email_key: string; role: "viewer" | "editor"; user_id: string | null; invited_at: string };
     /** Every MCP tool call: what the agent sent and what came back, as JSON. Ids sort by time. No project: it worked on none. */
     tool_calls: {
         id: string;
@@ -287,6 +292,24 @@ export const migrations = (blobs: BlobStore): Record<string, Migration> => ({
                 .addColumn("user_id", "text", (c) => c.primaryKey().references("user.id").onDelete("cascade"))
                 .addColumn("since", "text", (c) => c.notNull())
                 .execute();
+        },
+    },
+    "0008_project_members": {
+        async up(db: Kysely<any>) {
+            await db.transaction().execute(async (trx) => {
+                await trx.schema
+                    .createTable("project_members")
+                    .addColumn("project_id", "text", (c) => c.notNull().references("projects.id").onDelete("cascade"))
+                    .addColumn("email", "text", (c) => c.notNull())
+                    .addColumn("email_key", "text", (c) => c.notNull())
+                    .addColumn("role", "text", (c) => c.notNull().check(sql`role IN ('viewer', 'editor')`))
+                    .addColumn("user_id", "text", (c) => c.references("user.id").onDelete("cascade"))
+                    .addColumn("invited_at", "text", (c) => c.notNull())
+                    .addPrimaryKeyConstraint("project_members_pk", ["project_id", "email_key"])
+                    .execute();
+                await trx.schema.createIndex("project_members_key").on("project_members").column("email_key").execute();
+                await trx.schema.createIndex("project_members_user").on("project_members").column("user_id").execute();
+            });
         },
     },
 });

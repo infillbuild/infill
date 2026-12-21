@@ -1,8 +1,9 @@
 // The account emails: confirming an address, resetting or setting a password, approving a new address, and the welcome
-// once someone is in; and one to us, when someone asks for higher limits. The templates are
-// @infill/emails (packages/emails). They go out through Resend when RESEND_API_KEY is set. Without it, a copy of Infill on
-// this machine writes each one into the data folder's outbox instead and logs its link, so sign-up and password reset
-// work in development; a hosted one sends nothing (auth.ts won't start with email sign-in and no way to send).
+// once someone is in; the invite when someone shares a project with an address; and one to us, when someone asks for
+// higher limits. The templates are @infill/emails (packages/emails). They go out through Resend when RESEND_API_KEY is
+// set. Without it, a copy of Infill on this machine writes each one into the data folder's outbox instead and logs its
+// link, so sign-up and password reset work in development; a hosted one sends nothing (auth.ts won't start with email
+// sign-in and no way to send).
 import fs from "node:fs";
 import path from "node:path";
 import { emails, type RenderedEmail } from "@infill/emails";
@@ -38,6 +39,11 @@ export class Mailer {
 
     welcome(to: Recipient) {
         return this.send("welcome", to, null, emails.welcome(this.common(to)));
+    }
+
+    /** To an address a project was just shared with: who shared what, and the link to it. */
+    projectInvite(email: string, invite: { from: string; project: string; url: string }) {
+        return this.send("project-invite", { name: "", email }, invite.url, emails.projectInvite({ baseUrl: config.publicUrl, email, ...invite }));
     }
 
     /**

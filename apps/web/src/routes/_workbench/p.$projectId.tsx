@@ -1,10 +1,9 @@
-import { createFileRoute, Link, notFound } from "@tanstack/react-router";
-import { Placeholder } from "@/components/Placeholder";
-import { Button } from "@infill/ui/components/button";
+import { createFileRoute, notFound } from "@tanstack/react-router";
 import { ApiError } from "@/api/client";
 import { load } from "@/api/load";
 import { projectQuery } from "@/api/projects";
 import { workbenchSearch } from "@/features/workbench/search";
+import { NotFound } from "@/features/workbench/NotFound";
 import { Workbench } from "@/features/workbench/Workbench";
 
 export const Route = createFileRoute("/_workbench/p/$projectId")({
@@ -40,11 +39,5 @@ function ProjectPage() {
 }
 
 function ProjectNotFound() {
-    return (
-        <Placeholder title="Project not found" description="This project doesn't exist (any more)." className="bg-viewport">
-            <Button size="sm" variant="outline" nativeButton={false} render={<Link to="/projects" />}>
-                Open another project
-            </Button>
-        </Placeholder>
-    );
+    return <NotFound what="project" />;
 }

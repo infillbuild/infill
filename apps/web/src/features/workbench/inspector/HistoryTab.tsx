@@ -43,7 +43,8 @@ export function HistoryTab({
     onViewVersion: (seq: number | null) => void;
     pair?: Pair;
     onCompare?: (pair: Pair) => void;
-    onRestore: (seq: number) => void;
+    /** Unset where the caller may not change the project. */
+    onRestore?: (seq: number) => void;
     /** The agent has unbuilt edits. */
     midChange: boolean;
     build: BuildState;
@@ -118,7 +119,7 @@ function VersionList({
     onCompare?: (pair: Pair) => void;
     viewingSeq: number | null;
     onViewVersion: (seq: number | null) => void;
-    onRestore: (seq: number) => void;
+    onRestore?: (seq: number) => void;
     now: number;
 }) {
     const latest = versions[0]!.seq;
@@ -174,7 +175,7 @@ function VersionList({
                                 Compare with v{v.seq === latest ? v.seq - 1 : latest}
                             </Button>
                         )}
-                        {active && v.seq !== latest && (
+                        {active && v.seq !== latest && onRestore && (
                             // Next to the row, not inside it: a button can't contain another button.
                             <Button
                                 size="xs"

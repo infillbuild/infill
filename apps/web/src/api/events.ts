@@ -20,7 +20,7 @@ export function useServerEvents(): void {
             case "projects.changed":
                 void queryClient.invalidateQueries(projectListQuery);
                 break;
-            case "project.deleted":
+            case "project.removed":
                 void queryClient.invalidateQueries(projectListQuery);
                 if (e.projectId === viewing) void router.navigate({ to: "/projects", replace: true });
                 break;

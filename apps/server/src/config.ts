@@ -116,6 +116,10 @@ export const config = {
         sandboxes: numberSetting("INFILL_LIMIT_SANDBOXES", hosted ? 2 : 0),
         /** Builds that save a version, started in any 10 minutes. Previews don't count. */
         builds: numberSetting("INFILL_LIMIT_BUILDS", hosted ? 30 : 0),
+        /**
+         * Projects a user owns (shared with them don't count). Possibly to remove later: storage, builds and running
+         * sandboxes already bound what an account costs, a paused E2B sandbox costs nothing per project, and accounts are free.
+         */
         projects: numberSetting("INFILL_LIMIT_PROJECTS", hosted ? 25 : 0),
         /** What a user's versions store, in MB (versions.bytes). Past it, their projects build no new versions. */
         storageMb: numberSetting("INFILL_LIMIT_STORAGE_MB", hosted ? 1024 : 0),

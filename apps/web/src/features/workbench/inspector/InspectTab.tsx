@@ -4,7 +4,7 @@ import { isPrintedPart, printedParts, profileKey } from "@infill/schemas";
 import { useState } from "react";
 import type { EntityRef, PartSummary, ProjectDetail, VersionSummary } from "@infill/schemas";
 import { AlertTriangle, CircleX, X } from "lucide-react";
-import type { ParamValue } from "@/api/projects";
+import { canEdit, type ParamValue } from "@/api/projects";
 import { NumberField } from "@/components/number-field";
 import { PanelRow, PanelSection } from "@/components/panel";
 import { Placeholder } from "@/components/Placeholder";
@@ -43,7 +43,7 @@ export function InspectTab(props: Props) {
     if (!version) return <Placeholder title="No successful build yet" className="h-auto py-10" />;
     return (
         <>
-            {project.agentEdits && !viewingSeq && <AgentEditsBanner edits={project.agentEdits} now={now} />}
+            {project.agentEdits && !viewingSeq && <AgentEditsBanner edits={project.agentEdits} now={now} canEdit={canEdit(project)} />}
             {mode === "print" ? (
                 <PlateSection {...props} version={version} />
             ) : part ? (
@@ -58,7 +58,13 @@ export function InspectTab(props: Props) {
                         v{version.seq} exports for {version.profile.printer.name} · {version.profile.material.name}. The project setting applies to new builds.
                     </p>
                 )}
-                <ProjectPrinterPicker project={project} />
+                {canEdit(project) ? (
+                    <ProjectPrinterPicker project={project} />
+                ) : (
+                    <p className="text-xs">
+                        {project.profile.printer.name} · <span className="text-muted-foreground">{project.profile.material.name}</span>
+                    </p>
+                )}
             </PanelSection>
             {mode === "model" && !part && (
                 <p className="px-3 pt-1 pb-4 text-xs text-muted-foreground">Select a part in the tree or click the model to inspect it.</p>
@@ -67,9 +73,13 @@ export function InspectTab(props: Props) {
     );
 }
 
-function ParamsSection({ version, viewingSeq, onPreviewParam, onCommitParam }: Props & { version: VersionSummary }) {
+function ParamsSection({ project, version, viewingSeq, onPreviewParam, onCommitParam }: Props & { version: VersionSummary }) {
     if (version.params.length === 0) return null;
-    const disabled = viewingSeq ? `Viewing v${viewingSeq}. Go back to the latest version to change parameters.` : null;
+    const disabled = !canEdit(project)
+        ? `${project.sharedBy || "The owner"} shared this project with you to view. Only they can change parameters.`
+        : viewingSeq
+          ? `Viewing v${viewingSeq}. Go back to the latest version to change parameters.`
+          : null;
     return (
         <PanelSection title="Parameters" count={version.params.length}>
             <Params params={version.params} disabled={disabled} onPreview={onPreviewParam} onCommit={onCommitParam} />

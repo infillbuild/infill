@@ -1,10 +1,10 @@
 ---
 title: Your designs and data
-description: Your Infill designs belong to you and are private to your account. This page covers who can see a project, what your agent can access, how to delete a project or your account, and where model code runs.
-updated: 2026-12-17
+description: Your Infill designs belong to you and are private to your account until you share them. This page covers who can see a project, sharing it with people, what your agent can access, how to delete a project or your account, and where model code runs.
+updated: 2026-12-21
 ---
 
-Your designs are yours. Projects are private to your account, your agent can only reach your own projects, and only you can delete anything.
+Your designs are yours. Projects are private to your account until you share them, your agent can only reach your own projects, and only you can delete anything.
 
 ## Ownership
 
@@ -12,7 +12,15 @@ You own the designs you make with Infill, and you can export and print them as y
 
 ## Who can see a project
 
-Only you. Every project has one owner, and nobody else can open it, through the browser or through an agent. Links you copy from a project, including links to faces and to version comparisons, only work when you are signed in.
+You, and the people you share it with. Every project has one owner. Nobody else can open it, through the browser or through an agent, unless the owner shares it with them. Links you copy from a project, including links to faces and to version comparisons, only work for people who can open the project, and only when they are signed in.
+
+## Sharing a project
+
+In the editor, choose **Share** and add someone's email address. They get an email with a link to the project. To open it, they sign in to Infill with that address: with a password, or with Google or GitHub if that account uses the same address. Someone without an account creates one with that address, and the project is there when they get in.
+
+People you share a project with can view it: they see the model, its versions and its design checks, and download it to print. They can't change it, see its code or reach it through their own agent, and they can't share it with anyone else.
+
+In **Share** you see who the project is shared with, and the × next to an address stops sharing with it at once. Someone you shared a project with can leave it from its ⋯ menu.
 
 ## What your agent can access
 
