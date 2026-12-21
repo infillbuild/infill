@@ -76,7 +76,7 @@ export function InspectTab(props: Props) {
 function ParamsSection({ project, version, viewingSeq, onPreviewParam, onCommitParam }: Props & { version: VersionSummary }) {
     if (version.params.length === 0) return null;
     const disabled = !canEdit(project)
-        ? `${project.sharedBy || "The owner"} shared this project with you to view. Only they can change parameters.`
+        ? `${project.sharedBy || "Its owner"} shared this project with you to view, so you can't change its parameters.`
         : viewingSeq
           ? `Viewing v${viewingSeq}. Go back to the latest version to change parameters.`
           : null;

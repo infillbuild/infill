@@ -11,6 +11,7 @@ import type {
     ProfileReply,
     ProjectDetail,
     ProjectListItem,
+    MemberRole,
     ProjectMember,
     ProjectRole,
     ProjectSummary,
@@ -156,13 +157,23 @@ export const membersQuery = (id: string) =>
         queryFn: () => request<ProjectMember[]>("GET", `/api/projects/${id}/members`),
     });
 
-/** Share the project with an address, to view. A new one gets an email with the project's link. */
+/** Share the project with an address, to view or to edit. A new one gets an email with the project's link. */
 export function useShareProject(id: string) {
     const queryClient = useQueryClient();
     return useMutation({
         meta: { silent: true },
-        mutationFn: (email: string) => request<ProjectMember>("POST", `/api/projects/${id}/members`, { email }),
+        mutationFn: (invite: { email: string; role: MemberRole }) => request<ProjectMember>("POST", `/api/projects/${id}/members`, invite),
         onSuccess: () => queryClient.invalidateQueries(membersQuery(id)),
+    });
+}
+
+/** Change what someone the project is shared with may do. */
+export function useSetMemberRole(id: string) {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: ({ email, role }: { email: string; role: MemberRole }) =>
+            request<ProjectMember>("PATCH", `/api/projects/${id}/members/${encodeURIComponent(email)}`, { role }),
+        onSettled: () => queryClient.invalidateQueries(membersQuery(id)),
     });
 }
 

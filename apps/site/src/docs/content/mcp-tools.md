@@ -1,7 +1,7 @@
 ---
 title: MCP tools
 description: Reference for the tools Infill's MCP server gives an AI agent: projects, file editing, build, render, query, checks, version comparison, links and export.
-updated: 2026-12-17
+updated: 2026-12-21
 ---
 
 Infill's MCP server gives your agent the tools below. You don't call them yourself; this page is for understanding what the agent can do, and for people building on Infill.
@@ -12,12 +12,12 @@ Infill's MCP server gives your agent the tools below. You don't call them yourse
 
 ## Projects
 
-| Tool                  | What it does                                                       |
-| --------------------- | ------------------------------------------------------------------ |
-| `list_projects`       | Lists your projects with their latest version                      |
-| `get_project`         | Returns one project: its files, versions, printer and status       |
-| `create_project`      | Creates an empty project and returns it at once                    |
-| `get_printer_profile` | The printer and material a project builds for, with fit clearances |
+| Tool                  | What it does                                                                      |
+| --------------------- | --------------------------------------------------------------------------------- |
+| `list_projects`       | Lists your projects, and those shared with you to edit, with their latest version |
+| `get_project`         | Returns one project: its files, versions, printer and status                      |
+| `create_project`      | Creates an empty project and returns it at once                                   |
+| `get_printer_profile` | The printer and material a project builds for, with fit clearances                |
 
 There is no tool to delete a project. Only you can, in the browser.
 
@@ -31,7 +31,7 @@ Files are edited with the same operations as a standard text-editor tool, which 
 | `str_replace` | Replaces one exact piece of text              |
 | `insert`      | Inserts text at a line                        |
 | `create`      | Creates or replaces a file                    |
-| `undo_edit`   | Undoes the last edit to a file                |
+| `undo_edit`   | Undoes your agent's last edit to a file       |
 
 Each edit carries the revision the agent last read. If you changed the files in between, the edit is refused and the agent has to read again, so it can't overwrite your work.
 
@@ -62,9 +62,9 @@ Renders come from the same 3D scene as your browser viewport, so the agent sees 
 | Tool            | What it does                                                                                          |
 | --------------- | ----------------------------------------------------------------------------------------------------- |
 | `resolve_link`  | Resolves a link you pasted to the faces, edges or vertices you selected, with a render from your view |
-| `changes_since` | Lists what you changed in a project: slider moves, code edits, restores                               |
+| `changes_since` | Lists what changed in a project and who changed it: slider moves, code edits, restores                |
 
-Results about a project also start with a note of anything you changed since the agent's last call there.
+Results about a project also start with a note of anything you changed since the agent's last call there. On a project shared with others to edit, the note also names what they and their agents changed.
 
 ## Export
 

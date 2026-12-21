@@ -29,13 +29,13 @@ Every account has limits, so that one account's use can't crowd out everyone els
 | Builds that save a version         | 30 started in any 10 minutes |
 | Projects building at the same time | 2                            |
 
-Slider previews don't count as builds, and projects shared with you don't count toward yours. Your current usage is on your [account page](/account).
+Slider previews don't count as builds. Projects shared with you don't count toward your projects or storage, but the builds you start on them count toward your builds. Your current usage is on your [account page](/account).
 
 ## When you reach a limit
 
 Infill refuses the action and says which limit you reached and what to do:
 
-- **Projects or storage:** delete projects you no longer need.
+- **Projects or storage:** delete projects you no longer need. On a project shared with you, it's the owner's storage that is full, and they need to make room.
 - **Builds:** wait. The message says how many seconds until the next build can start.
 - **Building at once:** wait for one of your running builds to finish.
 

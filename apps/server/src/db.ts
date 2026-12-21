@@ -35,6 +35,8 @@ export interface Database {
         project_id: string;
         seq: number;
         author: Author;
+        /** The person who made it, or whose agent did; null on versions from before 0009. */
+        author_id: string | null;
         summary: string;
         created_at: string;
         files: string;
@@ -51,8 +53,20 @@ export interface Database {
     /** Accounts the limits on what one user may use (config.limits) don't apply to, and since when. */
     limit_exemptions: { user_id: string; since: string };
     links: { id: string; project_id: string; seq: number; created_at: string; label: string; entities: string; camera: string | null };
-    /** What people changed in a project, for since_last. Ids sort by time. */
-    changes: { id: string; project_id: string; user_id: string | null; at: string; kind: ChangeKind; text: string };
+    /**
+     * What people and their agents changed in a project, for since_last. Ids sort by time. `author` says whether the
+     * person (`user_id`) or their agent made it; a change with `to_user_id` is only for that person's agents.
+     */
+    changes: {
+        id: string;
+        project_id: string;
+        user_id: string | null;
+        at: string;
+        kind: ChangeKind;
+        text: string;
+        author: Generated<Author>;
+        to_user_id: string | null;
+    };
     /** The user's default printer and material, which new projects start with. */
     user_settings: { user_id: string; printer: string; material: string };
     /** The last change an agent acting for the user was told about in the project. */
@@ -309,6 +323,18 @@ export const migrations = (blobs: BlobStore): Record<string, Migration> => ({
                     .execute();
                 await trx.schema.createIndex("project_members_key").on("project_members").column("email_key").execute();
                 await trx.schema.createIndex("project_members_user").on("project_members").column("user_id").execute();
+            });
+        },
+    },
+    "0009_collaboration": {
+        async up(db: Kysely<any>) {
+            await db.transaction().execute(async (trx) => {
+                await trx.schema.alterTable("versions").addColumn("author_id", "text").execute();
+                await trx.schema
+                    .alterTable("changes")
+                    .addColumn("author", "text", (c) => c.notNull().defaultTo("user"))
+                    .execute();
+                await trx.schema.alterTable("changes").addColumn("to_user_id", "text").execute();
             });
         },
     },
