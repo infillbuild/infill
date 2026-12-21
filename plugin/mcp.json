@@ -10,6 +10,7 @@
                         "type": "oauth",
                         "authorizationUrl": "https://infill.build/api/auth/oauth2/authorize",
                         "tokenUrl": "https://infill.build/api/auth/oauth2/token",
+                        "resource": "https://infill.build/mcp",
                         "client": { "mode": "cimd" }
                     }
                 }
