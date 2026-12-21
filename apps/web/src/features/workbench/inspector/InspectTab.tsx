@@ -43,7 +43,7 @@ export function InspectTab(props: Props) {
     if (!version) return <Placeholder title="No successful build yet" className="h-auto py-10" />;
     return (
         <>
-            {project.agentEdits && !viewingSeq && <AgentEditsBanner edits={project.agentEdits} now={now} canEdit={canEdit(project)} />}
+            {project.agentEdits && !viewingSeq && <AgentEditsBanner edits={project.agentEdits} now={now} />}
             {mode === "print" ? (
                 <PlateSection {...props} version={version} />
             ) : part ? (

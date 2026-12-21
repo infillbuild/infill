@@ -29,6 +29,7 @@ import {
     type ProjectMember,
     type ProjectRole,
     type ProjectSummary,
+    type ServerEvent,
     type WorkerBuildResult,
 } from "@infill/schemas";
 import { config } from "./config.ts";
@@ -219,6 +220,15 @@ export class Workspace {
         return owner ? [owner, ...(await this.store.memberUsers(projectId))] : [];
     }
 
+    /**
+     * Who hears about unbuilt work: file edits, agents' tool calls, a failed build's error. Everyone but those it's shared
+     * with to view, who see the project as last built.
+     */
+    private async draftAudience(projectId: string): Promise<string[]> {
+        const owner = await this.store.projectOwner(projectId);
+        return owner ? [owner, ...(await this.store.memberUsers(projectId, ["editor"]))] : [];
+    }
+
     private async ownerNames(ids: string[]): Promise<Map<string, string>> {
         const unique = [...new Set(ids)];
         const contacts = await Promise.all(unique.map((id) => this.store.contact(id)));
@@ -243,19 +253,22 @@ export class Workspace {
         const key = emailKey(email);
         const own = await this.store.verifiedEmail(user.id);
         if (own && emailKey(own) === key) throw new UserFacingError("That's your own address: the project is already yours.");
-        const existing = (await this.store.members(projectId)).find((m) => emailKey(m.email) === key);
-        if (existing) return { member: existing, invited: false };
-        if ((await this.store.memberCount(projectId)) >= MAX_MEMBERS)
-            throw new UserFacingError(`A project can be shared with ${MAX_MEMBERS} people. Remove someone to add another.`);
+        const member = async () => (await this.store.members(projectId)).find((m) => emailKey(m.email) === key)!;
+        const full = () => new UserFacingError(`A project can be shared with ${MAX_MEMBERS} people. Remove someone to add another.`);
+        const members = await this.store.members(projectId);
+        if (members.some((m) => emailKey(m.email) === key)) return { member: await member(), invited: false };
+        if (members.length >= MAX_MEMBERS) throw full();
         if (this.invites.take(user.id, INVITES_A_DAY))
             throw new LimitError(`You shared projects with ${INVITES_A_DAY} people today, which is the most an account can in a day. Share again tomorrow.`);
-        await this.store.addMember(projectId, email, key, "viewer");
+        // The checks above answer most calls; adding decides for two at once (the same address twice, or the last place).
+        const added = await this.store.addMember(projectId, email, key, "viewer", MAX_MEMBERS);
+        if (added === "full") throw full();
+        if (added === "shared") return { member: await member(), invited: false };
         // Someone with an account at exactly this address takes the invite now, and their project list shows it at once.
         // Anyone else (no account yet, or another spelling of a Gmail address) takes it when they next sign in.
         const invitee = await this.store.userWithEmail(email);
         if (invitee && invitee !== user.id && (await this.store.claimInvites(invitee, key))) events.emit({ type: "projects.changed" }, [invitee]);
-        const member = (await this.store.members(projectId)).find((m) => emailKey(m.email) === key)!;
-        return { member, invited: true };
+        return { member: await member(), invited: true };
     }
 
     /** The owner stops sharing the project with an address. Whoever took the invite loses the project at once. */
@@ -277,9 +290,12 @@ export class Workspace {
         events.emit({ type: "projects.changed" }, [userId]);
     }
 
-    /** An agent's tool call, for the History tab of whoever sees the project (or the caller's screen, without one). */
+    /**
+     * An agent's tool call, for the History tab of whoever works on the project (or the caller's screen, without one).
+     * Its detail can be unbuilt code, so viewers don't hear it.
+     */
     async activity(user: User, projectId: string | null, tool: string, detail: string): Promise<void> {
-        const to = projectId ? await this.audience(projectId) : [user.id];
+        const to = projectId ? await this.draftAudience(projectId) : [user.id];
         events.emit({ type: "activity", projectId, tool, detail, at: new Date().toISOString() }, to);
     }
 
@@ -316,16 +332,19 @@ export class Workspace {
         if (!project || !printer || !owner) throw new NotFoundError(`No project "${projectId}".`);
         const latest = project.latestVersion ? await this.version(projectId, project.latestVersion) : null;
         const versions = latest ? [summaryOf(latest)] : [];
-        const shown = role === "viewer" ? (latest?.files ?? {}) : files;
+        // A viewer sees the project as last built: not the working files, an agent's unbuilt edits, or why building them failed.
+        const viewer = role === "viewer";
+        const shown = viewer ? (latest?.files ?? {}) : files;
         return {
             ...project,
             ...state,
+            build: viewer && state.build.state === "failed" ? { state: "idle" } : state.build,
             role,
             sharedBy: role === "owner" ? null : ((await this.store.contact(owner))?.name ?? ""),
             files: shown,
             versions,
             requirements: workingReport(latest, shown, state.revision),
-            agentEdits,
+            agentEdits: viewer ? null : agentEdits,
             profile: makeProfile(printer.printer, printer.material),
         };
     }
@@ -533,7 +552,7 @@ export class Workspace {
         await this.store.commitFiles(projectId, { [p]: content }, by, user.id);
         if (by === "user") this.clearUndo(projectId);
         else if (p in files) this.pushUndo(projectId, p, files[p]!);
-        events.emit({ type: "files.changed", projectId, path: p, by }, await this.audience(projectId));
+        events.emit({ type: "files.changed", projectId, path: p, by }, await this.draftAudience(projectId));
     }
 
     strReplace(
@@ -602,7 +621,7 @@ export class Workspace {
             if (previous === undefined) throw new UserFacingError(`No edits to undo for ${p}.`);
             await this.store.commitFiles(projectId, { [p]: previous }, by, user.id);
             stack!.pop();
-            events.emit({ type: "files.changed", projectId, path: p, by }, await this.audience(projectId));
+            events.emit({ type: "files.changed", projectId, path: p, by }, await this.draftAudience(projectId));
             return previous;
         });
     }
@@ -977,7 +996,13 @@ export class Workspace {
 
     private async buildNow(input: Awaited<ReturnType<Workspace["capture"]>>, summary: string, author: Author): Promise<BuildOutcome> {
         const { projectId, files, profile, revision } = input;
-        const to = await this.audience(projectId);
+        const [to, drafts] = await Promise.all([this.audience(projectId), this.draftAudience(projectId)]);
+        // A failed build's error quotes the files it built, which viewers don't see: they hear only that it ended.
+        const viewers = to.filter((id) => !drafts.includes(id));
+        const finished = (e: Extract<ServerEvent, { type: "build.finished" }>) => {
+            events.emit(e, drafts);
+            events.emit({ ...e, error: null }, viewers);
+        };
         await this.store.setBuildStatus(projectId, { state: "building", revision, startedAt: new Date().toISOString() });
         events.emit({ type: "build.started", projectId }, to);
         let outcome: BuildOutcome;
@@ -995,11 +1020,11 @@ export class Workspace {
             try {
                 await this.store.setBuildStatus(projectId, { state: "failed", revision, error, at: new Date().toISOString() });
             } finally {
-                events.emit({ type: "build.finished", projectId, ok: false, version: null, error }, to);
+                finished({ type: "build.finished", projectId, ok: false, version: null, error });
             }
             throw new UserFacingError(`${error.type}: ${error.message}`);
         }
-        events.emit({ type: "build.finished", projectId, ok: !!outcome.version, version: outcome.version?.seq ?? null, error: outcome.result.error }, to);
+        finished({ type: "build.finished", projectId, ok: !!outcome.version, version: outcome.version?.seq ?? null, error: outcome.result.error });
         if (outcome.version && !outcome.unchanged) events.emit({ type: "projects.changed" }, to);
         return outcome;
     }
@@ -1110,7 +1135,7 @@ export class Workspace {
                 await this.store.commitFiles(projectId, v.files, author, user.id, true);
                 this.clearUndo(projectId);
                 if (author === "agent") for (const [p, c] of Object.entries(current)) this.pushUndo(projectId, p, c);
-                const to = await this.audience(projectId);
+                const to = await this.draftAudience(projectId);
                 for (const p of new Set([...Object.keys(current), ...Object.keys(v.files)])) {
                     events.emit({ type: "files.changed", projectId, path: p, by: author }, to);
                 }

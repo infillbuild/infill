@@ -247,14 +247,22 @@ export class Store {
         return rows.map((r) => ({ email: r.email, role: r.role, invitedAt: r.invited_at }));
     }
 
-    /** Shares the project with an address. False when it is already shared with one that matches it (the same key). */
-    async addMember(projectId: string, email: string, key: string, role: MemberRole): Promise<boolean> {
-        const result = await this.db
-            .insertInto("project_members")
-            .values({ project_id: projectId, email, email_key: key, role, user_id: null, invited_at: new Date().toISOString() })
-            .onConflict((oc) => oc.columns(["project_id", "email_key"]).doNothing())
-            .executeTakeFirst();
-        return Number(result.numInsertedOrUpdatedRows ?? 0) > 0;
+    /**
+     * Shares the project with an address: "added", or "shared" when it already is with one that matches it (the same
+     * key), or "full" when it is shared with `max` addresses. In one transaction, so two at once can't both add the same
+     * address or go past `max`.
+     */
+    addMember(projectId: string, email: string, key: string, role: MemberRole, max: number): Promise<"added" | "shared" | "full"> {
+        return this.db.transaction().execute(async (trx) => {
+            const keys = await trx.selectFrom("project_members").select("email_key").where("project_id", "=", projectId).execute();
+            if (keys.some((r) => r.email_key === key)) return "shared";
+            if (keys.length >= max) return "full";
+            await trx
+                .insertInto("project_members")
+                .values({ project_id: projectId, email, email_key: key, role, user_id: null, invited_at: new Date().toISOString() })
+                .execute();
+            return "added";
+        });
     }
 
     /** Stops sharing the project with an address. Says who had taken the invite (null: nobody yet), or undefined if there was none. */
@@ -283,6 +291,8 @@ export class Store {
             .set({ user_id: userId })
             .where("email_key", "=", key)
             .where("user_id", "is", null)
+            // Not on their own projects: an owner who invited an address and then moved their account to it stays the owner.
+            .where("project_id", "not in", (eb) => eb.selectFrom("projects").select("id").where("owner_id", "=", userId))
             .executeTakeFirst();
         return Number(result.numUpdatedRows);
     }
@@ -298,24 +308,16 @@ export class Store {
         return row?.role ?? null;
     }
 
-    /** The accounts the project is shared with (the invites taken). */
-    async memberUsers(projectId: string): Promise<string[]> {
+    /** The accounts the project is shared with (the invites taken), or those with one of these roles. */
+    async memberUsers(projectId: string, roles?: MemberRole[]): Promise<string[]> {
         const rows = await this.db
             .selectFrom("project_members")
             .select("user_id")
             .where("project_id", "=", projectId)
             .where("user_id", "is not", null)
+            .$if(roles !== undefined, (q) => q.where("role", "in", roles!))
             .execute();
         return rows.map((r) => r.user_id!);
-    }
-
-    async memberCount(projectId: string): Promise<number> {
-        const row = await this.db
-            .selectFrom("project_members")
-            .select((eb) => eb.fn.countAll().as("n"))
-            .where("project_id", "=", projectId)
-            .executeTakeFirstOrThrow();
-        return Number(row.n);
     }
 
     /** The projects shared with the user, with their role and the owner. */

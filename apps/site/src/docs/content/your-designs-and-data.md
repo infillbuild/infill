@@ -18,7 +18,7 @@ You, and the people you share it with. Every project has one owner. Nobody else 
 
 In the editor, choose **Share** and add someone's email address. They get an email with a link to the project. To open it, they sign in to Infill with that address: with a password, or with Google or GitHub if that account uses the same address. Someone without an account creates one with that address, and the project is there when they get in.
 
-People you share a project with can view it: they see the model, its versions and its design checks, and download it to print. They can't change it, see its code or reach it through their own agent, and they can't share it with anyone else.
+People you share a project with can view it: they see the model, its versions and its design checks as last built, and download it to print. Changes you haven't built yet stay yours. They can't change it, see its code or reach it through their own agent, and they can't share it with anyone else.
 
 In **Share** you see who the project is shared with, and the × next to an address stops sharing with it at once. Someone you shared a project with can leave it from its ⋯ menu.
 

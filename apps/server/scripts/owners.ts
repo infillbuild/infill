@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
-import type { MeshPayload } from "@infill/schemas";
+import type { MeshPayload, ServerEvent } from "@infill/schemas";
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "infill-owners-"));
 process.env.INFILL_HOME = home;
@@ -1196,8 +1196,50 @@ check("Bob still heard nothing", heard.bob === 1, heard); // his own printer cha
             danaSees.files["model.py"] === lastBuilt && !danaSees.requirements.unbuiltFiles && aliceSees.files["model.py"] === draft,
             danaSees.requirements,
         );
+
+        // Nor anything else of unbuilt work: why a draft failed to build, an agent's unbuilt edits, its tool calls.
+        const danaEvents: ServerEvent[] = [];
+        const aliceEvents: ServerEvent[] = [];
+        const stopDana = events.subscribe(dana.id, (e) => danaEvents.push(e));
+        const stopAlice = events.subscribe(alice.id, (e) => aliceEvents.push(e));
+        const broken = `${draft}raise ValueError("Alice's secret draft")\n`;
+        const brokenAt = (await workspace.detail(project.id)).revision;
+        await workspace.saveDraft(aliceUser, project.id, brokenAt, [{ path: "model.py", content: broken, base: draft }]);
+        await workspace.build(aliceUser, project.id, "Broken draft", "user", brokenAt + 1);
+        await workspace.writeFile(aliceUser, project.id, "notes.py", "# the agent's unbuilt note\n", "agent", (await workspace.detail(project.id)).revision);
+        await workspace.activity(aliceUser, project.id, "query", "the agent's query code");
+        stopDana();
+        stopAlice();
+        type Detail = { build: { state: string }; agentEdits: unknown };
+        const aliceDetail = (await as(alice.cookie, { method: "GET", url: p })).json<Detail>();
+        const danaDetail = (await as(dana.cookie, { method: "GET", url: p })).json<Detail>();
+        check(
+            "Alice sees why her draft didn't build and her agent's unbuilt edits; Dana sees neither",
+            aliceDetail.build.state === "failed" && aliceDetail.agentEdits !== null && danaDetail.build.state === "idle" && danaDetail.agentEdits === null,
+            [aliceDetail.build.state, danaDetail.build, danaDetail.agentEdits],
+        );
+        const danaFinished = danaEvents.filter((e) => e.type === "build.finished");
+        check(
+            "Dana's open pages hear the build ended, without its error, and no file edits or tool calls",
+            danaFinished.length === 1 &&
+                danaFinished.every((e) => e.error === null) &&
+                !danaEvents.some((e) => e.type === "files.changed" || e.type === "activity"),
+            danaEvents,
+        );
+        check(
+            "while Alice's hear all of it",
+            aliceEvents.some((e) => e.type === "build.finished" && e.error !== null) &&
+                aliceEvents.some((e) => e.type === "files.changed") &&
+                aliceEvents.some((e) => e.type === "activity"),
+            aliceEvents.map((e) => e.type),
+        );
         const nextRevision = (await workspace.detail(project.id)).revision;
-        await workspace.saveDraft(aliceUser, project.id, nextRevision, [{ path: "model.py", content: model, base: draft }]);
+        await workspace.saveDraft(aliceUser, project.id, nextRevision, [
+            { path: "model.py", content: model, base: broken },
+            { path: "notes.py", content: null, base: "# the agent's unbuilt note\n" },
+        ]);
+        await workspace.build(aliceUser, project.id, "Back to the last version", "user", (await workspace.detail(project.id)).revision);
+        check("(and Alice is back where she was)", (await workspace.detail(project.id)).build.state === "idle");
     }
 
     const danaMcp = await mcpAs(danaUser);
@@ -1257,6 +1299,29 @@ check("Bob still heard nothing", heard.bob === 1, heard); // his own printer cha
     check("an account whose address isn't verified takes nothing", ivans.length === 0 && ivanOpens === "NotFoundError", [ivans.length, ivanOpens]);
     const unclaimed = await workspace.store.claimInvites(unverified.id, "nobody");
     check("(and claiming takes only invites to the account's own address)", unclaimed === 0);
+
+    // Pat shares one address twice at once: only one of them is new (and so emailed).
+    const pat = await internalAdapter.createUser({ email: "pat@example.test", name: "Pat", emailVerified: true });
+    const patUser = { id: pat.id };
+    const pats = await workspace.createProject(patUser, "Pat's");
+    const twice = await Promise.all([workspace.share(patUser, pats.id, "pat.other@example.test"), workspace.share(patUser, pats.id, "Pat.Other@example.test")]);
+    check(
+        "sharing one address twice at once makes one invite",
+        twice.filter((x) => x.invited).length === 1 && (await workspace.store.members(pats.id)).length === 1,
+        twice.map((x) => x.invited),
+    );
+    // Then Pat moves their account to that address: the invite isn't theirs to take on their own project.
+    await internalAdapter.updateUser(pat.id, { email: "pat.other@example.test", emailVerified: true });
+    const patsList = await workspace.listProjectItems(patUser);
+    check(
+        "an owner who moves their account to an address they shared with stays its owner, listed once",
+        patsList
+            .filter((x) => x.id === pats.id)
+            .map((x) => x.role)
+            .join() === "owner",
+        patsList.map((x) => [x.id === pats.id, x.role]),
+    );
+    await workspace.deleteProject(pats.id);
 
     const listed = (await as(alice.cookie, { method: "GET", url: members })).json() as { email: string; role: string }[];
     check(
