@@ -128,6 +128,18 @@ Infill emails a link to confirm each new address, links to reset a password, and
 
 Without `RESEND_API_KEY` the server sends nothing, and won't start with email sign-in on: `INFILL_EMAIL_SIGN_IN=0` (above) keeps it off until the key is there. Turning it on means removing that line. Someone who signed up with email before needs to confirm their address on their next sign-in; the sign-in sends them the link.
 
+## List the server in ChatGPT's directory
+
+ChatGPT and Codex list a remote MCP server as a plugin: a ZIP with the listing, the server's address and sign-in, and the test cases OpenAI's reviewers run. Infill's is in `plugin/`, in the [Agent Plugins](https://agent-plugins.org) format with OpenAI's settings under `extensions.com.openai`; OpenAI's [submission guide](https://developers.openai.com/apps-sdk/deploy/submission) has every field.
+
+`npm run plugin:zip` writes `dist/infill-plugin.zip`, to upload at [platform.openai.com/plugins](https://platform.openai.com/plugins). When the server is first connected there, the dashboard shows a token and reads it back from `/.well-known/openai-apps-challenge` on the server's host. Add it to `.env` and restart, and leave it set:
+
+```
+INFILL_OPENAI_APPS_CHALLENGE=<the token>
+```
+
+The listing and the review cases can't be edited in the dashboard once they come from the package: change them in `plugin/plugin.json`, raise its `version`, and upload a new ZIP. Changes to the tools need no upload, since OpenAI scans the server daily. The reviewers' test account goes into the dashboard only; a ZIP that carries credentials is rejected.
+
 ## Behind Cloudflare
 
 - Set the SSL/TLS mode to Full (strict). Flexible loops, since the proxy redirects HTTP to HTTPS.

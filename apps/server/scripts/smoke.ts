@@ -43,6 +43,15 @@ check(
     unannotated.map((t) => t.name),
 );
 
+// The plugin package (plugin/) tells its reviewers which tools each of its test cases calls: a renamed tool has to be
+// renamed there too.
+const plugin = JSON.parse(fs.readFileSync(path.join(root, "plugin", "plugin.json"), "utf8"));
+const reviewed: string[] = plugin.extensions["com.openai"].review.test_cases.positive.flatMap((c: { tools_triggered: string }) =>
+    c.tools_triggered.split(", "),
+);
+const unknown = [...new Set(reviewed)].filter((name) => !tools.some((t) => t.name === name));
+check("the plugin's review cases name tools that exist", unknown.length === 0, unknown);
+
 type Expect = { error?: boolean; images?: number; includes?: string[]; excludes?: string[] };
 
 // The server is stateless: tools that work on a project take it as an argument. Calls pass the one in `project`

@@ -22,4 +22,8 @@ export const serverRoutes: FastifyPluginAsyncZod = async (app) => {
             signIn: { required: config.signIn, email: config.emailSignIn, providers: signInProviders },
         }),
     );
+
+    // OpenAI's portal reads the token as plain text from this exact path on the MCP server's host.
+    const challenge = config.openaiAppsChallenge;
+    if (challenge) app.get("/.well-known/openai-apps-challenge", { schema: { hide: true } }, (_req, reply) => reply.type("text/plain").send(challenge));
 };

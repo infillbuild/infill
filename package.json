@@ -34,7 +34,8 @@
         "check-docs": "tsx apps/server/scripts/check-docs.ts",
         "isolation": "tsx apps/server/scripts/isolation.ts",
         "worker:image": "docker build --load -t infill-worker:dev worker",
-        "sandbox:template": "tsx apps/server/scripts/sandbox-template.ts"
+        "sandbox:template": "tsx apps/server/scripts/sandbox-template.ts",
+        "plugin:zip": "mkdir -p dist && rm -f dist/infill-plugin.zip && cd plugin && zip -q -r -X ../dist/infill-plugin.zip plugin.json mcp.json assets"
     },
     "engines": {
         "node": ">=22"

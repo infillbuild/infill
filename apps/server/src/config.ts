@@ -128,6 +128,11 @@ export const config = {
     site: setting("INFILL_SITE") === "1",
     /** Umami on the public site, only where it's set up: any other copy of Infill loads nothing from anyone's analytics. */
     analytics: analyticsSetup(),
+    /**
+     * The token OpenAI's plugin portal asks this domain to serve, to prove whoever submits the plugin (plugin/) runs the
+     * MCP server it names. Unset, the path doesn't exist.
+     */
+    openaiAppsChallenge: setting("INFILL_OPENAI_APPS_CHALLENGE") ?? null,
     /** Resend's API key: the account emails (verification, password reset, welcome) go out through it (email.ts). */
     resendApiKey: setting("RESEND_API_KEY") ?? null,
     /**
