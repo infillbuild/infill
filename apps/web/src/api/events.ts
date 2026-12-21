@@ -39,7 +39,7 @@ export function useServerEvents(): void {
             case "activity": {
                 // Activity without a project (listing projects, reading docs) belongs to whatever is on screen.
                 const projectId = e.projectId ?? viewing;
-                if (projectId) live.addActivity(projectId, { tool: e.tool, detail: e.detail, at: e.at });
+                if (projectId) live.addActivity(projectId, { tool: e.tool, detail: e.detail, at: e.at, by: e.by });
                 break;
             }
         }

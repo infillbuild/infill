@@ -196,7 +196,7 @@ export function ShareBar({ project, viewingSeq, pair }: { project: ProjectDetail
     return (
         <div className="flex h-11 shrink-0 items-center gap-2 border-b px-2">
             {!editable && (
-                <WithTooltip label={`Shared by ${project.sharedBy || "its owner"}. Only they change it.`} side="bottom">
+                <WithTooltip label={`${project.sharedBy || "Its owner"} shared it with you to view, so you can't change it.`} side="bottom">
                     <span className="flex min-w-0 items-center gap-1.5 px-1 text-xs text-muted-foreground">
                         <Eye className="size-3.5 shrink-0" />
                         <span className="truncate">View only</span>
@@ -222,7 +222,7 @@ export function ShareBar({ project, viewingSeq, pair }: { project: ProjectDetail
                 <WithTooltip label={linkLabel} side="bottom">
                     <Button variant="outline" size="xs" className={editable ? undefined : "ml-auto"} onClick={copyLink}>
                         {copied ? <Check /> : <Link2 />}
-                        {editable ? "Share" : "Copy link"}
+                        {project.role === "owner" ? "Share" : "Copy link"}
                     </Button>
                 </WithTooltip>
             )}

@@ -22,7 +22,7 @@ On existing projects read list_checks before editing. Preserve requirements unle
 
 THE USER WORKS ON THE MODEL TOO
 - The user points at geometry by pasting links (${config.publicUrl}/l/<id>). Call resolve_link before acting on one: it says which faces/edges are meant, where they are now, and how to select them. You never see the user's selection otherwise.
-- The user can drag parameter sliders (this rewrites the param() default in the code), edit the code, and revert. Use changes_since with your own cursor when multiple clients work together. Tool results then start with since_last, listing those changes. Re-read the files before editing them; keep the user's changes unless asked otherwise.
+- The user can drag parameter sliders (this rewrites the param() default in the code), edit the code, and revert. So can the people a project is shared with to edit (list_projects says "shared"), and their agents. Use changes_since with your own cursor when multiple clients work together. Tool results then start with since_last, listing those changes and who made them. Re-read the files before editing them; keep the user's and the others' changes unless asked otherwise.
 
 MODELING CONVENTIONS (docs topics "model", "orientation", "joints")
 - Units are mm. Z is up.  from build123d import *  and  import infill

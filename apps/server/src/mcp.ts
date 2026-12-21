@@ -14,6 +14,7 @@ import {
     type PartSummary,
     type PrintedPartSummary,
     type ProjectSummary,
+    type TimelineEntry,
 } from "@infill/schemas";
 import type { DisplayOptions, RenderView, ViewName } from "@infill/scene";
 import { config } from "./config.ts";
@@ -21,9 +22,8 @@ import { DOC_TOPICS, DOCS, docsIndex } from "./docs.ts";
 import { MCP_INSTRUCTIONS } from "./instructions.ts";
 import type { ExportResult } from "./geometry.ts";
 import type { AgentRenderer } from "./renderer.ts";
-import type { ChangeRecord } from "./store.ts";
 import type { User } from "./users.ts";
-import { numbered, UserFacingError, type BuildOutcome, type ResolvedLink, type Workspace } from "./workspace.ts";
+import { numbered, UserFacingError, type BuildOutcome, type ResolvedLink, type SinceLast, type Workspace } from "./workspace.ts";
 
 type Content = CallToolResult["content"][number];
 
@@ -84,7 +84,7 @@ const TOOLS = {
     build: { title: "Build model", effect: "adds" },
     render: { title: "Render model", effect: "reads" },
     query: { title: "Measure the build", effect: "reads" },
-    changes_since: { title: "List the user's changes", effect: "reads" },
+    changes_since: { title: "List people's changes", effect: "reads" },
     compare_versions: { title: "Compare versions", effect: "reads" },
     list_versions: { title: "List versions", effect: "reads" },
     revert: { title: "Revert to version", effect: "changes" },
@@ -160,11 +160,15 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
 
     // -- projects -------------------------------------------------------------
 
-    tool("list_projects", "List all Infill projects with their latest version.", {}, async () => {
-        const projects = await ws.listProjects(user);
+    tool("list_projects", "List the user's Infill projects, and those shared with them to edit, with their latest version.", {}, async () => {
+        const projects = await ws.agentProjects(user);
         if (projects.length === 0) return "No projects yet. Create one with create_project.";
         return projects
-            .map((p) => `- ${p.name} (id: ${p.id}) · ${p.latestVersion ? `v${p.latestVersion}` : "no build yet"} · updated ${p.updatedAt}`)
+            .map(
+                (p) =>
+                    `- ${p.name} (id: ${p.id}) · ${p.latestVersion ? `v${p.latestVersion}` : "no build yet"} · updated ${p.updatedAt}` +
+                    (p.sharedBy === null ? "" : ` · shared with the user by ${p.sharedBy || "its owner"}, who may edit it too`),
+            )
             .join("\n");
     });
 
@@ -453,12 +457,15 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
 
     tool(
         "changes_since",
-        "Replay human edits independently per client. Omit after to start at the beginning. Up to 100 edits. Pass the returned cursor as after to continue.",
+        "Replay the edits of the user, of others the project is shared with, and of their agents, independently per client. Each says who made it (by). Omit after to start at the beginning. Up to 100 edits. Pass the returned cursor as after to continue.",
         { project: projectArg, after: z.string().optional() },
         async ({ project, after }, call) => {
             const p = await call.project(project);
-            const changes = await ws.store.changesSince(after ?? "", p.id);
-            return JSON.stringify({ cursor: changes.at(-1)?.id ?? after ?? "", changes });
+            const { cursor, changes } = await ws.changesFor(user, p.id, after ?? "");
+            return JSON.stringify({
+                cursor,
+                changes: changes.map(({ id, projectId, at, kind, text, who }) => ({ id, projectId, at, kind, by: who, text })),
+            });
         },
     );
     tool(
@@ -498,7 +505,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             const p = await call.project(project);
             const versions = await ws.versions(p.id, before);
             if (versions.length === 0) return before ? "No earlier versions." : "No versions yet. Call build.";
-            return versions.map((v) => `v${v.seq} · ${v.author} · ${v.createdAt} · ${v.summary}`).join("\n");
+            return versions.map((v) => `v${v.seq} · ${madeBy(v, user)} · ${v.createdAt} · ${v.summary}`).join("\n");
         },
     );
 
@@ -661,13 +668,22 @@ export function parseLinkId(input: string): string {
     return m[1]!.toLowerCase();
 }
 
-function formatSinceLast(changes: ChangeRecord[]): string {
+/** What changed since the agent's previous call, and who changed it: the user, someone the project is shared with, or their agent. */
+function formatSinceLast(changes: SinceLast[]): string {
     const lines = changes.map((c) => {
         const [first, ...rest] = c.text.split("\n");
-        return [`- user ${first}`, ...rest.map((l) => `    ${l}`)].join("\n");
+        return [`- ${c.who} ${first}`, ...rest.map((l) => `    ${l}`)].join("\n");
     });
     const edits = changes.some((c) => c.kind === "param" || c.kind === "code" || c.kind === "revert");
-    return `since_last: the user changed things since your previous call${edits ? " (the project files changed; view them again before editing)" : ""}:\n${lines.join("\n")}`;
+    const who = changes.every((c) => c.who === "the user") ? "the user" : "people";
+    return `since_last: ${who} changed things since your previous call${edits ? " (the project files changed; view them again before editing)" : ""}:\n${lines.join("\n")}`;
+}
+
+/** Who made a version, as the agent acting for `user` says it: user or agent (theirs), or someone else by name. */
+function madeBy(v: TimelineEntry, user: User): string {
+    if (!v.by || v.by.id === user.id) return v.author;
+    const name = v.by.name.trim() || "someone the project is shared with";
+    return v.author === "agent" ? `${name}'s agent` : name;
 }
 
 function formatLink({ link, latest, matches }: ResolvedLink): string {

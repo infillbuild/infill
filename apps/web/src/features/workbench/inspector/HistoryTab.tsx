@@ -1,6 +1,6 @@
 import type { Pair } from "../Comparison";
 import { useTimeline } from "@/api/projects";
-import type { TimelineEntry } from "@infill/schemas";
+import type { AgentEdits, TimelineEntry } from "@infill/schemas";
 import { Bot, RotateCcw, User } from "lucide-react";
 import { Placeholder } from "@/components/Placeholder";
 import { Badge } from "@infill/ui/components/badge";
@@ -8,6 +8,7 @@ import { Button } from "@infill/ui/components/button";
 import { Spinner } from "@infill/ui/components/spinner";
 import { cn, relativeTime } from "@/lib/utils";
 import type { ActivityItem, BuildState } from "@/stores/live";
+import { madeBy, otherPerson, useMyId } from "../people";
 
 const TOOL_LABELS: Record<string, string> = {
     compare_versions: "Comparing versions",
@@ -33,7 +34,7 @@ export function HistoryTab({
     pair,
     onCompare,
     onRestore,
-    midChange,
+    agentEdits,
     build,
     activity,
     now,
@@ -45,16 +46,17 @@ export function HistoryTab({
     onCompare?: (pair: Pair) => void;
     /** Unset where the caller may not change the project. */
     onRestore?: (seq: number) => void;
-    /** The agent has unbuilt edits. */
-    midChange: boolean;
+    /** An agent's unbuilt edits, if any. */
+    agentEdits: AgentEdits | null;
     build: BuildState;
     activity: ActivityItem[];
     now: number;
 }) {
     const timeline = useTimeline(projectId);
     const versions = timeline.data?.pages.flat() ?? [];
+    const me = useMyId();
     const recent = activity.slice(-4).toReversed();
-    const status = build.state === "building" ? "Building…" : midChange ? "The agent is mid-change" : null;
+    const status = build.state === "building" ? "Building…" : agentEdits ? `${madeBy("agent", agentEdits.by, me)} is mid-change` : null;
     return (
         <div className="p-2">
             {(status || recent.length > 0) && (
@@ -69,6 +71,7 @@ export function HistoryTab({
                         <ul className={cn("space-y-0.5", status && "mt-1.5")}>
                             {recent.map((item) => (
                                 <li key={item.id} className="flex gap-1.5 text-muted-foreground">
+                                    {otherPerson(item.by, me) && <span className="max-w-24 shrink-0 truncate">{madeBy("agent", item.by, me)}</span>}
                                     <span className="shrink-0 text-foreground/80">{TOOL_LABELS[item.tool] ?? item.tool}</span>
                                     <span className="min-w-0 truncate">{item.detail}</span>
                                     <span className="ml-auto shrink-0">{relativeTime(item.at, now)}</span>
@@ -122,6 +125,7 @@ function VersionList({
     onRestore?: (seq: number) => void;
     now: number;
 }) {
+    const me = useMyId();
     const latest = versions[0]!.seq;
     return (
         <ul className="relative">
@@ -129,6 +133,9 @@ function VersionList({
             <span aria-hidden className="absolute top-4 bottom-4 left-[17px] w-px bg-border" />
             {versions.map((v) => {
                 const side = pair?.from === v.seq ? "Before" : pair?.to === v.seq ? "After" : null;
+                // Versions by someone else the project is shared with, or their agent, say whose.
+                const who = madeBy(v.author, v.by, me);
+                const other = otherPerson(v.by, me) !== null;
                 const active = pair ? !!side : (viewingSeq ?? latest) === v.seq;
                 return (
                     <li key={v.seq} className="relative">
@@ -148,14 +155,20 @@ function VersionList({
                                     v.author === "agent" ? "bg-brand/15 text-brand-text" : "bg-muted-foreground/15 text-muted-foreground",
                                 )}
                             >
-                                {v.author === "agent" ? <Bot className="size-3" aria-label="Agent" /> : <User className="size-3" aria-label="You" />}
+                                {v.author === "agent" ? <Bot className="size-3" aria-label={who} /> : <User className="size-3" aria-label={who} />}
                             </span>
                             <span className="min-w-0 flex-1">
                                 <span className="line-clamp-2 text-xs leading-snug">{v.summary}</span>
                                 <span className="mt-0.5 flex items-center gap-1.5 font-mono text-[11px] font-medium text-muted-foreground">
                                     <span>v{v.seq}</span>
                                     <span aria-hidden>·</span>
-                                    <span>{relativeTime(v.createdAt, now)}</span>
+                                    <span className="shrink-0">{relativeTime(v.createdAt, now)}</span>
+                                    {other && (
+                                        <>
+                                            <span aria-hidden>·</span>
+                                            <span className="min-w-0 truncate">{who}</span>
+                                        </>
+                                    )}
                                     {side && <Badge size="sm">{side}</Badge>}
                                     {v.seq === latest && (
                                         <Badge variant="brand" size="sm">

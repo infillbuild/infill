@@ -47,7 +47,7 @@ const { app, workspace, auth, localUser } = infill;
     check(
         "a new database gets every migration",
         applied.join() ===
-            "0001_initial,0002_project_printer,0003_tool_calls,0004_mesh_blobs,0005_working_state,0006_usage,0007_limit_exemptions,0008_project_members",
+            "0001_initial,0002_project_printer,0003_tool_calls,0004_mesh_blobs,0005_working_state,0006_usage,0007_limit_exemptions,0008_project_members,0009_collaboration",
         applied,
     );
     db.close();
@@ -240,6 +240,7 @@ const forBob: Inject[] = [
     { method: "PUT", url: `${p}/profile`, payload: { printerId: "bambu-a1", materialId: "pla" } },
     { method: "GET", url: `${p}/members` },
     { method: "POST", url: `${p}/members`, payload: { email: "bob@example.test" } },
+    { method: "PATCH", url: `${p}/members/bob%40example.test`, payload: { role: "editor" } },
     { method: "DELETE", url: `${p}/members/bob%40example.test` },
     { method: "DELETE", url: `${p}/membership` },
 ];
@@ -1245,7 +1246,7 @@ check("Bob still heard nothing", heard.bob === 1, heard); // his own printer cha
     const danaMcp = await mcpAs(danaUser);
     const danaLists = text(await danaMcp.callTool({ name: "list_projects", arguments: {} }));
     const danaGets = await danaMcp.callTool({ name: "get_project", arguments: { project: project.id } });
-    check("Dana's agent doesn't reach it (agents work on their user's own projects)", danaLists.includes("No projects yet") && Boolean(danaGets.isError), [
+    check("Dana's agent doesn't reach it (agents work on projects shared to edit)", danaLists.includes("No projects yet") && Boolean(danaGets.isError), [
         danaLists,
         text(danaGets),
     ]);
@@ -1370,6 +1371,215 @@ check("Bob still heard nothing", heard.bob === 1, heard); // his own printer cha
         [danaHeard, invitesLeft.length],
     );
 
+    // -- to edit: Alice shares it with Dana again, to edit, and they and their agents work on it together --
+    {
+        const { LimitError } = await import("../src/workspace.ts");
+        const failure = (e: unknown) => (e instanceof Error ? e : new Error(String(e)));
+        const asEditor = await as(alice.cookie, { method: "POST", url: members, payload: { email: dana.email, role: "editor" } });
+        check("sharing to edit is 201, as an editor", asEditor.statusCode === 201 && asEditor.json().role === "editor", asEditor.body);
+        const editInvite = await emailed("project-invite", dana.email);
+        check("the invite says she can change it too, in the editor or through her agent", (editInvite ?? "").includes("You can change it too"), editInvite);
+        const danaItems = (await as(dana.cookie, { method: "GET", url: "/api/projects" })).json<{ id: string; role: string }[]>();
+        check(
+            "Dana's list has it, to edit",
+            danaItems.some((x) => x.id === project.id && x.role === "editor"),
+            danaItems,
+        );
+
+        const aliceAgent = await mcpAs(aliceUser);
+        const danaAgent = await mcpAs(danaUser);
+        const look = async (agent: Client) => text(await agent.callTool({ name: "view", arguments: { project: project.id, view_range: [1, 1] } }));
+        await look(aliceAgent);
+        await look(danaAgent); // starts Dana's since_last cursor here
+
+        // An editor works on the working files, as the owner does: Alice's unbuilt draft included.
+        const model = (await workspace.files(project.id))["model.py"] ?? "";
+        const draft = `${model}\n# Alice's draft\n`;
+        await workspace.saveDraft(aliceUser, project.id, (await workspace.detail(project.id)).revision, [{ path: "model.py", content: draft, base: model }]);
+        const danaOpens = (await as(dana.cookie, { method: "GET", url: p })).json() as { role: string; files: Record<string, string>; revision: number };
+        check("Dana opens it as an editor, with Alice's unbuilt draft", danaOpens.role === "editor" && danaOpens.files["model.py"] === draft, danaOpens.role);
+        const danaModel = `${draft}# Dana's change\n`;
+        const saved = await as(dana.cookie, {
+            method: "PATCH",
+            url: `${p}/files`,
+            payload: { revision: danaOpens.revision, files: [{ path: "model.py", base: draft, content: danaModel }] },
+        });
+        const danaBuilds = await as(dana.cookie, { method: "POST", url: `${p}/build`, payload: { revision: saved.json<{ revision: number }>().revision } });
+        const danaRenames = await as(dana.cookie, { method: "PATCH", url: p, payload: { name: "Alice bracket" } });
+        check("Dana saves, builds and renames it", saved.statusCode === 200 && danaBuilds.statusCode === 200 && danaRenames.statusCode === 200, [
+            saved.body,
+            danaBuilds.statusCode,
+            danaRenames.statusCode,
+        ]);
+        const timeline = (await as(alice.cookie, { method: "GET", url: `${p}/versions` })).json<
+            { author: string; by: { id: string; name: string } | null }[]
+        >();
+        check(
+            "the version is Dana's, by name",
+            timeline[0]?.author === "user" && timeline[0].by?.id === dana.id && timeline[0].by.name === "Dana",
+            timeline[0],
+        );
+        const latestCard = (await as(alice.cookie, { method: "GET", url: "/api/projects" }))
+            .json<{ id: string; latest: { by: { name: string } | null } | null }[]>()
+            .find((x) => x.id === project.id);
+        check("and so is the project card's latest", latestCard?.latest?.by?.name === "Dana", latestCard?.latest);
+        for (const r of [
+            { method: "DELETE", url: p },
+            { method: "GET", url: members },
+            { method: "POST", url: members, payload: { email: "eve@example.test" } },
+            { method: "PATCH", url: `${members}/heidi%40example.test`, payload: { role: "editor" } },
+            { method: "DELETE", url: `${members}/heidi%40example.test` },
+        ] satisfies Inject[]) {
+            const res = await as(dana.cookie, r);
+            check(
+                `still only the owner: ${r.method} ${r.url.replace(project.id, ":alice")} is 403 for Dana`,
+                isForbidden(res, "Only the project's owner"),
+                `${res.statusCode} ${res.body}`,
+            );
+        }
+
+        // The agents: each hears what the others did, by name, and nothing of its own person's work as someone else's.
+        const danaAgentModel = `${danaModel}# Dana's agent\n`;
+        const danaWrites = text(
+            await danaAgent.callTool({
+                name: "create",
+                arguments: { project: project.id, path: "model.py", file_text: danaAgentModel, revision: (await workspace.detail(project.id)).revision },
+            }),
+        );
+        check(
+            "Dana's agent hears what she did as the user's, and what Alice did by name",
+            danaWrites.includes("since_last: people changed things") &&
+                danaWrites.includes("- the user built working revision") &&
+                danaWrites.includes("- Alice Maker edited model.py") &&
+                !danaWrites.includes("- Dana "),
+            danaWrites.split("Revision:")[0],
+        );
+        const midChange = (await as(alice.cookie, { method: "GET", url: p })).json<{ agentEdits: { by: { name: string } | null } | null }>().agentEdits;
+        check("Alice sees whose agent is mid-change", midChange?.by?.name === "Dana", midChange);
+        danaHeard = [];
+        const aliceWrites = text(
+            await aliceAgent.callTool({
+                name: "create",
+                arguments: {
+                    project: project.id,
+                    path: "model.py",
+                    file_text: `${danaAgentModel}# Alice's agent\n`,
+                    revision: (await workspace.detail(project.id)).revision,
+                },
+            }),
+        );
+        check(
+            "Alice's agent hears what Dana did, by name",
+            aliceWrites.includes("since_last: people changed things") &&
+                aliceWrites.includes("- Dana built working revision") &&
+                aliceWrites.includes("- the user"),
+            aliceWrites.split("Revision:")[0],
+        );
+        check(
+            "unlike a viewer, Dana hears Alice's agent's unbuilt edits and tool calls",
+            danaHeard.includes("files.changed") && danaHeard.includes("activity"),
+            danaHeard,
+        );
+        const takenOver = await look(danaAgent);
+        check(
+            "Dana's agent hears that Alice's agent took over its unbuilt edits",
+            takenOver.includes("- Alice Maker's agent took over editing while you had unbuilt edits (model.py)"),
+            takenOver.split("\n").slice(0, 3),
+        );
+        const aliceBuilt = text(await aliceAgent.callTool({ name: "build", arguments: { project: project.id, summary: "Alice's agent's change" } }));
+        const heardBuild = await look(danaAgent);
+        check("and about the version it built", heardBuild.includes("- Alice Maker's agent built “Alice's agent's change” → v"), [
+            aliceBuilt.split("\n")[0],
+            heardBuild.split("\n").slice(0, 3),
+        ]);
+        const aliceQuiet = await look(aliceAgent);
+        check("Alice's agent hears nothing of its own", !aliceQuiet.includes("since_last"), aliceQuiet.split("\n")[0]);
+        const danaVersions = text(await danaAgent.callTool({ name: "list_versions", arguments: { project: project.id } }));
+        const aliceVersions = text(await aliceAgent.callTool({ name: "list_versions", arguments: { project: project.id } }));
+        check(
+            "list_versions says whose: the user and agent, or the others by name",
+            danaVersions.includes(" · Alice Maker's agent · ") &&
+                danaVersions.includes(" · user · ") &&
+                aliceVersions.includes(" · agent · ") &&
+                aliceVersions.includes(" · Dana · "),
+            [danaVersions.split("\n").slice(0, 3), aliceVersions.split("\n").slice(0, 3)],
+        );
+        const replay = text(await danaAgent.callTool({ name: "changes_since", arguments: { project: project.id } }));
+        check(
+            "changes_since says who, and leaves out Dana's own agent and changes meant for others",
+            replay.includes(`"by":"Alice Maker's agent"`) && replay.includes(`"by":"the user"`) && !replay.includes(`"by":"the user's agent"`),
+            replay.slice(0, 400),
+        );
+        const danaAgentLists = text(await danaAgent.callTool({ name: "list_projects", arguments: {} }));
+        check(
+            "Dana's agent lists it, shared by Alice",
+            danaAgentLists.includes("Alice bracket") && danaAgentLists.includes("shared with the user by Alice Maker"),
+            danaAgentLists,
+        );
+        const danaLink = await danaAgent.callTool({ name: "resolve_link", arguments: { url: link.url } });
+        check("and resolves its links", !danaLink.isError, text(danaLink).slice(0, 200));
+        const heidiAgent = await mcpAs({ id: opensDirectly.id });
+        const heidiGets = await heidiAgent.callTool({ name: "get_project", arguments: { project: project.id } });
+        check(
+            "a viewer's agent is told the project is shared to view",
+            Boolean(heidiGets.isError) && text(heidiGets).includes("is shared with the user to view"),
+            text(heidiGets),
+        );
+        await heidiAgent.close();
+
+        // Alice changes her mind, both ways.
+        danaHeard = [];
+        const invitesBefore = outboxCount("project-invite");
+        const toViewer = await as(alice.cookie, { method: "PATCH", url: `${members}/${encodeURIComponent(dana.email)}`, payload: { role: "viewer" } });
+        check(
+            "Alice makes Dana a viewer, and her open pages follow",
+            toViewer.statusCode === 200 && toViewer.json().role === "viewer" && danaHeard.includes("project.changed"),
+            [toViewer.body, danaHeard],
+        );
+        const danaCant = await as(dana.cookie, { method: "PATCH", url: p, payload: { name: "Dana's" } });
+        const danaAgentCant = await danaAgent.callTool({ name: "view", arguments: { project: project.id } });
+        check(
+            "then neither she nor her agent can change it",
+            isForbidden(danaCant, "This project is shared with you to view") && Boolean(danaAgentCant.isError),
+            [danaCant.body, text(danaAgentCant)],
+        );
+        const reshared = await as(alice.cookie, { method: "POST", url: members, payload: { email: dana.email, role: "editor" } });
+        check(
+            "sharing again with another role changes it, and emails nothing",
+            reshared.statusCode === 200 && reshared.json().role === "editor" && outboxCount("project-invite") === invitesBefore,
+            reshared.body,
+        );
+        const nobody = await as(alice.cookie, { method: "PATCH", url: `${members}/nobody%40example.test`, payload: { role: "editor" } });
+        check("changing the role at an address it isn't shared with is a 404", nobody.statusCode === 404, nobody.body);
+        await aliceAgent.close();
+        await danaAgent.close();
+
+        // Builds count toward whoever starts them; what versions store, toward the owner.
+        const olga = await internalAdapter.createUser({ email: "olga@example.test", name: "Olga", emailVerified: true });
+        const olgaUser = { id: olga.id };
+        const olgas = await workspace.createProject(olgaUser, "Olga's");
+        await workspace.share(olgaUser, olgas.id, dana.email, "editor");
+        config.limits.builds = 1;
+        const danaFirst = await workspace.build(danaUser, olgas.id, "Dana's", "agent").then((o) => o.result.ok, failure);
+        const danaSecond = await workspace.build(danaUser, olgas.id, "Dana's again", "agent").then(() => null, failure);
+        const olgaFirst = await workspace.build(olgaUser, olgas.id, "Olga's", "agent").then((o) => o.result.ok, failure);
+        config.limits.builds = 0;
+        check("an editor's builds count toward the editor, not the owner", danaFirst === true && danaSecond instanceof LimitError && olgaFirst === true, [
+            String(danaFirst),
+            String(danaSecond),
+            String(olgaFirst),
+        ]);
+        config.limits.storageMb = 0.0001;
+        const overOwners = await workspace.build(danaUser, olgas.id, "Over", "agent").then(() => null, failure);
+        config.limits.storageMb = 0;
+        check(
+            "what versions store counts toward the owner, and an editor is told it's theirs",
+            overOwners instanceof LimitError && overOwners.message.startsWith("The owner's projects hold"),
+            String(overOwners),
+        );
+        await workspace.deleteProject(olgas.id);
+    }
+
     // How many people one account shares with in a day: each is an email to someone who didn't ask for it.
     const spare = await workspace.createProject(aliceUser, "Shared widely");
     let sent = 0;
@@ -1379,10 +1589,10 @@ check("Bob still heard nothing", heard.bob === 1, heard); // his own printer cha
         if (res.statusCode === 201) sent++;
         else tooMany = res;
     }
-    // Six new addresses so far today: Dana, Grace, Frank, Heidi, Ivan, and Dana again on the deleted project.
+    // Seven new addresses so far today: Dana, Grace, Frank, Heidi, Ivan, Dana again to edit, and on the deleted project.
     check(
         "one account shares with 30 people a day, then is refused with 429",
-        sent + 6 === 30 && tooMany?.statusCode === 429 && tooMany.json().code === "limited",
+        sent + 7 === 30 && tooMany?.statusCode === 429 && tooMany.json().code === "limited",
         [sent, tooMany?.body],
     );
     await workspace.deleteProject(spare.id);

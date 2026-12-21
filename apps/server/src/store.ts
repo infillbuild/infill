@@ -11,6 +11,7 @@ import {
     type Param,
     type PartSummary,
     type PrinterProfile,
+    type Person,
     type ProjectMember,
     type ProjectSummary,
     type VersionSummary,
@@ -21,6 +22,8 @@ import { versionJsonBytes, type Author, type ChangeKind, type Database, type Db 
 import { newId } from "./ids.ts";
 
 export type VersionRecord = VersionSummary & {
+    /** The person who made it, or whose agent did. */
+    authorId: string | null;
     geometryDigest?: string;
     savedPlates?: MeshPayload["plates"];
     files: Record<string, string>;
@@ -38,8 +41,28 @@ export type StoredLink = {
     camera: CameraSpec | null;
 };
 
-/** Something the human did to a project (or globally, projectId null), reported to agents in since_last. */
-export type ChangeRecord = { id: string; projectId: string; at: string; kind: ChangeKind; text: string };
+/**
+ * A change to a project, for since_last: who made it (`userId`, or their agent when `author` is "agent"), and, for a
+ * change meant for one person's agents only (`to`), whose.
+ */
+export type ChangeRecord = {
+    id: string;
+    projectId: string;
+    at: string;
+    kind: ChangeKind;
+    text: string;
+    userId: string | null;
+    author: Author;
+    to: string | null;
+};
+
+/** Our tables, and the part of Better Auth's `user` table the store reads: names, for who made a version. */
+type WithUsers = Database & { user: { id: string; name: string } };
+
+/** A version row with the name of the person who made it, or whose agent did. */
+type VersionRow = Selectable<Database["versions"]> & { by_name: string | null };
+
+const byOf = (r: { author_id: string | null; by_name: string | null }): Person | null => (r.author_id ? { id: r.author_id, name: r.by_name ?? "" } : null);
 
 /** Who changed a project's files last: the agent or a person, as which user, and when. Drives the edit lock. */
 export type LastEdit = { by: Author; userId: string | null; at: string };
@@ -72,6 +95,11 @@ export class Store {
         private readonly blobs: BlobStore,
     ) {}
 
+    /** The database, with Better Auth's user names readable (for who made a version). */
+    private get users(): Kysely<WithUsers> {
+        return this.db;
+    }
+
     // -- projects -------------------------------------------------------------
 
     /** Projects with their latest version number. */
@@ -96,9 +124,10 @@ export class Store {
     /** The latest version of each of these projects, summarized for the browser's project cards. */
     async latestBuilds(projectIds: string[]): Promise<Map<string, LatestBuild>> {
         if (projectIds.length === 0) return new Map();
-        const rows = await this.db
+        const rows = await this.users
             .selectFrom("versions as v")
-            .select(["v.project_id", "v.seq", "v.author", "v.summary", "v.created_at", "v.result"])
+            .leftJoin("user as u", "u.id", "v.author_id")
+            .select(["v.project_id", "v.seq", "v.author", "v.author_id", "u.name as by_name", "v.summary", "v.created_at", "v.result"])
             .where("v.project_id", "in", projectIds)
             .where((eb) =>
                 eb(
@@ -119,6 +148,7 @@ export class Store {
                     {
                         seq: r.seq,
                         author: r.author,
+                        by: byOf(r),
                         summary: r.summary,
                         createdAt: r.created_at,
                         problems: result.problems?.length ?? 0,
@@ -265,6 +295,19 @@ export class Store {
         });
     }
 
+    /** Changes what someone the project is shared with may do. Says who had taken the invite (null: nobody yet), or undefined if there was none. */
+    async setMemberRole(projectId: string, key: string, role: MemberRole): Promise<string | null | undefined> {
+        const row = await this.db
+            .selectFrom("project_members")
+            .select("user_id")
+            .where("project_id", "=", projectId)
+            .where("email_key", "=", key)
+            .executeTakeFirst();
+        if (!row) return undefined;
+        await this.db.updateTable("project_members").set({ role }).where("project_id", "=", projectId).where("email_key", "=", key).execute();
+        return row.user_id;
+    }
+
     /** Stops sharing the project with an address. Says who had taken the invite (null: nobody yet), or undefined if there was none. */
     async removeMember(projectId: string, key: string): Promise<string | null | undefined> {
         const row = await this.db
@@ -405,7 +448,7 @@ export class Store {
      * to replace. The caller makes the project's versions one at a time (Workspace's build lock), so the next number is
      * free.
      */
-    async addVersion(v: Omit<VersionRecord, "seq" | "createdAt" | "profileKey"> & { mesh: unknown }): Promise<VersionRecord> {
+    async addVersion(v: Omit<VersionRecord, "seq" | "createdAt" | "profileKey" | "by"> & { mesh: unknown }): Promise<VersionRecord> {
         const result = JSON.stringify({
             geometryDigest: v.geometryDigest,
             requirements: v.requirements,
@@ -431,6 +474,7 @@ export class Store {
                     project_id: v.projectId,
                     seq,
                     author: v.author,
+                    author_id: v.authorId,
                     summary: v.summary,
                     created_at: new Date().toISOString(),
                     files,
@@ -455,7 +499,14 @@ export class Store {
     }
 
     async getVersion(projectId: string, seq: number): Promise<VersionRecord | null> {
-        const row = await this.db.selectFrom("versions").selectAll().where("project_id", "=", projectId).where("seq", "=", seq).executeTakeFirst();
+        const row = await this.users
+            .selectFrom("versions as v")
+            .leftJoin("user as u", "u.id", "v.author_id")
+            .selectAll("v")
+            .select("u.name as by_name")
+            .where("v.project_id", "=", projectId)
+            .where("v.seq", "=", seq)
+            .executeTakeFirst();
         return row ? toVersion(row) : null;
     }
 
@@ -469,9 +520,14 @@ export class Store {
     }
 
     async listVersions(projectId: string, before?: number): Promise<TimelineEntry[]> {
-        let q = this.db.selectFrom("versions").select(["seq", "author", "summary", "created_at as createdAt"]).where("project_id", "=", projectId);
-        if (before !== undefined) q = q.where("seq", "<", before);
-        return q.orderBy("seq", "desc").limit(50).execute();
+        let q = this.users
+            .selectFrom("versions as v")
+            .leftJoin("user as u", "u.id", "v.author_id")
+            .select(["v.seq", "v.author", "v.author_id", "u.name as by_name", "v.summary", "v.created_at"])
+            .where("v.project_id", "=", projectId);
+        if (before !== undefined) q = q.where("v.seq", "<", before);
+        const rows = await q.orderBy("v.seq", "desc").limit(50).execute();
+        return rows.map((r) => ({ seq: r.seq, author: r.author, by: byOf(r), summary: r.summary, createdAt: r.created_at }));
     }
 
     /** A version's mesh as JSON, or null when there is no such version. */
@@ -650,12 +706,22 @@ export class Store {
         return row ?? null;
     }
 
-    // -- human changes (since_last) ---------------------------------------------
+    // -- changes (since_last) ---------------------------------------------------
 
-    /** A change the user made in a project. */
-    async addChange(projectId: string, userId: string, kind: ChangeKind, text: string, db: Db = this.db): Promise<ChangeRecord> {
-        const change = { id: newId(), projectId, at: new Date().toISOString(), kind, text };
-        await db.insertInto("changes").values({ id: change.id, project_id: projectId, user_id: userId, at: change.at, kind, text }).execute();
+    /** Records a change by a person, or by their agent (`author`); with `to`, it is only for that person's agents. */
+    async addChange(
+        projectId: string,
+        userId: string,
+        kind: ChangeKind,
+        text: string,
+        db: Db = this.db,
+        { author = "user", to = null }: { author?: Author; to?: string | null } = {},
+    ): Promise<ChangeRecord> {
+        const change: ChangeRecord = { id: newId(), projectId, at: new Date().toISOString(), kind, text, userId, author, to };
+        await db
+            .insertInto("changes")
+            .values({ id: change.id, project_id: projectId, user_id: userId, at: change.at, kind, text, author, to_user_id: to })
+            .execute();
         return change;
     }
 
@@ -663,13 +729,22 @@ export class Store {
     async changesSince(cursor: string, projectId: string, limit = 100): Promise<ChangeRecord[]> {
         const rows = await this.db
             .selectFrom("changes")
-            .select(["id", "project_id", "at", "kind", "text"])
+            .select(["id", "project_id", "at", "kind", "text", "user_id", "author", "to_user_id"])
             .where("id", ">", cursor)
             .where("project_id", "=", projectId)
             .limit(limit)
             .orderBy("id")
             .execute();
-        return rows.map((r) => ({ id: r.id, projectId: r.project_id, at: r.at, kind: r.kind, text: r.text }));
+        return rows.map((r) => ({
+            id: r.id,
+            projectId: r.project_id,
+            at: r.at,
+            kind: r.kind,
+            text: r.text,
+            userId: r.user_id,
+            author: r.author,
+            to: r.to_user_id,
+        }));
     }
 
     /** The newest change's id; "" (before every id) while there is none. */
@@ -705,7 +780,7 @@ function toProject(r: { id: string; name: string; created_at: string; updated_at
     return { id: r.id, name: r.name, createdAt: r.created_at, updatedAt: r.updated_at, latestVersion: r.latest ?? null };
 }
 
-function toVersion(r: Selectable<Database["versions"]>): VersionRecord {
+function toVersion(r: VersionRow): VersionRecord {
     const result = JSON.parse(r.result) as {
         geometryDigest?: string;
         requirements?: VersionSummary["requirements"];
@@ -734,6 +809,8 @@ function toVersion(r: Selectable<Database["versions"]>): VersionRecord {
         projectId: r.project_id,
         seq: r.seq,
         author: r.author,
+        authorId: r.author_id,
+        by: byOf(r),
         summary: r.summary,
         createdAt: r.created_at,
         files: JSON.parse(r.files) as Record<string, string>,

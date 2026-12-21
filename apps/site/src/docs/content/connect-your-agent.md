@@ -1,7 +1,7 @@
 ---
 title: Connect your agent
 description: Connect your AI agent to Infill over MCP: step-by-step setup for Claude, ChatGPT, Claude Code, Codex, Cursor, VS Code, Gemini CLI, OpenCode and Pi, with fixes for common connection problems.
-updated: 2026-12-17
+updated: 2026-12-21
 ---
 
 Infill works through the AI agent you already use. You add Infill to it once as an MCP server; after that the agent can create projects, design parts and export them in your Infill account.
@@ -80,6 +80,6 @@ Still stuck? Email [hello@infill.build](mailto:hello@infill.build) with the name
 
 ## What the agent can and can't do
 
-Once connected, the agent can create projects in your account, design in them, and export files. It works as you and can only reach your own projects. It cannot delete a project; only you can, in the browser. To disconnect it, remove Infill from the agent's settings.
+Once connected, the agent can create projects in your account, design in them, and export files. It works as you and can only reach your own projects and those shared with you to edit. It cannot delete a project; only you can, in the browser. To disconnect it, remove Infill from the agent's settings.
 
 For the full list of what it can do, see [MCP tools](/docs/mcp-tools).
