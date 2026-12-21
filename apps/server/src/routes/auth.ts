@@ -1,6 +1,33 @@
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import { sendNodeResponse } from "srvx/node";
+import { mcpResource } from "../auth.ts";
 import { webRequest } from "../fetch.ts";
+
+/**
+ * A request for a token that names no resource is one for the MCP endpoint: it is the only thing a token from here opens,
+ * and one bound to nothing is refused there. MCP clients are required to name it (RFC 8707), and ChatGPT's plugin portal
+ * doesn't. Both steps get it, the authorization request and the token request, since they have to agree.
+ */
+function forMcp(request: Request, form: string): Request {
+    const url = new URL(request.url);
+    if (request.method === "GET" && url.pathname === "/api/auth/oauth2/authorize" && !url.searchParams.has("resource")) {
+        url.searchParams.set("resource", mcpResource);
+        return new Request(url, request);
+    }
+    if (
+        request.method === "POST" &&
+        url.pathname === "/api/auth/oauth2/token" &&
+        request.headers.get("content-type")?.includes("application/x-www-form-urlencoded")
+    ) {
+        const params = new URLSearchParams(form);
+        const grant = params.get("grant_type");
+        if ((grant === "authorization_code" || grant === "refresh_token") && !params.has("resource")) {
+            params.set("resource", mcpResource);
+            return new Request(url, { method: "POST", headers: request.headers, body: params.toString() });
+        }
+    }
+    return request;
+}
 
 /** The JSON in one part of a JWT, or nothing if it isn't one. */
 function jwtPart(part: string | undefined): Record<string, unknown> {
@@ -42,7 +69,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     const forward = async (req: FastifyRequest, reply: FastifyReply) => {
         reply.hijack();
         const body = Buffer.isBuffer(req.body) && req.body.length ? new Uint8Array(req.body) : undefined;
-        const response = await app.betterAuth.handler(webRequest(req, body));
+        const response = await app.betterAuth.handler(forMcp(webRequest(req, body), Buffer.isBuffer(req.body) ? req.body.toString() : ""));
         if (!response.ok && req.method === "POST" && req.url.startsWith("/api/auth/oauth2/token")) {
             const refusal = await response.clone().text();
             req.log.warn(
