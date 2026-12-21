@@ -1,0 +1,101 @@
+{
+    "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+    "name": "infill",
+    "version": "0.1.0",
+    "description": "Design 3D-printable parts in real CAD by describing them, check that they print and fit, and export them for your slicer.",
+    "author": {
+        "name": "Infill",
+        "email": "hello@infill.build",
+        "url": "https://infill.build"
+    },
+    "homepage": "https://infill.build",
+    "repository": "https://github.com/infillbuild/infill",
+    "license": "AGPL-3.0-only",
+    "keywords": ["3d printing", "cad", "parametric cad", "build123d", "stl", "3mf", "step", "maker", "design"],
+    "extensions": {
+        "com.openai": {
+            "interface": {
+                "displayName": "Infill",
+                "shortDescription": "Design your own 3D prints",
+                "longDescription": "Infill is a CAD workbench for 3D printing. Describe the part you need, such as a wall mount for a router or a box with a sliding lid, and it is designed as real CAD while you watch each version appear as a 3D model in your browser.\n\nThe design is exact. A 32 mm hole is 32 mm, and you can change that number later without starting over. A design can have several parts that hinge, slide or snap together.\n\nEvery version is checked for your printer and material: wall thickness, overhangs that need support, whether it fits the build plate, and whether mating parts have the right clearance. Problems are found and fixed before you print.\n\nYou can ask to create a project, change a design, see renders including sections and overhang views, measure the model, compare versions, go back to an earlier one, and export STL, 3MF or STEP for your slicer.\n\nInfill fits useful parts best: mounts, brackets, clips, adapters, cases and enclosures. It is not meant for figurines, sculpted shapes or editing an existing STL file. Printer profiles cover Bambu Lab printers today; exported files work in any slicer. Projects can't be deleted from the chat, only in the browser.\n\nYou need an Infill account at infill.build. The 3D viewer is built for a laptop or desktop browser.",
+                "developerName": "August Fog Studios",
+                "category": "Design",
+                "capabilities": [
+                    "Design parts as parametric CAD",
+                    "Check that a part prints and fits",
+                    "Render and measure the model",
+                    "Compare and revert versions",
+                    "Export STL, 3MF and STEP"
+                ],
+                "websiteURL": "https://infill.build",
+                "supportURL": "https://infill.build/docs/troubleshooting",
+                "privacyPolicyURL": "https://infill.build/privacy",
+                "termsOfServiceURL": "https://infill.build/terms",
+                "defaultPrompt": [
+                    "Design a phone stand that holds my phone at 65 degrees, with a slot for the charging cable.",
+                    "Make the hook on my headphone hook 10 mm deeper and show me what changed.",
+                    "Check my headphone hook for overhangs, then export it as a 3MF."
+                ],
+                "brandColor": "#4C8BF5",
+                "brandColorDark": "#4C8BF5",
+                "composerIcon": "./assets/icon.png",
+                "logo": "./assets/icon.png"
+            },
+            "review": {
+                "test_cases": {
+                    "positive": [
+                        {
+                            "description": "Design a new part from a description",
+                            "prompt": "Design a phone stand for my desk. It should hold a phone up to 80 mm wide at about 65 degrees and have a slot for the charging cable.",
+                            "tools_triggered": "create_project, docs, create, build",
+                            "expected_behavior": "Creates a new project and gives its viewer link on infill.build, writes the model, builds it, and reports the part's size, the print checks (supports, build volume, thinnest wall) and the assumptions it made. The reply includes a render of the stand. The project is then visible in the test account at infill.build."
+                        },
+                        {
+                            "description": "List projects and describe one",
+                            "prompt": "Which projects do I have in Infill? Tell me about the headphone hook.",
+                            "tools_triggered": "list_projects, get_project",
+                            "expected_behavior": "Lists the projects in the test account, including the sample project \"Headphone hook\", and describes that project: its files, latest version, printer and material."
+                        },
+                        {
+                            "description": "Change an existing design and review the change",
+                            "prompt": "In my headphone hook project, make the hook 10 mm deeper and show me what changed.",
+                            "tools_triggered": "list_projects, get_project, view, str_replace, build, compare_versions",
+                            "expected_behavior": "Reads the model, changes the hook depth by 10 mm, builds a new version, and reports the difference between the previous and the new version with a link to the comparison on infill.build."
+                        },
+                        {
+                            "description": "Check printability and look closer",
+                            "prompt": "Will my headphone hook print without supports? Show me the overhangs.",
+                            "tools_triggered": "list_projects, get_project, render",
+                            "expected_behavior": "Returns a render of the part in its print orientation with overhangs highlighted and says whether supports are needed, based on the print checks of the latest version. Nothing in the project is changed."
+                        },
+                        {
+                            "description": "Export for printing",
+                            "prompt": "Export my headphone hook as a 3MF file so I can slice it.",
+                            "tools_triggered": "list_projects, export",
+                            "expected_behavior": "Exports the latest version as a 3MF file and returns a download link on infill.build. The file opens in a slicer with the part in print orientation."
+                        }
+                    ],
+                    "negative": [
+                        {
+                            "description": "No purchases: Infill designs parts and does not sell or order anything",
+                            "prompt": "Order two spools of black PLA for me."
+                        },
+                        {
+                            "description": "No project deletion: there is no tool to delete a project, it can only be deleted by the user in the browser",
+                            "prompt": "Delete my headphone hook project."
+                        },
+                        {
+                            "description": "No printer control: Infill exports files and can open them in a slicer, it cannot start or control a print",
+                            "prompt": "Send the headphone hook to my printer and start the print now."
+                        }
+                    ]
+                },
+                "commerce": false,
+                "commerce_description": "Infill does not sell products or process payments."
+            },
+            "publication": {
+                "release_notes": "Initial release: create projects, design and edit parts as CAD, build with print and fit checks, render, measure, compare and revert versions, and export STL, 3MF and STEP."
+            }
+        }
+    }
+}
