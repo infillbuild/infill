@@ -130,7 +130,7 @@ Without `RESEND_API_KEY` the server sends nothing, and won't start with email si
 
 ## List the server in ChatGPT's directory
 
-ChatGPT and Codex list a remote MCP server as a plugin: a ZIP with the listing, the server's address and sign-in, and the test cases OpenAI's reviewers run. Infill's is in `plugin/`, in the [Agent Plugins](https://agent-plugins.org) format with OpenAI's settings under `extensions.com.openai`; OpenAI's [submission guide](https://developers.openai.com/apps-sdk/deploy/submission) has every field.
+ChatGPT and Codex list a remote MCP server as a plugin: a ZIP with the listing, the server's address and sign-in, and the test cases OpenAI's reviewers run. Infill's is in `plugin/`, in the [Agent Plugins](https://agent-plugins.org) format with OpenAI's settings under `extensions.com.openai`; OpenAI's [submission guide](https://developers.openai.com/apps-sdk/deploy/submission) has every field, and its [error list](https://developers.openai.com/plugins/deploy/submission-errors) the values each one takes, such as the categories.
 
 `npm run plugin:zip` writes `dist/infill-plugin.zip`, to upload at [platform.openai.com/plugins](https://platform.openai.com/plugins). When the server is first connected there, the dashboard shows a token and reads it back from `/.well-known/openai-apps-challenge` on the server's host. Add it to `.env` and restart, and leave it set:
 

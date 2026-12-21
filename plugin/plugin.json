@@ -1,7 +1,7 @@
 {
     "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
     "name": "infill",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "description": "Let your agent design 3D-printable parts in real CAD, see and measure the result, and export it.",
     "author": {
         "name": "Infill",
@@ -17,9 +17,9 @@
             "interface": {
                 "displayName": "Infill",
                 "shortDescription": "Design your own 3D prints",
-                "longDescription": "Let your agent design 3D-printable parts in real CAD, see and measure the result, and export it.\n\nInfill is a CAD workbench for 3D printing. Describe the part you need, such as a wall mount for a router or a box with a sliding lid, and it is designed while you watch each version appear as a 3D model in your browser.\n\nThe design is exact. A 32 mm hole is 32 mm, and you can change that number later without starting over. A design can have several parts that hinge, slide or snap together.\n\nEvery version is checked for your printer and material: wall thickness, overhangs that need support, whether it fits the build plate, and whether mating parts have the right clearance. Problems are found and fixed before you print.\n\nYou can ask to create a project, change a design, see renders including sections and overhang views, measure the model, compare versions, go back to an earlier one, and export STL, 3MF or STEP for your slicer.\n\nInfill fits useful parts best: mounts, brackets, clips, adapters, cases and enclosures. It is not meant for figurines, sculpted shapes or editing an existing STL file. Printer profiles cover Bambu Lab printers today; exported files work in any slicer. Projects can't be deleted from the chat, only in the browser.\n\nYou need an Infill account at infill.build. The 3D viewer is built for a laptop or desktop browser.",
+                "longDescription": "Let your agent design 3D-printable parts in real CAD, see and measure the result, and export it.\n\nInfill is a CAD workbench for 3D printing. Describe the part you need, such as a wall mount for a router or a box with a sliding lid, and it is designed while you watch each version appear as a 3D model in your browser.\n\nDimensions are exact numbers. A hole you ask for at 32 mm is modelled at 32 mm, and you can change that number later without starting over. A design can have several parts that hinge, slide or snap together.\n\nEvery version is checked for your printer and material: wall thickness, overhangs that need support, whether it fits the build plate, and whether mating parts have the right clearance. Your agent sees the results and can fix what they show before you print.\n\nYou can ask to create a project, change a design, see renders including sections and overhang views, measure the model, compare versions, go back to an earlier one, and export STL, 3MF or STEP for your slicer.\n\nInfill fits useful parts best: mounts, brackets, clips, adapters, cases and enclosures. It is not meant for figurines, sculpted shapes or editing an existing STL file. Printer profiles cover Bambu Lab printers today; exported files work in any slicer. Projects can't be deleted from the chat, only in the browser.\n\nYou need an Infill account at infill.build. The 3D viewer is built for a laptop or desktop browser.",
                 "developerName": "August Fog Studios",
-                "category": "Design",
+                "category": "Creativity",
                 "capabilities": [
                     "Design parts as parametric CAD",
                     "Check that a part prints and fits",
