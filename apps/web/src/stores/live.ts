@@ -1,7 +1,8 @@
 import { create } from "zustand";
-import type { BuildStatus } from "@infill/schemas";
+import type { BuildStatus, Person } from "@infill/schemas";
 
-export type ActivityItem = { id: number; tool: string; detail: string; at: string };
+/** An agent's tool call, and the person whose agent it is. */
+export type ActivityItem = { id: number; tool: string; detail: string; at: string; by: Person };
 export type BuildState = BuildStatus;
 type LiveState = {
     /** The WebSocket to the server is open. */

@@ -4,7 +4,7 @@ description: Your Infill designs belong to you and are private to your account u
 updated: 2026-12-21
 ---
 
-Your designs are yours. Projects are private to your account until you share them, your agent can only reach your own projects, and only you can delete anything.
+Your designs are yours. Projects are private to your account until you share them, your agent reaches only your projects and those shared with you to edit, and only you can delete your projects.
 
 ## Ownership
 
@@ -16,17 +16,19 @@ You, and the people you share it with. Every project has one owner. Nobody else 
 
 ## Sharing a project
 
-In the editor, choose **Share** and add someone's email address. They get an email with a link to the project. To open it, they sign in to Infill with that address: with a password, or with Google or GitHub if that account uses the same address. Someone without an account creates one with that address, and the project is there when they get in.
+In the editor, choose **Share**, add someone's email address, and pick what they can do: **Can view** or **Can edit**. They get an email with a link to the project. To open it, they sign in to Infill with that address: with a password, or with Google or GitHub if that account uses the same address. Someone without an account creates one with that address, and the project is there when they get in.
 
-People you share a project with can view it: they see the model, its versions and its design checks as last built, and download it to print. Changes you haven't built yet stay yours. They can't change it, see its code or reach it through their own agent, and they can't share it with anyone else.
+People who can view a project see the model, its versions and its design checks as last built, and download it to print. They don't see changes that aren't built yet, and they can't change it, see its code or reach it through their own agent.
 
-In **Share** you see who the project is shared with, and the × next to an address stops sharing with it at once. Someone you shared a project with can leave it from its ⋯ menu.
+People who can edit a project change it as you do: they move sliders, edit and build the code, restore versions and change its printer, in the browser or through their own agent. History says who made each version, and each agent hears what the others changed since its last call. Only you can share the project or delete it.
+
+In **Share** you see who the project is shared with and what each person can do. You can change that at any time, and the × next to an address stops sharing with it at once. Someone you shared a project with can leave it from its ⋯ menu.
 
 ## What your agent can access
 
-An agent you connect signs in as you over OAuth. It can read and change your projects, build them and export them. It cannot:
+An agent you connect signs in as you over OAuth. It can read and change your projects and those shared with you to edit, build them and export them. It cannot:
 
-- see anyone else's projects;
+- see anyone else's projects, or those shared with you only to view;
 - delete a project;
 - see what you select or look at in the browser, unless you paste a link.
 

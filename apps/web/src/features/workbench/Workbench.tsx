@@ -489,7 +489,7 @@ function WorkbenchView({ pair, onCompare, projectId, seq, tab, link, onTabChange
                             pair,
                             onCompare,
                             onRestore: editable ? restore : undefined,
-                            midChange: Boolean(project.agentEdits),
+                            agentEdits: project.agentEdits,
                             build,
                             activity,
                             now,

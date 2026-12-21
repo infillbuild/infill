@@ -14,6 +14,7 @@ import {
     PreviewReplySchema,
     ProfileReplySchema,
     ProjectDetailSchema,
+    MemberRoleSchema,
     ProjectMemberSchema,
     TimelineEntrySchema,
     VersionSummarySchema,
@@ -382,15 +383,16 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
             config: owning,
             schema: {
                 tags,
-                summary: "Share the project with an address, to view; a new one gets an email with the project's link",
-                body: z.object({ email: z.email().max(254) }),
+                summary:
+                    "Share the project with an address, to view (the default) or to edit; a new one gets an email with the project's link. Sharing again with another role changes theirs",
+                body: z.object({ email: z.email().max(254), role: MemberRoleSchema.default("viewer") }),
                 response: replies({ 200: ProjectMemberSchema, 201: ProjectMemberSchema }),
             },
         },
         async (req, reply) => {
             // Nobody else can sign in to a server without sign-in, so there's nobody to share with.
             if (!config.signIn) throw new UserFacingError("Nobody else can sign in to this copy of Infill, so there's nobody to share projects with.");
-            const { member, invited } = await workspace.share(req.user, req.project.id, req.body.email);
+            const { member, invited } = await workspace.share(req.user, req.project.id, req.body.email, req.body.role);
             if (!invited) return member;
             const owner = await workspace.store.contact(req.user.id);
             mailer.later(
@@ -398,10 +400,26 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
                     from: owner?.name.trim() || "Someone",
                     project: req.project.name,
                     url: `${config.publicUrl}/p/${req.project.id}`,
+                    canEdit: member.role === "editor",
                 }),
             );
             return reply.code(201).send(member);
         },
+    );
+
+    app.patch(
+        "/members/:email",
+        {
+            config: owning,
+            schema: {
+                tags,
+                summary: "Change what someone the project is shared with may do",
+                params: MemberParams,
+                body: z.object({ role: MemberRoleSchema }),
+                response: replies({ 200: ProjectMemberSchema }),
+            },
+        },
+        async (req) => workspace.setRole(req.project.id, req.params.email, req.body.role),
     );
 
     app.delete(

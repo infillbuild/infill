@@ -20,6 +20,7 @@ import { useThumbnail } from "@/features/projects/thumbnail";
 import { useNow, useSystemTheme } from "@/lib/hooks";
 import { readStored, STORAGE_KEYS, writeStored } from "@/lib/storage";
 import { cn, relativeTime } from "@/lib/utils";
+import { madeBy, useMyId } from "@/features/workbench/people";
 
 type Sort = "edited" | "name";
 type View = "grid" | "list";
@@ -123,6 +124,7 @@ function ProjectItem({ project, view, now, onRemove }: { project: ProjectListIte
     const own = project.role === "owner";
     const theme = useSystemTheme();
     const thumb = useThumbnail(project.id, project.latestVersion, theme);
+    const me = useMyId();
     const latest = project.latest;
     const image = (
         <div className={cn("overflow-hidden bg-viewport", view === "grid" ? "aspect-4/3 border-b" : "h-12 w-16 shrink-0 border")}>
@@ -133,9 +135,9 @@ function ProjectItem({ project, view, now, onRemove }: { project: ProjectListIte
         <p className="flex items-center gap-1 font-mono text-xs font-medium text-muted-foreground">
             {latest &&
                 (latest.author === "agent" ? (
-                    <Bot className="size-3 shrink-0" aria-label="Agent" />
+                    <Bot className="size-3 shrink-0" aria-label={madeBy("agent", latest.by, me)} />
                 ) : (
-                    <User className="size-3 shrink-0" aria-label={own ? "You" : (project.sharedBy ?? "Owner")} />
+                    <User className="size-3 shrink-0" aria-label={madeBy("user", latest.by, me)} />
                 ))}
             <span className="shrink-0 tabular-nums">{latest ? `v${latest.seq}` : "No build yet"}</span>
             <span aria-hidden>·</span>

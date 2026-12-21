@@ -42,7 +42,7 @@ export class Mailer {
     }
 
     /** To an address a project was just shared with: who shared what, and the link to it. */
-    projectInvite(email: string, invite: { from: string; project: string; url: string }) {
+    projectInvite(email: string, invite: { from: string; project: string; url: string; canEdit: boolean }) {
         return this.send("project-invite", { name: "", email }, invite.url, emails.projectInvite({ baseUrl: config.publicUrl, email, ...invite }));
     }
 

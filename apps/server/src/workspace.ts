@@ -41,7 +41,7 @@ import { newId } from "./ids.ts";
 import { RollingCount } from "./limits.ts";
 import { GeometryWorker, WorkerError } from "./geometry.ts";
 import { emailKey, normalEmail } from "./members.ts";
-import { Store, type ChangeRecord, type StoredLink, type VersionRecord } from "./store.ts";
+import { Store, type ChangeRecord, type MemberRole, type StoredLink, type VersionRecord } from "./store.ts";
 import type { Author } from "./db.ts";
 import { STARTER_MODEL } from "./templates.ts";
 import type { User } from "./users.ts";
@@ -60,6 +60,9 @@ export class ForbiddenError extends UserFacingError {}
  * and later the people it is shared with to edit), or what only the owner may (delete it, decide who it is shared with).
  */
 export type Access = "view" | "edit" | "own";
+
+/** A change an agent hears about in since_last, and who made it: "the user" it acts for, someone else, or an agent. */
+export type SinceLast = ChangeRecord & { who: string };
 
 function allows(role: ProjectRole, access: Access): boolean {
     if (access === "view") return true;
@@ -170,14 +173,29 @@ export class Workspace {
         return items.toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     }
 
+    /** For agents: the user's projects and those shared with them to edit, last changed first. `sharedBy` names the owner of a shared one. */
+    async agentProjects(user: User): Promise<(ProjectSummary & { sharedBy: string | null })[]> {
+        await this.claimInvites(user);
+        const [own, shared] = await Promise.all([this.store.listProjects(user.id), this.store.sharedWith(user.id)]);
+        const editable = shared.filter((p) => p.role === "editor");
+        const owners = await this.ownerNames(editable.map((p) => p.ownerId));
+        return [...own.map((p) => ({ ...p, sharedBy: null })), ...editable.map((p) => ({ ...p, sharedBy: owners.get(p.ownerId) ?? "" }))].toSorted((a, b) =>
+            b.updatedAt.localeCompare(a.updatedAt),
+        );
+    }
+
     /**
-     * The access check for agents: a project id or an exact (case-insensitive) name, among the user's own projects. A
-     * project that exists but isn't theirs gets the same answer as one that doesn't exist.
+     * The access check for agents: a project id or an exact (case-insensitive) name, among the projects an agent acting
+     * for the user works on: theirs, and those shared with them to edit. A project they can't see gets the same answer
+     * as one that doesn't exist.
      */
     async resolveProject(user: User, ref: string): Promise<ProjectSummary> {
         const byId = await this.store.getProject(ref);
-        if (byId && (await this.store.projectOwner(byId.id)) === user.id) return byId;
-        const matches = (await this.store.listProjects(user.id)).filter((p) => p.name.toLowerCase() === ref.toLowerCase());
+        const role = byId && (await this.roleOf(user, byId.id));
+        if (byId && role && allows(role, "edit")) return byId;
+        if (byId && role)
+            throw new UserFacingError(`"${byId.name}" is shared with the user to view, so it is not open to agents. Its owner can share it with them to edit.`);
+        const matches = (await this.agentProjects(user)).filter((p) => p.name.toLowerCase() === ref.toLowerCase());
         if (matches.length === 1) return matches[0]!;
         if (matches.length > 1) throw new UserFacingError(`Several projects are named "${ref}". Use the id: ${matches.map((m) => m.id).join(", ")}`);
         throw new NotFoundError(`No project "${ref}". Use list_projects to see what exists.`);
@@ -193,7 +211,7 @@ export class Workspace {
         if (!project || !role) throw new NotFoundError(`No project "${id}".`);
         if (!allows(role, access))
             throw new ForbiddenError(
-                access === "own" ? "Only the project's owner can do this." : "This project is shared with you to view. Only its owner can change it.",
+                access === "own" ? "Only the project's owner can do this." : "This project is shared with you to view, so you can't change it.",
             );
         return { project, role };
     }
@@ -236,8 +254,10 @@ export class Workspace {
     }
 
     // -- sharing ----------------------------------------------------------------
-    // The owner shares a project with addresses, to view. Whoever signs in with one (a password, Google, GitHub: the
-    // account's verified address counts) sees the project, and the invite is theirs from then on (members.ts).
+    // The owner shares a project with addresses, to view or to edit. Whoever signs in with one (a password, Google,
+    // GitHub: the account's verified address counts) sees the project, and the invite is theirs from then on
+    // (members.ts). Someone it's shared with to edit changes it as its owner does, and so do their agents. Only the
+    // owner shares it and deletes it.
 
     /** Who the project is shared with. Only its owner asks (the routes check). */
     members(projectId: string): Promise<ProjectMember[]> {
@@ -248,7 +268,7 @@ export class Workspace {
      * The owner shares the project with an address. `invited` says whether it is new, and so whether the caller emails
      * them; the answer is the same whether the address has an account here or not, so it tells nobody who uses Infill.
      */
-    async share(user: User, projectId: string, address: string): Promise<{ member: ProjectMember; invited: boolean }> {
+    async share(user: User, projectId: string, address: string, role: MemberRole = "viewer"): Promise<{ member: ProjectMember; invited: boolean }> {
         const email = normalEmail(address);
         const key = emailKey(email);
         const own = await this.store.verifiedEmail(user.id);
@@ -256,12 +276,14 @@ export class Workspace {
         const member = async () => (await this.store.members(projectId)).find((m) => emailKey(m.email) === key)!;
         const full = () => new UserFacingError(`A project can be shared with ${MAX_MEMBERS} people. Remove someone to add another.`);
         const members = await this.store.members(projectId);
-        if (members.some((m) => emailKey(m.email) === key)) return { member: await member(), invited: false };
+        const existing = members.find((m) => emailKey(m.email) === key);
+        // Sharing an address again with another role changes theirs.
+        if (existing) return { member: existing.role === role ? existing : await this.setRole(projectId, email, role), invited: false };
         if (members.length >= MAX_MEMBERS) throw full();
         if (this.invites.take(user.id, INVITES_A_DAY))
             throw new LimitError(`You shared projects with ${INVITES_A_DAY} people today, which is the most an account can in a day. Share again tomorrow.`);
         // The checks above answer most calls; adding decides for two at once (the same address twice, or the last place).
-        const added = await this.store.addMember(projectId, email, key, "viewer", MAX_MEMBERS);
+        const added = await this.store.addMember(projectId, email, key, role, MAX_MEMBERS);
         if (added === "full") throw full();
         if (added === "shared") return { member: await member(), invited: false };
         // Someone with an account at exactly this address takes the invite now, and their project list shows it at once.
@@ -269,6 +291,18 @@ export class Workspace {
         const invitee = await this.store.userWithEmail(email);
         if (invitee && invitee !== user.id && (await this.store.claimInvites(invitee, key))) events.emit({ type: "projects.changed" }, [invitee]);
         return { member: await member(), invited: true };
+    }
+
+    /** The owner changes what someone the project is shared with may do. Their open pages follow at once. */
+    async setRole(projectId: string, address: string, role: MemberRole): Promise<ProjectMember> {
+        const key = emailKey(address);
+        const taken = await this.store.setMemberRole(projectId, key, role);
+        if (taken === undefined) throw new NotFoundError(`The project isn't shared with ${normalEmail(address)}.`);
+        if (taken) {
+            events.emit({ type: "project.changed", projectId }, [taken]);
+            events.emit({ type: "projects.changed" }, [taken]);
+        }
+        return (await this.store.members(projectId)).find((m) => emailKey(m.email) === key)!;
     }
 
     /** The owner stops sharing the project with an address. Whoever took the invite loses the project at once. */
@@ -296,7 +330,9 @@ export class Workspace {
      */
     async activity(user: User, projectId: string | null, tool: string, detail: string): Promise<void> {
         const to = projectId ? await this.draftAudience(projectId) : [user.id];
-        events.emit({ type: "activity", projectId, tool, detail, at: new Date().toISOString() }, to);
+        // Others see whose agent it is; the user's own screen needs no name.
+        const name = to.some((id) => id !== user.id) ? ((await this.store.contact(user.id))?.name ?? "") : "";
+        events.emit({ type: "activity", projectId, tool, detail, at: new Date().toISOString(), by: { id: user.id, name } }, to);
     }
 
     async createProject(user: User, name: string, model?: string, checks?: string): Promise<ProjectSummary> {
@@ -396,7 +432,7 @@ export class Workspace {
                 events.emit({ type: "project.changed", projectId }, await this.audience(projectId));
                 return this.capture(projectId);
             });
-            await this.buildNow(input, "Updated design checks", "user");
+            await this.buildNow(input, "Updated design checks", "user", user.id);
             return this.requirements(projectId);
         });
     }
@@ -515,7 +551,7 @@ export class Workspace {
             });
             if (!input) return null;
             const p = input.profile;
-            const outcome = await this.buildNow(input, `Rebuilt for ${p.printer.name} · ${p.material.name}`, "user");
+            const outcome = await this.buildNow(input, `Rebuilt for ${p.printer.name} · ${p.material.name}`, "user", user.id);
             // The agent doesn't see this build's result, so it hears what the new printer broke (a part too big for its bed).
             const problems = outcome.version ? outcome.result.problems : [];
             const detail = problems.length ? `PROBLEMS:\n${problems.map((x) => `- ${x}`).join("\n")}` : "";
@@ -548,6 +584,7 @@ export class Workspace {
     /** Callers hold the project mutation lock. */
     private async writeFileNow(user: User, projectId: string, filePath: string, content: string, by: Author): Promise<void> {
         const p = normalizePath(filePath);
+        if (by === "agent") await this.agentTakesOver(user, projectId);
         const files = await this.store.getFiles(projectId);
         await this.store.commitFiles(projectId, { [p]: content }, by, user.id);
         if (by === "user") this.clearUndo(projectId);
@@ -619,6 +656,7 @@ export class Workspace {
             const stack = this.undo.get(`${projectId}:${p}`);
             const previous = stack?.at(-1);
             if (previous === undefined) throw new UserFacingError(`No edits to undo for ${p}.`);
+            if (by === "agent") await this.agentTakesOver(user, projectId);
             await this.store.commitFiles(projectId, { [p]: previous }, by, user.id);
             stack!.pop();
             events.emit({ type: "files.changed", projectId, path: p, by }, await this.draftAudience(projectId));
@@ -635,17 +673,23 @@ export class Workspace {
     }
 
     // -- agent edits in progress ---------------------------------------------------
-    // The agent is "mid-change" while it has edits that are not built into a version yet. The browser says so,
-    // and a person's next edit takes over: the agent's edits stay in the files, and it reads why on its next call.
+    // An agent is "mid-change" while it has edits that are not built into a version yet. The browser says so, and whose
+    // agent it is. A person's next edit takes over, and so does the edit of another person's agent: the agent's edits
+    // stay in the files, and it reads why on its next call.
 
     async agentEdits(projectId: string): Promise<AgentEdits | null> {
         const last = await this.store.lastEdit(projectId);
         if (!last || last.by !== "agent") return null;
         const paths = await this.unbuiltPaths(projectId);
-        return paths.length ? { since: last.at, paths } : null;
+        if (!paths.length) return null;
+        const by = last.userId ? { id: last.userId, name: (await this.store.contact(last.userId))?.name ?? "" } : null;
+        return { since: last.at, paths, by };
     }
 
-    /** A person edits while the agent is mid-change: record the switch. Call inside withFiles, once the edit is sure to go ahead. */
+    /**
+     * A person edits while an agent is mid-change (theirs, or the agent of someone else the project is shared with):
+     * record the switch, for that agent. Call inside withFiles, once the edit is sure to go ahead.
+     */
     private async takeOverIfMidChange(user: User, projectId: string): Promise<void> {
         const pending = await this.agentEdits(projectId);
         if (!pending) return;
@@ -655,7 +699,27 @@ export class Workspace {
             projectId,
             user.id,
             "takeover",
-            `took over editing while you had unbuilt edits (${pending.paths.join(", ")}). Your edits are still in the files, but the user may change or build them; view the files before editing again.`,
+            `took over editing while you had unbuilt edits (${pending.paths.join(", ")}). Your edits are still in the files, but they may change or build them; view the files before editing again.`,
+            undefined,
+            { to: pending.by?.id ?? null },
+        );
+    }
+
+    /**
+     * An agent edits while the agent of someone else the project is shared with is mid-change: that agent hears its
+     * edits were taken over. (One person's agents taking turns is that person's work, as before sharing.)
+     */
+    private async agentTakesOver(user: User, projectId: string): Promise<void> {
+        const pending = await this.agentEdits(projectId);
+        if (!pending?.by || pending.by.id === user.id) return;
+        this.clearUndo(projectId);
+        await this.store.addChange(
+            projectId,
+            user.id,
+            "takeover",
+            `took over editing while you had unbuilt edits (${pending.paths.join(", ")}). Your edits are still in the files, but it may change or build them; view the files before editing again.`,
+            undefined,
+            { author: "agent", to: pending.by.id },
         );
     }
 
@@ -688,7 +752,7 @@ export class Workspace {
     /** Slider release: rewrite the param() default in the code and build a version authored by the user. */
     setParam(user: User, projectId: string, name: string, value: unknown): Promise<BuildOutcome & { old: unknown }> {
         return this.withLock(projectId, async () => {
-            await this.assertMayBuild(projectId);
+            await this.assertMayBuild(user, projectId);
             const { files, revision } = await this.withFiles(projectId, () => this.capture(projectId));
 
             let edit;
@@ -704,9 +768,9 @@ export class Workspace {
                 if (changed) await this.writeFileNow(user, projectId, edit.path, edit.content, "user");
                 return this.capture(projectId);
             });
-            if (!changed) return { ...(await this.buildNow(input, `Set ${name} to ${edit.newText}`, "user")), old: edit.old };
+            if (!changed) return { ...(await this.buildNow(input, `Set ${name} to ${edit.newText}`, "user", user.id)), old: edit.old };
             const change = `${name} ${edit.oldText} → ${edit.newText}${await this.paramUnit(projectId, name)}`;
-            const outcome = await this.buildNow(input, `Set ${change}`, "user");
+            const outcome = await this.buildNow(input, `Set ${change}`, "user", user.id);
             await this.recordHumanBuild(user, projectId, "param", `set param ${change} (${edit.path} line ${edit.line})`, outcome);
             return { ...outcome, old: edit.old };
         });
@@ -723,6 +787,15 @@ export class Workspace {
         await this.store.addChange(projectId, user.id, kind, `${what}${result}${detail ? `:\n${detail}` : ""}`);
     }
 
+    /**
+     * An agent saved a new version: the agents of the others the project is shared with hear about it. (Its own person's
+     * agents don't: that's their own work.) Nothing to tell when nothing was saved.
+     */
+    private async recordAgentBuild(user: User, projectId: string, kind: ChangeRecord["kind"], what: string, outcome: BuildOutcome): Promise<void> {
+        if (!outcome.version || outcome.unchanged) return;
+        await this.store.addChange(projectId, user.id, kind, `${what} → v${outcome.version.seq}`, undefined, { author: "agent" });
+    }
+
     private async paramUnit(projectId: string, name: string): Promise<string> {
         const latest = await this.latestVersion(projectId);
         const unit = latest?.params.find((p) => p.name === name)?.unit;
@@ -730,16 +803,36 @@ export class Workspace {
     }
 
     /**
-     * For since_last: what people changed in a project since the previous call on it by an agent acting for this user;
-     * marks them as told. The cursor is per user and project, so it needs no connection state. The first call starts
-     * from now.
+     * For since_last: what changed in a project since the previous call on it by an agent acting for this user; marks
+     * them as told. The cursor is per user and project, so it needs no connection state. The first call starts from now.
      */
-    async catchUp(user: User, projectId: string): Promise<ChangeRecord[]> {
+    async catchUp(user: User, projectId: string): Promise<SinceLast[]> {
         const seen = await this.store.cursor(user.id, projectId);
         const changes = seen === null ? [] : await this.store.changesSince(seen, projectId);
         const next = changes.at(-1)?.id;
         if (seen === null || next) await this.store.setCursor(user.id, projectId, next ?? (await this.store.latestChangeId()));
-        return changes;
+        return this.toldTo(user, changes);
+    }
+
+    /** For changes_since: the changes after `after` (from the start without one) that an agent acting for this user hears about. */
+    async changesFor(user: User, projectId: string, after: string): Promise<{ cursor: string; changes: SinceLast[] }> {
+        const changes = await this.store.changesSince(after, projectId);
+        return { cursor: changes.at(-1)?.id ?? after, changes: await this.toldTo(user, changes) };
+    }
+
+    /**
+     * The changes an agent acting for the user hears about, and who made each: "the user" (the person it acts for),
+     * someone else the project is shared with (by name), or their agent. Its own person's agents' changes, and those
+     * meant for someone else's agents, aren't news to it.
+     */
+    private async toldTo(user: User, changes: ChangeRecord[]): Promise<SinceLast[]> {
+        const told = changes.filter((c) => (c.to === null || c.to === user.id) && !(c.author === "agent" && c.userId === user.id));
+        const others = [...new Set(told.map((c) => c.userId).filter((id): id is string => id !== null && id !== user.id))];
+        const names = await this.ownerNames(others);
+        return told.map((c) => {
+            const person = c.userId && c.userId !== user.id ? names.get(c.userId)?.trim() || "someone the project is shared with" : "the user";
+            return { ...c, who: c.author === "agent" ? `${person}'s agent` : person };
+        });
     }
 
     /** Retry only when the worker rejected the digest before executing the requested operation.
@@ -822,7 +915,7 @@ export class Workspace {
 
     /** For an agent: a link on its user's project, plus where its entities are in the latest version, re-matched geometrically if the model changed. */
     async resolveLink(user: User, id: string): Promise<ResolvedLink> {
-        const link = await this.link(user, id, "own");
+        const link = await this.link(user, id, "edit");
         const latest = await this.version(link.projectId);
         if (latest.seq === link.seq) return { link, latest, matches: null };
         try {
@@ -912,7 +1005,7 @@ export class Workspace {
         return this.withLock(projectId, async () => {
             const input = await this.withFiles(projectId, async () => {
                 if (!(await this.store.getProject(projectId))) throw new NotFoundError(`No project "${projectId}". It may have been deleted.`);
-                await this.assertMayBuild(projectId);
+                await this.assertMayBuild(user, projectId);
                 if (expectedRevision !== undefined) {
                     await this.requireRevision(projectId, expectedRevision, "user");
                     await this.takeOverIfMidChange(user, projectId);
@@ -921,34 +1014,39 @@ export class Workspace {
             });
             let outcome: BuildOutcome;
             try {
-                outcome = await this.buildNow(input, summary, author);
+                outcome = await this.buildNow(input, summary, author, user.id);
             } catch (error) {
                 if (author === "user") await this.store.addChange(projectId, user.id, "code", "build FAILED: " + String(error).slice(0, 500));
                 throw error;
             }
             if (author === "user") await this.recordHumanBuild(user, projectId, "code", "built working revision " + input.revision, outcome);
+            else await this.recordAgentBuild(user, projectId, "code", `built “${summary.trim() || "Update"}”`, outcome);
             return outcome;
         });
     }
 
     /**
-     * Before a build that saves a version, and before anything it would change: the limits of the project's owner
-     * (config.limits). The owner's, whoever asked, as with usage. A refused build counts for nothing.
+     * Before a build that saves a version, and before anything it would change. What the version stores counts toward
+     * the project's owner, whose projects hold it; the build itself toward whoever starts it (config.limits). A refused
+     * build counts for nothing.
      */
-    private async assertMayBuild(projectId: string): Promise<void> {
+    private async assertMayBuild(user: User, projectId: string): Promise<void> {
         if (!config.limits.builds && !config.limits.storageMb) return;
         const owner = await this.store.projectOwner(projectId);
         if (!owner) return;
-        const { builds, storageMb } = await this.limitsOf(owner);
+        const { storageMb } = await this.limitsOf(owner);
         if (storageMb) {
             const mb = (await this.store.storedBy(owner)).bytes / 1024 ** 2;
             if (mb >= storageMb)
                 throw new LimitError(
-                    `Your projects hold ${Math.round(mb)} MB of versions, and an account can hold ${storageMb} MB. Delete projects you no longer need to build again.${orAskForMore()}`,
+                    owner === user.id
+                        ? `Your projects hold ${Math.round(mb)} MB of versions, and an account can hold ${storageMb} MB. Delete projects you no longer need to build again.${orAskForMore()}`
+                        : `The owner's projects hold ${Math.round(mb)} MB of versions, the most an account can hold, so this project can't save new versions until they delete projects they no longer need.`,
                 );
         }
+        const { builds } = await this.limitsOf(user.id);
         if (builds) {
-            const waitMs = this.buildStarts.take(owner, builds);
+            const waitMs = this.buildStarts.take(user.id, builds);
             if (waitMs)
                 throw new LimitError(
                     `${builds} builds started in the last ${BUILD_WINDOW_MS / 60_000} minutes, which is the most an account can run. Build again in ${Math.ceil(waitMs / 1000)} s.${orAskForMore()}`,
@@ -994,7 +1092,8 @@ export class Workspace {
         return { projectId, files, profile, revision };
     }
 
-    private async buildNow(input: Awaited<ReturnType<Workspace["capture"]>>, summary: string, author: Author): Promise<BuildOutcome> {
+    /** Builds the captured files and saves a version by `author`: the person `userId`, or their agent. */
+    private async buildNow(input: Awaited<ReturnType<Workspace["capture"]>>, summary: string, author: Author, userId: string): Promise<BuildOutcome> {
         const { projectId, files, profile, revision } = input;
         const [to, drafts] = await Promise.all([this.audience(projectId), this.draftAudience(projectId)]);
         // A failed build's error quotes the files it built, which viewers don't see: they hear only that it ended.
@@ -1009,7 +1108,7 @@ export class Workspace {
         try {
             const deadline = performance.now() + config.buildTimeoutMs;
             const result = await this.geometry.build(projectId, files, {}, profile);
-            outcome = await this.saveBuild(projectId, summary, author, files, profile, result, revision, deadline);
+            outcome = await this.saveBuild(projectId, summary, author, userId, files, profile, result, revision, deadline);
             if (!outcome.version || outcome.unchanged)
                 await this.store.setBuildStatus(
                     projectId,
@@ -1033,6 +1132,7 @@ export class Workspace {
         projectId: string,
         summary: string,
         author: Author,
+        authorId: string,
         files: Record<string, string>,
         profile: PrinterProfile,
         result: WorkerBuildResult,
@@ -1087,6 +1187,7 @@ export class Workspace {
         const version = await this.store.addVersion({
             projectId,
             author,
+            authorId,
             summary: summary.trim() || "Update",
             files,
             overrides: {},
@@ -1125,11 +1226,12 @@ export class Workspace {
 
     revert(user: User, projectId: string, seq: number, author: Author, revision: number): Promise<BuildOutcome> {
         return this.withLock(projectId, async () => {
-            await this.assertMayBuild(projectId);
+            await this.assertMayBuild(user, projectId);
             const input = await this.withFiles(projectId, async () => {
                 await this.requireRevision(projectId, revision, author);
                 const v = await this.version(projectId, seq);
                 if (author === "user") await this.takeOverIfMidChange(user, projectId);
+                else await this.agentTakesOver(user, projectId);
 
                 const current = await this.files(projectId);
                 await this.store.commitFiles(projectId, v.files, author, user.id, true);
@@ -1141,8 +1243,9 @@ export class Workspace {
                 }
                 return this.capture(projectId);
             });
-            const outcome = await this.buildNow(input, `Reverted to v${seq}`, author);
+            const outcome = await this.buildNow(input, `Reverted to v${seq}`, author, user.id);
             if (author === "user") await this.recordHumanBuild(user, projectId, "revert", `reverted the files to v${seq}`, outcome);
+            else await this.recordAgentBuild(user, projectId, "revert", `reverted the files to v${seq}`, outcome);
             return outcome;
         });
     }

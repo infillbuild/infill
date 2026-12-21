@@ -359,7 +359,12 @@ export function describeProfile(p: PrinterProfile): string {
 // Projects and versions
 // ---------------------------------------------------------------------------
 
+/** Who made a version: a person, or an agent acting for one. */
 const AuthorSchema = z.enum(["agent", "user"]);
+export type Author = z.infer<typeof AuthorSchema>;
+/** A person: who made a version or a change, or whose agent did. Someone a project is shared with sees the others by name. */
+export const PersonSchema = z.object({ id: z.string(), name: z.string() });
+export type Person = z.infer<typeof PersonSchema>;
 
 export const ProjectSummarySchema = z.object({
     id: z.string(),
@@ -372,15 +377,20 @@ export type ProjectSummary = z.infer<typeof ProjectSummarySchema>;
 
 /**
  * What the caller is to a project: its owner, or someone it is shared with. A viewer sees everything and changes nothing;
- * only the owner deletes the project or decides who it is shared with.
+ * an editor changes it as its owner does, and so do their agents. Only the owner deletes the project or decides who it is
+ * shared with.
  */
 export const ProjectRoleSchema = z.enum(["owner", "editor", "viewer"]);
 export type ProjectRole = z.infer<typeof ProjectRoleSchema>;
 
+/** What someone a project is shared with may do: see it, or change it as its owner does (but not share or delete it). */
+export const MemberRoleSchema = ProjectRoleSchema.exclude(["owner"]);
+export type MemberRole = z.infer<typeof MemberRoleSchema>;
+
 /** Someone a project is shared with, as its owner sees them: the address it was shared with, not their account. */
 export const ProjectMemberSchema = z.object({
     email: z.string(),
-    role: ProjectRoleSchema.exclude(["owner"]),
+    role: MemberRoleSchema,
     invitedAt: z.string(),
 });
 export type ProjectMember = z.infer<typeof ProjectMemberSchema>;
@@ -396,6 +406,8 @@ const AccessFields = {
 export const LatestBuildSchema = z.object({
     seq: z.number().int(),
     author: AuthorSchema,
+    /** The person, or whose agent; null for a version from before versions said so. */
+    by: PersonSchema.nullable(),
     summary: z.string(),
     createdAt: z.string(),
     problems: z.number().int(),
@@ -414,6 +426,8 @@ export const VersionSummarySchema = BuildChecksSchema.extend({
     projectId: z.string(),
     seq: z.number().int(),
     author: AuthorSchema,
+    /** The person, or whose agent; null for a version from before versions said so. */
+    by: PersonSchema.nullable(),
     summary: z.string(),
     createdAt: z.string(),
     /** Every part of the assembly, in the model's order. */
@@ -427,10 +441,11 @@ export const VersionSummarySchema = BuildChecksSchema.extend({
 export type VersionSummary = z.infer<typeof VersionSummarySchema>;
 
 /** The agent's edits that are not built into a version yet: since its last edit, and the files they touch. */
-export const AgentEditsSchema = z.object({ since: z.string(), paths: z.array(z.string()) });
+/** An agent's unbuilt edits: since when, in which files, and whose agent it is. */
+export const AgentEditsSchema = z.object({ since: z.string(), paths: z.array(z.string()), by: PersonSchema.nullable() });
 export type AgentEdits = z.infer<typeof AgentEditsSchema>;
 
-export const TimelineEntrySchema = VersionSummarySchema.pick({ seq: true, author: true, summary: true, createdAt: true });
+export const TimelineEntrySchema = VersionSummarySchema.pick({ seq: true, author: true, by: true, summary: true, createdAt: true });
 export type TimelineEntry = z.infer<typeof TimelineEntrySchema>;
 export const BuildStatusSchema = z.discriminatedUnion("state", [
     z.object({ state: z.literal("idle") }),
@@ -542,7 +557,8 @@ export type ServerEvent =
     | { type: "files.changed"; projectId: string; path: string; by: "agent" | "user" }
     | { type: "build.started"; projectId: string }
     | { type: "build.finished"; projectId: string; ok: boolean; version: number | null; error: BuildError | null }
-    | { type: "activity"; projectId: string | null; tool: string; detail: string; at: string }
+    /** An agent's tool call; `by` is the person whose agent it is. */
+    | { type: "activity"; projectId: string | null; tool: string; detail: string; at: string; by: Person }
     /** The user's default printer and material, for new projects. */
     | { type: "profile.changed"; profile: PrinterProfile }
     /** Edit lock or other project state changed; refetch the project. */
