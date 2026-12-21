@@ -1,6 +1,6 @@
 {
     "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-    "name": "build.infill/infill",
+    "name": "build.infill/3d-printing-cad",
     "title": "Infill",
     "description": "Let your agent design 3D-printable parts in real CAD, see and measure the result, and export it.",
     "version": "0.1.0",
