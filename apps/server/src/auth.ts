@@ -35,6 +35,38 @@ export const mcpResource = `${config.publicUrl}/mcp`;
 
 const { github, google } = config.oauthApps;
 
+/**
+ * Fetches a client's metadata document (and its keys) as Better Auth's own transport does, and reads one field the way
+ * the clients that set it mean it. A document may list the ways its client can prove itself at the token endpoint
+ * (`token_endpoint_auth_methods_supported`, MCP SEP-3149) next to the single preferred one. Better Auth knows only the
+ * single one and holds the client to it. ChatGPT prefers a signed request, lists none as well, and then sends none: it
+ * was refused. A client that lists none is registered as a public client, like every other agent here: PKCE is what
+ * protects the exchange either way.
+ */
+const fetchClientMetadata: typeof fetchClientMetadataResource = async (input, init) => {
+    const response = await fetchClientMetadataResource(input, init);
+    if (!response.ok) return response;
+    const text = await response.text();
+    const headers = new Headers(response.headers);
+    // The body is passed on decoded, and may change length below.
+    headers.delete("content-length");
+    headers.delete("content-encoding");
+    return new Response(asPublicClient(text), { status: response.status, statusText: response.statusText, headers });
+};
+
+function asPublicClient(text: string): string {
+    let doc: unknown;
+    try {
+        doc = JSON.parse(text);
+    } catch {
+        return text;
+    }
+    if (typeof doc !== "object" || doc === null) return text;
+    const { token_endpoint_auth_methods_supported: methods, token_endpoint_auth_method: preferred } = doc as Record<string, unknown>;
+    if (!Array.isArray(methods) || !methods.includes("none") || preferred === "none") return text;
+    return JSON.stringify({ ...doc, token_endpoint_auth_method: "none" });
+}
+
 /** The social providers people can sign in with, besides email and password. */
 export const signInProviders: SignInProvider[] = [...(github ? ["github" as const] : []), ...(google ? ["google" as const] : [])];
 
@@ -125,7 +157,7 @@ function authOptions(db: Db, mailer: Mailer) {
             // may ask for the client's name before anyone has signed in.
             mcp({ resource: mcpResource, loginPage: "/sign-in", consentPage: "/consent", allowPublicClientPrelogin: true }),
             // MCP 2026-07-28 clients identify themselves by a client ID metadata document instead of registering.
-            cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28" }),
+            cimd({ fetchClientMetadataResource: fetchClientMetadata, metadataProfile: "mcp-2026-07-28" }),
         ],
     } satisfies BetterAuthOptions;
 }
