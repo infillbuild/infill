@@ -564,7 +564,7 @@ check(
     const query = await workspace.query(aliceUser, project.id, "len(parts)");
     check("a matching legacy mesh can still be inspected", query === "1");
     const storedDigest = (await workspace.version(project.id)).geometryDigest;
-    check("legacy verification persists a versioned digest", !!storedDigest?.startsWith("v2:"));
+    check("legacy verification persists a versioned digest", !!storedDigest?.startsWith("v3:"));
     const originalBuild = infill.geometry.build.bind(infill.geometry);
     infill.geometry.build = async () => {
         throw new Error("Unexpected verification rebuild");
@@ -574,7 +574,7 @@ check(
     } finally {
         infill.geometry.build = originalBuild;
     }
-    update.run(JSON.stringify({ ...legacy, geometryDigest: storedDigest!.replace("v2:", "v1:") }), project.id);
+    update.run(JSON.stringify({ ...legacy, geometryDigest: storedDigest!.replace("v3:", "v2:") }), project.id);
     await workspace.query(aliceUser, project.id, "len(parts)");
     check("serializer upgrades reverify and persist", (await workspace.version(project.id)).geometryDigest === storedDigest);
     const changed = storedDigest!.split(":");

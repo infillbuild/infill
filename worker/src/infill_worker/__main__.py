@@ -73,9 +73,11 @@ def main() -> None:
         method = req.get("method")
         params = req.get("params") or {}
         try:
+            # A version saved before offsets were put in order keeps its face numbers.
+            builder.number_as(params.get("rebuilds" if method == "build" else "geometryDigest"))
             if method in ("describe", "match", "query", "export") and params.get("geometryDigest"):
                 build = builder.cached_or_build(params["files"], params["overrides"], params["profile"])
-                if build.digest != params["geometryDigest"]:
+                if not builder.same_geometry(params["geometryDigest"], build.digest):
                     verify = builder.needs_mesh_check(params["geometryDigest"], build.digest)
                     del build
                     send({"id": rid, "error": {"message": "Geometry differs from the saved version. Review a new build before continuing.", "verifyMesh": verify}})
@@ -85,7 +87,7 @@ def main() -> None:
                 result: Any = {"pong": True}
             elif method == "checks":
                 model = builder.cached_or_build(params["files"], {}, params["profile"])
-                if model.digest != params["geometryDigest"]:
+                if not builder.same_geometry(params["geometryDigest"], model.digest):
                     raise ValueError("The geometry changed before validation")
                 result = project_checks.run(params["files"], model.design)
                 del model
@@ -93,6 +95,7 @@ def main() -> None:
                 result = builder.run_build(
                     params.get("files", {}), params.get("overrides", {}), params.get("profile"), bool(params.get("preview")),
                     stage=lambda name: send({"id": rid, "event": "stage", "stage": name}),
+                    last=params.get("last"),
                 )
             elif method == "describe":
                 result = builder.run_describe(

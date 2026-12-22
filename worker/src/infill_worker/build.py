@@ -24,7 +24,7 @@ from typing import Any
 import build123d
 import OCP
 import infill
-from infill_worker import guard
+from infill_worker import guard, measured, ordered
 from infill_worker.assembly import check_assembly
 from infill_worker.design import BuiltPart, Design, DesignError, from_model
 from infill_worker.entities import describe, match
@@ -34,6 +34,7 @@ from infill_worker.reuse import Reuse, geometry
 from infill_worker.tessellate import tessellate_part
 
 ENTRY = "model.py"
+ordered.install()
 
 
 @dataclass
@@ -52,24 +53,52 @@ class Build:
 
 
 def geometry_digest(design: Design, profile: Any) -> str:
-    """Check exact geometry, instance transforms and print placement when recreating a saved build. Fills in each part's own digest."""
+    """Tells whether a saved build came out the same again: exact geometry, instance transforms and print placement. Fills in
+    each part's own digest. A model with offsets goes by its measurements instead (see ordered.used).
+
+    "v4" builds have their offsets in order (ordered.py), "v3" ones rebuild a version from before that. Older schemes are only
+    in saved versions; what they wrote for a tapered extrude differed from run to run.
+    """
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
     from OCP.BRepTools import BRepTools
     from OCP.TopTools import TopTools_FormatVersion
 
     digest = hashlib.sha256()
     for part in design.parts:
         stream = io.BytesIO()
-        BRepTools.Write_s(part.shape.wrapped, stream, False, False, TopTools_FormatVersion.TopTools_FormatVersion_VERSION_3)
+        # A tapered extrude lists an edge's curves in an order that changes from run to run, and that order is written. A copy
+        # lists them face by face. Faces that change places still change the digest: saved links go by their numbers.
+        shape = BRepBuilderAPI_Copy(part.shape.wrapped, True, False).Shape()
+        BRepTools.Write_s(shape, stream, False, False, TopTools_FormatVersion.TopTools_FormatVersion_VERSION_3)
         digest.update(stream.getbuffer())
         part.digest = hashlib.sha256(stream.getbuffer()).hexdigest()
     placements = [(i.name, i.part.name, matrix(i.location)) for i in design.instances]
-    digest.update(json.dumps(placements, sort_keys=True).encode())
-    # Only when some part isn't printed, so a model of printed parts keeps the digest its saved versions have.
     kinds = {p.name: p.kind for p in design.parts if not p.printed}
-    if kinds:
-        digest.update(json.dumps({"kinds": kinds}, sort_keys=True).encode())
-    plates = hashlib.sha256(json.dumps(layout(design, profile), sort_keys=True).encode()).hexdigest()
-    return f"v2:{OCP.__version__}:{build123d.__version__}:{digest.hexdigest()}:{plates}"
+    plates = layout(design, profile)
+    if ordered.used:
+        solids = measured.pack([[measured.shape(p.shape) for p in design.parts], [{"name": n, "part": p, "matrix": m} for n, p, m in placements], kinds])
+        packing = measured.pack(plates)
+    else:
+        digest.update(json.dumps(placements, sort_keys=True).encode())
+        if kinds:
+            digest.update(json.dumps({"kinds": kinds}, sort_keys=True).encode())
+        solids = digest.hexdigest()
+        packing = hashlib.sha256(json.dumps(plates, sort_keys=True).encode()).hexdigest()
+    return f"{'v4' if ordered.enabled else 'v3'}:{OCP.__version__}:{build123d.__version__}:{solids}:{packing}"
+
+
+def number_as(saved: str | None) -> None:
+    """From here on, number faces as the version with this digest did, or as new versions do (None)."""
+    ordered.enabled = saved is None or saved.startswith("v4:")
+
+
+def same_geometry(saved: str, current: str) -> bool:
+    old, new = saved.split(":"), current.split(":")
+    if len(old) != 5 or len(new) != 5 or old[0] != new[0]:
+        return saved == current
+    # Measurements say the same whichever library version took them.
+    libraries = old[1:3] == new[1:3] or all("~" in part for part in (old[3], new[3]))
+    return libraries and measured.alike(old[3], new[3]) and measured.alike(old[4], new[4])
 
 
 def needs_mesh_check(saved: str, current: str) -> bool:
@@ -79,7 +108,7 @@ def needs_mesh_check(saved: str, current: str) -> bool:
     if re.fullmatch(r"[0-9a-f]{64}", saved):  # original unversioned digest
         return True
     old, new = saved.split(":"), current.split(":")
-    return len(old) == len(new) == 5 and (old[:3] != new[:3] or old[3] == new[3])
+    return len(old) == len(new) == 5 and (old[:3] != new[:3] or measured.alike(old[3], new[3]))
 
 
 _last: Build | None = None
@@ -87,11 +116,11 @@ _results: dict[Hashable, Any] = {}  # what the last full build found out, for th
 
 
 def build_key(files: dict[str, str], overrides: dict[str, Any], profile: dict[str, Any] | None = None) -> str:
-    blob = json.dumps({"files": files, "overrides": overrides, "profile": profile}, sort_keys=True).encode()
+    blob = json.dumps({"files": files, "overrides": overrides, "profile": profile, "ordered": ordered.enabled}, sort_keys=True).encode()
     return hashlib.sha256(blob).hexdigest()
 
 
-def run_build(files: dict[str, str], overrides: dict[str, Any], profile: dict[str, Any] | None, preview: bool = False, stage: Callable[[str], None] = lambda _: None) -> dict[str, Any]:
+def run_build(files: dict[str, str], overrides: dict[str, Any], profile: dict[str, Any] | None, preview: bool = False, stage: Callable[[str], None] = lambda _: None, last: str | None = None) -> dict[str, Any]:
     """Execute the model and return the payload described by WorkerBuildResultSchema.
 
     Preview builds (slider drags) skip the overhang and thin-wall checks, which cost more than the build itself.
@@ -99,6 +128,8 @@ def run_build(files: dict[str, str], overrides: dict[str, Any], profile: dict[st
     Parts and pairs of parts that are as they were in the last full build keep its results (reuse.py).
 
     stage hears which part of the build starts ("model", "parts", "assembly"), so one that runs out of time can say where.
+
+    last is the digest of the version before. It's given back when nothing changed, so equal digests mean equal geometry.
     """
     global _last, _results
     started = time.perf_counter()
@@ -179,7 +210,7 @@ def run_build(files: dict[str, str], overrides: dict[str, Any], profile: dict[st
     instances = [{"name": i.name, "part": i.part.name, "matrix": matrix(i.location)} for i in design.instances]
     return {
         "ok": True,
-        "geometryDigest": build.digest,
+        "geometryDigest": last if last and same_geometry(last, build.digest) else build.digest,
         "parts": summaries,
         "params": build.params,
         "warnings": warnings,
@@ -228,6 +259,7 @@ def execute(files: dict[str, str], overrides: dict[str, Any], profile: dict[str,
     entry_path = workdir / ENTRY
     module_globals: dict[str, Any] = {"__name__": "__main__", "__file__": str(entry_path)}
     captured = io.StringIO()
+    ordered.used = False
     modules_before = set(sys.modules)
     sys.path.insert(0, str(workdir))
     design: Design | None = None

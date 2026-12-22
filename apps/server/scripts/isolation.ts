@@ -265,7 +265,7 @@ while True:
     const previews: number[] = [];
     for (let i = 0; i < 5; i++) {
         const t = performance.now();
-        await pool.build("times", files, { wall: 2 + i / 10 }, DEFAULT_PROFILE, true);
+        await pool.build("times", files, { wall: 2 + i / 10 }, DEFAULT_PROFILE, { preview: true });
         previews.push(performance.now() - t);
     }
     results.set(mode, { start, build: median(builds), preview: median(previews) });

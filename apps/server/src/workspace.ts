@@ -783,7 +783,7 @@ export class Workspace {
     async preview(user: User, projectId: string, overrides: Record<string, unknown>): Promise<WorkerBuildResult> {
         const [files, profile] = await Promise.all([this.store.getFiles(projectId), this.projectProfile(projectId)]);
         try {
-            return await this.geometry.build(projectId, files, overrides, profile, true);
+            return await this.geometry.build(projectId, files, overrides, profile, { preview: true });
         } catch (err) {
             const e = workerFailure(err);
             throw new UserFacingError(`${e.type}: ${e.message}`);
@@ -897,7 +897,7 @@ export class Workspace {
         }
         const mesh = await this.store.getMesh(v.projectId, v.seq);
         const saved = mesh ? MeshPayloadSchema.parse(JSON.parse(mesh)) : null;
-        const rebuilt = await this.geometry.build(v.projectId, v.files, v.overrides, v.profile);
+        const rebuilt = await this.geometry.build(v.projectId, v.files, v.overrides, v.profile, { rebuilds: v.geometryDigest ?? "" });
         if (
             !saved ||
             !rebuilt.ok ||
@@ -1155,7 +1155,8 @@ export class Workspace {
         let outcome: BuildOutcome | null = null;
         try {
             const deadline = performance.now() + config.buildTimeoutMs;
-            const result = await this.geometry.build(projectId, files, {}, profile);
+            const last = (await this.latestVersion(projectId))?.geometryDigest;
+            const result = await this.geometry.build(projectId, files, {}, profile, { last });
             outcome = await this.saveBuild(projectId, summary, author, userId, files, profile, result, revision, deadline);
             if (!outcome.version || outcome.unchanged)
                 await this.store.setBuildStatus(
