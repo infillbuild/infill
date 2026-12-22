@@ -397,7 +397,8 @@ class WorkerProcess {
         const p = this.pending.get(msg.id);
         if (!p) return;
         if (msg.event === "stage") {
-            if (msg.stage && STAGES.has(msg.stage)) p.stages.push({ name: msg.stage, at: performance.now() });
+            // Once each: a script can write to this stream too, as often as it likes.
+            if (msg.stage && STAGES.has(msg.stage) && !p.stages.some((s) => s.name === msg.stage)) p.stages.push({ name: msg.stage, at: performance.now() });
             return;
         }
         this.pending.delete(msg.id);

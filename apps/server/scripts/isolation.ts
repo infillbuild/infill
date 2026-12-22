@@ -150,6 +150,24 @@ for (const mode of modes) {
     const after = await pool.build("ok", { "model.py": model("pass") }, {}, DEFAULT_PROFILE);
     check("…and the next build works", after.ok, after.error);
 
+    // A script that writes progress messages itself, over and over: the server keeps one per stage.
+    const chatter = model(`import os, stat
+line = b"".join(b'{"id":%d,"event":"stage","stage":"model"}\\n' % i for i in range(1, 9))
+for fd in range(3, 32):
+    try:
+        if stat.S_ISFIFO(os.fstat(fd).st_mode) or stat.S_ISSOCK(os.fstat(fd).st_mode):
+            for _ in range(2000):
+                os.write(fd, line)
+    except OSError:
+        pass`);
+    let mostStages = 0;
+    const watch = setInterval(() => {
+        for (const job of pool["workers"].get("chatter")?.["pending"].values() ?? []) mostStages = Math.max(mostStages, job.stages.length);
+    }, 5);
+    const chatted = await pool.build("chatter", { "model.py": chatter }, {}, DEFAULT_PROFILE);
+    clearInterval(watch);
+    check(`repeated progress messages aren't kept (at most ${mostStages} held)`, chatted.ok && mostStages >= 1 && mostStages <= 3, chatted.error);
+
     // One project's slow build and another's quick one, at once.
     const slow = model("import time\nt = time.time()\nwhile time.time() - t < 4:\n    pass");
     await pool.build("quick", { "model.py": model("pass") }, {}, DEFAULT_PROFILE);
