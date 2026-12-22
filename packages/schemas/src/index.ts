@@ -229,6 +229,8 @@ export const JointSummarySchema = z.object({
     gap: z.number().optional(),
     radialGap: z.number().optional(),
     flatGap: z.number().optional(),
+    /** A press fit whose parts overlap on purpose: how deep, per side. */
+    squeeze: z.number().optional(),
     contactArea: z.number().optional(),
     overlap: z.number().optional(),
     /** Hinges: the last free angle. */
@@ -308,11 +310,12 @@ export const PRINTERS: Printer[] = [
 ];
 
 // Starting points for a well-tuned Bambu printer. Calibrate with test coupons and adjust.
+// press is line to line (PETG and ABS print a little fuller): on an accurate printer 0.1 mm per side falls apart.
 export const MATERIALS: Material[] = [
-    { id: "pla", name: "PLA", clearances: { press: 0.1, snug: 0.15, sliding: 0.2, loose: 0.3 } },
-    { id: "petg", name: "PETG", clearances: { press: 0.15, snug: 0.2, sliding: 0.25, loose: 0.35 } },
-    { id: "abs", name: "ABS / ASA", clearances: { press: 0.15, snug: 0.2, sliding: 0.25, loose: 0.35 } },
-    { id: "tpu", name: "TPU", clearances: { press: 0.0, snug: 0.1, sliding: 0.25, loose: 0.4 } },
+    { id: "pla", name: "PLA", clearances: { press: 0, snug: 0.15, sliding: 0.2, loose: 0.3 } },
+    { id: "petg", name: "PETG", clearances: { press: 0.05, snug: 0.2, sliding: 0.25, loose: 0.35 } },
+    { id: "abs", name: "ABS / ASA", clearances: { press: 0.05, snug: 0.2, sliding: 0.25, loose: 0.35 } },
+    { id: "tpu", name: "TPU", clearances: { press: 0, snug: 0.1, sliding: 0.25, loose: 0.4 } },
 ];
 
 export function makeProfile(printerId: string, materialId: string, nozzle = 0.4): PrinterProfile {

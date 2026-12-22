@@ -52,7 +52,7 @@ class Profile:
     layer_height: float = 0.2
     material: str = "PLA"
     clearances: dict[str, float] = field(
-        default_factory=lambda: {"press": 0.1, "snug": 0.15, "sliding": 0.2, "loose": 0.3}
+        default_factory=lambda: {"press": 0.0, "snug": 0.15, "sliding": 0.2, "loose": 0.3}
     )
     min_wall: float = 0.8
     max_overhang_deg: float = 45.0
@@ -109,7 +109,7 @@ def profile() -> Profile:
 def clearance(fit: str = "sliding") -> float:
     """Gap per side, in mm, between mating printed parts for the active material.
 
-    fit: "press" (tight, pressed together), "snug" (assembles by hand, no play),
+    fit: "press" (line to line, pushed together by force), "snug" (assembles by hand, slight play),
     "sliding" (moves freely, e.g. lids, pins), "loose" (rattles, e.g. hinges, captive parts).
     A hole for a 3 mm pin with a sliding fit: radius = 1.5 + clearance("sliding").
     """
