@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any
 
 from infill_worker.checks import Cylinder, cylinder_of
 from infill_worker.design import BuiltInstance, BuiltJoint, Design
+from infill_worker.printability import matrix
+from infill_worker.reuse import Reuse, pose
 
 FITS = ("press", "snug", "sliding", "loose")
 FIXED = ("press", "snug", "glue", "screw")  # parts joined this way move together
@@ -17,6 +20,7 @@ CONTACT = 0.01  # mm: closer than this counts as touching
 NEAR = 0.05  # mm: touching without a joint is reported below this (well under the 0.3 mm loose clearance)
 MAX_FIT_GAP = 1.0  # mm: gaps up to this between facing surfaces are candidates for a fit
 MIN_OVERLAP = 0.001  # mm³
+DIGITS = 6  # measurements are rounded first: their last digits depend on where in the assembly the parts are
 HINGE_STEP = 5  # degrees
 
 
@@ -28,8 +32,9 @@ class AssemblyReport:
     problems: list[str] = field(default_factory=list)
 
 
-def check_assembly(design: Design, profile: Any, *, preview: bool) -> AssemblyReport:
+def check_assembly(design: Design, profile: Any, *, preview: bool, reuse: Reuse | None = None) -> AssemblyReport:
     report = AssemblyReport()
+    reuse = reuse or Reuse()
     shapes = {id(i): i.shape for i in design.instances}
     boxes = {id(i): shapes[id(i)].bounding_box() for i in design.instances}
     for inst in design.instances:
@@ -61,7 +66,7 @@ def check_assembly(design: Design, profile: Any, *, preview: bool) -> AssemblyRe
             if not _boxes_near(boxes[id(a)], boxes[id(b)], CONTACT):
                 continue
             try:
-                vol, where = _common(shapes[id(a)], shapes[id(b)])
+                vol, where = _placed(reuse, "overlap", a, b, lambda: _common(shapes[id(a)], shapes[id(b)]), lambda r: r[0] <= MIN_OVERLAP)
             except Exception:
                 uncertain.add(frozenset((id(a), id(b))))
                 report.warnings.append(f"{a.name} and {b.name}: overlap check inconclusive (intersection failed)")
@@ -82,7 +87,14 @@ def check_assembly(design: Design, profile: Any, *, preview: bool) -> AssemblyRe
         try:
             if frozenset((id(j.a), id(j.b))) in uncertain:
                 raise ValueError("overlap check failed")
-            info = _joint(j, design, shapes, boxes, surfaces, overlap, profile)
+            def check() -> dict[str, Any]:
+                return _joint(j, design, shapes, boxes, surfaces, overlap, profile)
+
+            if j.kind == "hinge" or frozenset((id(j.a), id(j.b))) in overlap:
+                info = check()  # a hinge's sweep goes past every other part
+            else:
+                kept = reuse.get(("joint", j.kind, profile.clearances.get(j.kind), pose(j.a, j.b)), check)
+                info = {**kept, "a": j.a.name, "b": j.b.name}
         except Exception as exc:
             info = {"a": j.a.name, "b": j.b.name, "kind": j.kind, "ok": False,
                     "verdict": "inconclusive", "state": f"check inconclusive ({exc})"}
@@ -105,7 +117,9 @@ def check_assembly(design: Design, profile: Any, *, preview: bool) -> AssemblyRe
                 continue
             if pair in uncertain or pair in joined or pair in overlap or not _boxes_near(boxes[id(a)], boxes[id(b)], NEAR):
                 continue
-            d, pa, pb = shapes[id(a)].distance_to_with_closest_points(shapes[id(b)])
+            d, pa, pb = _placed(
+                reuse, "distance", a, b, lambda: _closest(shapes[id(a)], shapes[id(b)]), lambda r: r[0] >= NEAR
+            )
             if d < NEAR:
                 at = (pa + pb) / 2
                 report.warnings.append(
@@ -116,10 +130,18 @@ def check_assembly(design: Design, profile: Any, *, preview: bool) -> AssemblyRe
     return report
 
 
+def _placed(reuse: Reuse, what: str, a: BuiltInstance, b: BuiltInstance, measure: Callable[[], Any], fine: Callable[[Any], bool]) -> Any:
+    """A measurement of two instances that also says where in the assembly. A fine one is so wherever the pair is;
+    any other gets reported with its place, so it's only kept for a pair that is still there."""
+    at = tuple(matrix(a.location))
+    result, place = reuse.get((what, pose(a, b)), lambda: (measure(), at))
+    return result if place == at or fine(result) else measure()
+
+
 def _joint(j: BuiltJoint, design: Design, shapes: dict[int, Any], boxes: dict[int, Any], surfaces: dict[int, _Surfaces], overlap: dict[frozenset[int], float], profile: Any) -> dict[str, Any]:
     sa, sb = shapes[id(j.a)], shapes[id(j.b)]
     fa, fb = surfaces[id(j.a)], surfaces[id(j.b)]
-    gap = round(float(sa.distance_to(sb)), 3)
+    gap = round(round(float(sa.distance_to(sb)), DIGITS), 3)
     info: dict[str, Any] = {"a": j.a.name, "b": j.b.name, "kind": j.kind, "gap": gap, "ok": True}
     vol = overlap.get(frozenset((id(j.a), id(j.b))), 0.0)
     if vol > MIN_OVERLAP:
@@ -131,7 +153,7 @@ def _joint(j: BuiltJoint, design: Design, shapes: dict[int, Any], boxes: dict[in
         radial = _radial_fit(fa, fb)
         if radial is not None:
             g, d = radial
-            good = abs(g - expected) <= FIT_TOLERANCE
+            good = round(abs(g - expected), DIGITS) <= FIT_TOLERANCE
             info["radialGap"] = round(g, 3)
             info["ok"] = good
             info["state"] = (
@@ -143,7 +165,7 @@ def _joint(j: BuiltJoint, design: Design, shapes: dict[int, Any], boxes: dict[in
         sides, contact = _flat_fit(fa, fb)
         if sides:
             g = min(sides)
-            good = abs(g - expected) <= FIT_TOLERANCE
+            good = round(abs(g - expected), DIGITS) <= FIT_TOLERANCE
             shown = " / ".join(f"{s:.2f}" for s in sorted(set(round(s, 2) for s in sides))[:3])
             rest = f", resting contact {contact:.0f} mm²" if contact >= 1 else ""
             info["flatGap"] = round(g, 3)
@@ -162,7 +184,7 @@ def _joint(j: BuiltJoint, design: Design, shapes: dict[int, Any], boxes: dict[in
         if gap >= CONTACT:
             info.update(ok=False, state=f"gap {gap} mm, but {j.kind} expects contact")
             return info
-        area = _contact_area(fa, fb)
+        area = round(_contact_area(fa, fb), DIGITS)  # 5.5 mm² reads the same whichever way the last digit falls
         info["contactArea"] = round(area, 1)
         if j.kind == "rest":
             info["state"] = f"resting ✓ (contact {area:.0f} mm²)" if area >= 1 else "resting ✓"
@@ -370,7 +392,7 @@ def _coaxial_pairs(a: _Surfaces, b: _Surfaces):
             if length <= 0.1:
                 continue
             pin, hole = (cy, ca) if ca.concave else (ca, cy)
-            yield hole.radius - pin.radius, pin.radius, length, min(ca.span, cy.span)
+            yield round(hole.radius - pin.radius, DIGITS), pin.radius, length, min(ca.span, cy.span)
 
 
 def _radial_fit(a: _Surfaces, b: _Surfaces) -> tuple[float, float] | None:
@@ -390,10 +412,10 @@ def _facing_planes(a: _Surfaces, b: _Surfaces) -> list[tuple[float, float]]:
         for pb in b.planes:
             if nx * pb.normal[0] + ny * pb.normal[1] + nz * pb.normal[2] > -0.9999:
                 continue
-            g = (pb.center[0] - pa.center[0]) * nx + (pb.center[1] - pa.center[1]) * ny + (pb.center[2] - pa.center[2]) * nz
+            g = round((pb.center[0] - pa.center[0]) * nx + (pb.center[1] - pa.center[1]) * ny + (pb.center[2] - pa.center[2]) * nz, DIGITS)
             if g < -CONTACT or g > MAX_FIT_GAP or not _boxes_near(pa.box, pb.box, MAX_FIT_GAP):
                 continue
-            area = _common_area(pa.face, pb.face.translate((-g * nx, -g * ny, -g * nz)))
+            area = round(_common_area(pa.face, pb.face.translate((-g * nx, -g * ny, -g * nz))), DIGITS)
             if area > 0.5:
                 out.append((max(g, 0.0), area))
     return out
@@ -428,11 +450,16 @@ def _contact_area(a: _Surfaces, b: _Surfaces) -> float:
 # ---------------------------------------------------------------------------
 
 
+def _closest(a: Any, b: Any) -> tuple[float, Any, Any]:
+    d, pa, pb = a.distance_to_with_closest_points(b)
+    return round(d, DIGITS), pa, pb
+
+
 def _common(a: Any, b: Any) -> tuple[float, str]:
     c = a & b
     if c is None:
         return 0.0, ""
-    vol = float(c.volume)
+    vol = round(float(c.volume), DIGITS)
     if vol <= MIN_OVERLAP:
         return vol, ""
     bb = c.bounding_box()
