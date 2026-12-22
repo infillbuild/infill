@@ -146,7 +146,7 @@ for (const mode of modes) {
         () => "built",
         (err: unknown) => (err instanceof WorkerError ? err.message : String(err)),
     );
-    check("a build past the time limit is stopped", time.includes(`longer than ${TIME_LIMIT_S} s`), time);
+    check("a build past the time limit is stopped", time.includes(`longer than ${TIME_LIMIT_S} s and was stopped while running model.py`), time);
     const after = await pool.build("ok", { "model.py": model("pass") }, {}, DEFAULT_PROFILE);
     check("…and the next build works", after.ok, after.error);
 

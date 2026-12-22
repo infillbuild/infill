@@ -3,6 +3,7 @@
 Speaks newline-delimited JSON on a private copy of stdout:
     request:  {"id": 1, "method": "build", "params": {...}}
     response: {"id": 1, "result": {...}, "peak_mb": 412.5}  or  {"id": 1, "error": {"message": "..."}, "peak_mb": ...}
+    before a build's response, as each stage starts: {"id": 1, "event": "stage", "stage": "assembly"}
 
 peak_mb is the most memory the process has held so far, so the server can tell a job that went over its limit
 between two of its memory checks.
@@ -90,7 +91,8 @@ def main() -> None:
                 del model
             elif method == "build":
                 result = builder.run_build(
-                    params.get("files", {}), params.get("overrides", {}), params.get("profile"), bool(params.get("preview"))
+                    params.get("files", {}), params.get("overrides", {}), params.get("profile"), bool(params.get("preview")),
+                    stage=lambda name: send({"id": rid, "event": "stage", "stage": name}),
                 )
             elif method == "describe":
                 result = builder.run_describe(

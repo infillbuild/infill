@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Any
 
 from infill_worker.checks import Cylinder, cylinder_of
@@ -76,11 +77,12 @@ def check_assembly(design: Design, profile: Any, *, preview: bool) -> AssemblyRe
             report.problems.append(f"{a.name} and {b.name} overlap by {vol:.3f} mm³ in the assembly ({where}). {why}")
 
     # Joints.
+    surfaces = {k: _Surfaces(shape) for k, shape in shapes.items()}
     for j in design.joints:
         try:
             if frozenset((id(j.a), id(j.b))) in uncertain:
                 raise ValueError("overlap check failed")
-            info = _joint(j, design, shapes, boxes, overlap, profile)
+            info = _joint(j, design, shapes, boxes, surfaces, overlap, profile)
         except Exception as exc:
             info = {"a": j.a.name, "b": j.b.name, "kind": j.kind, "ok": False,
                     "verdict": "inconclusive", "state": f"check inconclusive ({exc})"}
@@ -114,8 +116,9 @@ def check_assembly(design: Design, profile: Any, *, preview: bool) -> AssemblyRe
     return report
 
 
-def _joint(j: BuiltJoint, design: Design, shapes: dict[int, Any], boxes: dict[int, Any], overlap: dict[frozenset[int], float], profile: Any) -> dict[str, Any]:
+def _joint(j: BuiltJoint, design: Design, shapes: dict[int, Any], boxes: dict[int, Any], surfaces: dict[int, _Surfaces], overlap: dict[frozenset[int], float], profile: Any) -> dict[str, Any]:
     sa, sb = shapes[id(j.a)], shapes[id(j.b)]
+    fa, fb = surfaces[id(j.a)], surfaces[id(j.b)]
     gap = round(float(sa.distance_to(sb)), 3)
     info: dict[str, Any] = {"a": j.a.name, "b": j.b.name, "kind": j.kind, "gap": gap, "ok": True}
     vol = overlap.get(frozenset((id(j.a), id(j.b))), 0.0)
@@ -125,7 +128,7 @@ def _joint(j: BuiltJoint, design: Design, shapes: dict[int, Any], boxes: dict[in
 
     if j.kind in FITS:
         expected = float(profile.clearances.get(j.kind, 0.0))
-        radial = _radial_fit(sa, sb)
+        radial = _radial_fit(fa, fb)
         if radial is not None:
             g, d = radial
             good = abs(g - expected) <= FIT_TOLERANCE
@@ -137,7 +140,7 @@ def _joint(j: BuiltJoint, design: Design, shapes: dict[int, Any], boxes: dict[in
                 else f'radial gap {g:.2f} mm at ⌀{d:.1f}, but {j.kind} expects {expected:.2f}. Size the hole with infill.clearance("{j.kind}").'
             )
             return info
-        sides, contact = _flat_fit(sa, sb)
+        sides, contact = _flat_fit(fa, fb)
         if sides:
             g = min(sides)
             good = abs(g - expected) <= FIT_TOLERANCE
@@ -159,7 +162,7 @@ def _joint(j: BuiltJoint, design: Design, shapes: dict[int, Any], boxes: dict[in
         if gap >= CONTACT:
             info.update(ok=False, state=f"gap {gap} mm, but {j.kind} expects contact")
             return info
-        area = _contact_area(sa, sb)
+        area = _contact_area(fa, fb)
         info["contactArea"] = round(area, 1)
         if j.kind == "rest":
             info["state"] = f"resting ✓ (contact {area:.0f} mm²)" if area >= 1 else "resting ✓"
@@ -315,17 +318,43 @@ def _start_direction(j: BuiltJoint, shape: Any, step: float) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _cylinders(shape: Any) -> list[Cylinder]:
-    return [c for c in (cylinder_of(f) for f in shape.faces()) if c is not None]
+@dataclass
+class _Plane:
+    face: Any
+    normal: tuple[float, float, float]
+    center: tuple[float, float, float]
+    box: Any
 
 
-def _coaxial_pairs(sa: Any, sb: Any):
+class _Surfaces:
+    """The flat and round faces of a placed shape, read once however many joints it has."""
+
+    def __init__(self, shape: Any):
+        self.shape = shape
+
+    @cached_property
+    def cylinders(self) -> list[Cylinder]:
+        return [c for c in (cylinder_of(f) for f in self.shape.faces()) if c is not None]
+
+    @cached_property
+    def planes(self) -> list[_Plane]:
+        from build123d import GeomType
+
+        out = []
+        for f in self.shape.faces():
+            if f.geom_type != GeomType.PLANE:
+                continue
+            n, c = f.normal_at(), f.center()
+            out.append(_Plane(f, (n.X, n.Y, n.Z), (c.X, c.Y, c.Z), f.bounding_box()))
+        return out
+
+
+def _coaxial_pairs(a: _Surfaces, b: _Surfaces):
     """Pairs of a pin (convex) and a hole (concave) on the same axis that overlap along it: (gap, radius, overlap length, span)."""
     from OCP.gp import gp_Vec
 
-    cb = _cylinders(sb)
-    for ca in _cylinders(sa):
-        for cy in cb:
+    for ca in a.cylinders:
+        for cy in b.cylinders:
             if ca.concave == cy.concave:
                 continue
             dot = ca.direction.Dot(cy.direction)
@@ -344,52 +373,55 @@ def _coaxial_pairs(sa: Any, sb: Any):
             yield hole.radius - pin.radius, pin.radius, length, min(ca.span, cy.span)
 
 
-def _radial_fit(sa: Any, sb: Any) -> tuple[float, float] | None:
+def _radial_fit(a: _Surfaces, b: _Surfaces) -> tuple[float, float] | None:
     """Smallest clearance between a pin and a hole on the same axis: (gap, pin diameter), or None."""
     best = None
-    for g, r, _, _ in _coaxial_pairs(sa, sb):
+    for g, r, _, _ in _coaxial_pairs(a, b):
         if -1e-6 <= g < MAX_FIT_GAP and (best is None or g < best[0]):
             best = (max(g, 0.0), 2 * r)
     return best
 
 
-def _facing_planes(sa: Any, sb: Any) -> list[tuple[float, float]]:
+def _facing_planes(a: _Surfaces, b: _Surfaces) -> list[tuple[float, float]]:
     """(gap, overlap area) for planar faces of a and b that face each other within MAX_FIT_GAP."""
-    from build123d import GeomType
-
-    def planes(shape: Any) -> list[tuple[Any, Any, Any, Any]]:
-        out = []
-        for f in shape.faces():
-            if f.geom_type != GeomType.PLANE:
-                continue
-            out.append((f, f.normal_at(), f.center(), f.bounding_box()))
-        return out
-
-    pb_list = planes(sb)
     out: list[tuple[float, float]] = []
-    for fa, na, ca, bba in planes(sa):
-        for fb, nb, cb, bbb in pb_list:
-            if na.dot(nb) > -0.9999:
+    for pa in a.planes:
+        nx, ny, nz = pa.normal
+        for pb in b.planes:
+            if nx * pb.normal[0] + ny * pb.normal[1] + nz * pb.normal[2] > -0.9999:
                 continue
-            g = (cb - ca).dot(na)
-            if g < -CONTACT or g > MAX_FIT_GAP or not _boxes_near(bba, bbb, MAX_FIT_GAP):
+            g = (pb.center[0] - pa.center[0]) * nx + (pb.center[1] - pa.center[1]) * ny + (pb.center[2] - pa.center[2]) * nz
+            if g < -CONTACT or g > MAX_FIT_GAP or not _boxes_near(pa.box, pb.box, MAX_FIT_GAP):
                 continue
-            common = fa & fb.translate(na * -g)
-            area = float(common.area) if common is not None else 0.0
+            area = _common_area(pa.face, pb.face.translate((-g * nx, -g * ny, -g * nz)))
             if area > 0.5:
                 out.append((max(g, 0.0), area))
     return out
 
 
-def _flat_fit(sa: Any, sb: Any) -> tuple[list[float], float]:
+def _common_area(fa: Any, fb: Any) -> float:
+    """Area two coplanar faces share. Not fa & fb: build123d also measures distances between all their edges and vertices."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+    from OCP.BRepGProp import BRepGProp
+    from OCP.GProp import GProp_GProps
+
+    common = BRepAlgoAPI_Common(fa.wrapped, fb.wrapped)
+    if not common.IsDone():
+        raise ValueError("face intersection failed")
+    props = GProp_GProps()
+    BRepGProp.SurfaceProperties_s(common.Shape(), props)
+    return float(props.Mass())
+
+
+def _flat_fit(a: _Surfaces, b: _Surfaces) -> tuple[list[float], float]:
     """Side gaps between facing flat faces, and the resting contact area, for slots and sleeves."""
-    pairs = _facing_planes(sa, sb)
-    return [g for g, _ in pairs if g >= CONTACT], sum(a for g, a in pairs if g < CONTACT)
+    pairs = _facing_planes(a, b)
+    return [g for g, _ in pairs if g >= CONTACT], sum(area for g, area in pairs if g < CONTACT)
 
 
-def _contact_area(sa: Any, sb: Any) -> float:
-    flat = sum(a for g, a in _facing_planes(sa, sb) if g < CONTACT)
-    round_ = sum(r * span * length for g, r, length, span in _coaxial_pairs(sa, sb) if abs(g) < CONTACT)
+def _contact_area(a: _Surfaces, b: _Surfaces) -> float:
+    flat = sum(area for g, area in _facing_planes(a, b) if g < CONTACT)
+    round_ = sum(r * span * length for g, r, length, span in _coaxial_pairs(a, b) if abs(g) < CONTACT)
     return flat + round_
 
 
