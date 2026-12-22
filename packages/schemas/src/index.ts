@@ -286,10 +286,33 @@ export const MaterialSchema = z.object({
 });
 export type Material = z.infer<typeof MaterialSchema>;
 
-/** A project's printer, nozzle and material (each project has its own), sent to the worker with every build. */
+const PrintQualitySchema = z.enum(["standard", "fine", "strong"]);
+export type PrintQuality = z.infer<typeof PrintQualitySchema>;
+
+/** What a design may set on top of its quality's preset. Everything else is the slicer's. */
+const PrintOverridesSchema = z.object({
+    /** Wall loops. */
+    walls: z.number().int().min(1).max(20).optional(),
+    wallType: z.enum(["classic", "arachne"]).optional(),
+    /** Percent. */
+    infill: z.number().int().min(0).max(100).optional(),
+    /** Always or never; without it the slicer decides. */
+    brim: z.boolean().optional(),
+});
+export type PrintOverrides = z.infer<typeof PrintOverridesSchema>;
+
+/** How a project prints: a quality, which picks one of the printer's own presets, and what this design needs besides. */
+export const PrintSettingsSchema = PrintOverridesSchema.extend({ quality: PrintQualitySchema });
+export type PrintSettings = z.infer<typeof PrintSettingsSchema>;
+
+/** A project's printer, nozzle, material and print settings (each project has its own), sent to the worker with every build. */
 export const PrinterProfileSchema = z.object({
     printer: PrinterSchema,
     material: MaterialSchema,
+    /** As chosen for the project. */
+    print: PrintSettingsSchema,
+    /** What that comes to on this printer: the slicer's preset, by its own name, and what is set on top of it. */
+    process: PrintOverridesSchema.extend({ preset: z.string() }),
     nozzle: z.number(),
     layerHeight: z.number(),
     /** Walls thinner than this get a warning (2 extrusion lines). */
@@ -315,14 +338,58 @@ export const MATERIALS: Material[] = [
     { id: "tpu", name: "TPU", clearances: { press: 0.0, snug: 0.1, sliding: 0.25, loose: 0.4 } },
 ];
 
-export function makeProfile(printerId: string, materialId: string, nozzle = 0.4): PrinterProfile {
+export const PRINT_QUALITIES: { id: PrintQuality; name: string; description: string }[] = [
+    { id: "standard", name: "Standard", description: "Right for most parts." },
+    { id: "fine", name: "Fine", description: "For thin details and smooth surfaces. Slower to print." },
+    { id: "strong", name: "Strong", description: "For parts that carry load." },
+];
+export const DEFAULT_PRINT_SETTINGS: PrintSettings = { quality: "standard" };
+
+type PrintPreset = { preset: string; layerHeight: number; set?: PrintOverrides };
+
+const bambuPresets = (suffix: string): Record<PrintQuality, PrintPreset> => ({
+    standard: { preset: `0.20mm Standard @BBL ${suffix}`, layerHeight: 0.2 },
+    fine: { preset: `0.12mm High Quality @BBL ${suffix}`, layerHeight: 0.12 },
+    strong: { preset: `0.20mm Strength @BBL ${suffix}`, layerHeight: 0.2 },
+});
+
+/** Each quality as one of the printer's own presets for a 0.4 mm nozzle, by the name Bambu Studio has for it. */
+const PRINT_PRESETS: Record<string, Record<PrintQuality, PrintPreset>> = {
+    "bambu-a1-mini": bambuPresets("A1M"),
+    "bambu-a1": bambuPresets("A1"),
+    "bambu-p1s": bambuPresets("X1C"),
+    "bambu-x1c": bambuPresets("X1C"),
+    "bambu-h2d": {
+        standard: { preset: "0.20mm Standard @BBL H2D", layerHeight: 0.2 },
+        fine: { preset: "0.12mm Fine @BBL H2D", layerHeight: 0.12 },
+        // It prints slower, but with the walls and infill of Standard: those are what the other printers' Strength adds.
+        strong: { preset: "0.20mm Balanced Strength @BBL H2D", layerHeight: 0.2, set: { walls: 6, infill: 25 } },
+    },
+};
+
+function printPreset(printer: Printer, quality: PrintQuality): PrintPreset {
+    return PRINT_PRESETS[printer.id]![quality];
+}
+
+/** Only what is set: a value left out and one that is undefined are the same choice, and have to compare as equal. */
+function onlySet<T extends object>(values: T): T {
+    return Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined)) as T;
+}
+
+export function makeProfile(printerId: string, materialId: string, settings: PrintSettings = DEFAULT_PRINT_SETTINGS): PrinterProfile {
     const printer = PRINTERS.find((p) => p.id === printerId) ?? PRINTERS[2]!;
     const material = MATERIALS.find((m) => m.id === materialId) ?? MATERIALS[0]!;
+    const print = onlySet(settings);
+    const { quality, ...overrides } = print;
+    const { preset, layerHeight, set } = printPreset(printer, quality);
+    const nozzle = 0.4;
     return {
         printer,
         material,
+        print,
+        process: { preset, ...set, ...overrides },
         nozzle,
-        layerHeight: Math.round(nozzle * 0.5 * 100) / 100,
+        layerHeight,
         minWall: Math.round(nozzle * 2 * 100) / 100,
         maxOverhangDeg: 45,
     };
@@ -341,15 +408,48 @@ export function fitsBuildVolume(size: readonly number[], volume: readonly number
     return sz <= h + e && ((sx <= w + e && sy <= d + e) || (sy <= w + e && sx <= d + e));
 }
 
+/** A profile as one string: two are the same when it is, and what differs otherwise is the printer, material or print settings. */
 export function profileKey(p: PrinterProfile): string {
-    return `${p.printer.id}/${p.material.id}/${p.nozzle}`;
+    const { quality, walls, wallType, infill, brim } = p.print;
+    return [p.printer.id, p.material.id, p.nozzle, quality, walls, wallType, infill, brim].join("/");
+}
+
+/** A preset as people read it: "0.12 mm High Quality" for "0.12mm High Quality @BBL A1". */
+export function presetName(preset: string): string {
+    return preset.replace(/ @.*$/, "").replace(/^([\d.]+)mm /, "$1 mm ");
+}
+
+/** What is set on top of a preset, in words: ["3 walls", "Arachne walls"]. */
+export function describeOverrides(o: PrintOverrides): string[] {
+    const out: string[] = [];
+    if (o.walls !== undefined) out.push(`${o.walls} wall${o.walls === 1 ? "" : "s"}`);
+    if (o.wallType !== undefined) out.push(o.wallType === "arachne" ? "Arachne walls" : "Classic walls");
+    if (o.infill !== undefined) out.push(`${o.infill}% infill`);
+    if (o.brim !== undefined) out.push(o.brim ? "Brim" : "No brim");
+    return out;
+}
+
+/** "Fine · 3 walls": the quality, and what the design sets besides. */
+export function describePrintSettings(print: PrintSettings): string {
+    return [PRINT_QUALITIES.find((q) => q.id === print.quality)!.name, ...describeOverrides(print)].join(" · ");
+}
+
+/** The slicer's preset and everything set on top of it: "0.12 mm High Quality, 3 walls". */
+export function describeProcess(p: PrinterProfile): string {
+    return [presetName(p.process.preset), ...describeOverrides(p.process)].join(", ");
 }
 
 export function describeProfile(p: PrinterProfile): string {
     const c = p.material.clearances;
+    const qualities = PRINT_QUALITIES.map((q) => {
+        const profile = makeProfile(p.printer.id, p.material.id, { quality: q.id });
+        return `${q.id} (${describeProcess(profile)}): ${q.description}`;
+    });
     return [
         `Printer: ${p.printer.name}, build volume ${p.printer.buildVolume.join(" × ")} mm, ${p.nozzle} mm nozzle, ${p.layerHeight} mm layers`,
         `Material: ${p.material.name}`,
+        `Print settings: ${describePrintSettings(p.print)} → ${describeProcess(p)} in Bambu Studio (set_print_settings changes them)`,
+        ...qualities.map((q) => `- ${q}`),
         `Clearance per side: press ${c.press} mm, snug ${c.snug} mm, sliding ${c.sliding} mm, loose ${c.loose} mm (use clearance("sliding") etc. in model code)`,
         `Checks: walls under ${p.minWall} mm and overhangs steeper than ${p.maxOverhangDeg}° from vertical are flagged`,
     ].join("\n");
@@ -434,7 +534,7 @@ export const VersionSummarySchema = BuildChecksSchema.extend({
     parts: z.array(PartSummarySchema),
     params: z.array(ParamSchema),
     warnings: z.array(z.string()),
-    /** "printer/material" the version was built for, e.g. "bambu-p1s/pla". */
+    /** profileKey of the profile the version was built for. */
     profileKey: z.string(),
     profile: PrinterProfileSchema,
 });
@@ -461,7 +561,7 @@ export const ProjectDetailSchema = ProjectSummarySchema.extend({
     build: BuildStatusSchema,
     /** Set while the agent has unbuilt edits. A person's next edit takes over from it; its edits stay in the files. */
     agentEdits: AgentEditsSchema.nullable(),
-    /** The printer and material the project builds for. */
+    /** The printer, material and print settings the project builds for. */
     profile: PrinterProfileSchema,
 });
 export type ProjectDetail = z.infer<typeof ProjectDetailSchema>;

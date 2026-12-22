@@ -6,13 +6,18 @@ import { z } from "zod";
 import {
     type RequirementReport,
     bambuStudioLink,
+    describeOverrides,
+    describePrintSettings,
+    describeProcess,
     describeProfile,
     isPrintedPart,
+    PrintSettingsSchema,
     printedParts,
     type EntityDescriptor,
     type EntityMatch,
     type PartSummary,
     type PrintedPartSummary,
+    type PrinterProfile,
     type ProjectSummary,
     type TimelineEntry,
 } from "@infill/schemas";
@@ -92,6 +97,7 @@ const TOOLS = {
     resolve_link: { title: "Resolve link", effect: "reads" },
     docs: { title: "Read Infill docs", effect: "reads" },
     get_printer_profile: { title: "Get printer profile", effect: "reads" },
+    set_print_settings: { title: "Set print settings", effect: "changes" },
     export: { title: "Export for printing", effect: "adds" },
     open_in_slicer: { title: "Open in slicer", effect: "adds" },
 } as const satisfies Record<string, { title: string; effect: "reads" | "adds" | "changes" }>;
@@ -202,7 +208,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             const lines = [
                 `Project "${p.name}" (id: ${p.id}). Viewer: ${viewerUrl(p.id)}`,
                 `Files: ${files.join(", ")}`,
-                `Printer: ${profile.printer.name} · ${profile.material.name} (get_printer_profile has the clearances)`,
+                `Printer: ${profile.printer.name} · ${profile.material.name} · ${describePrintSettings(profile.print)} (get_printer_profile has the clearances and print settings)`,
             ];
             if (latest) {
                 lines.push(`Latest version: v${latest.seq} "${latest.summary}"`);
@@ -571,16 +577,53 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
 
     tool(
         "get_printer_profile",
-        "The printer, nozzle, material and fit clearances a project builds for; each project has its own, which the user picks in the browser. Without project: the user's default, which new projects start with.",
+        "The printer, nozzle, material, fit clearances and print settings a project builds for, and which print qualities its printer has. Each project has its own; the user picks the printer and material in the browser, and set_print_settings changes the print settings. Without project: the user's default, which new projects start with.",
         { project: projectArg.optional() },
         async ({ project }, call) => describeProfile(project ? await ws.projectProfile((await call.project(project)).id) : await ws.defaultProfile(user)),
+    );
+
+    tool(
+        "set_print_settings",
+        "Set how a project prints: saved with it and written into the Bambu Studio file, so the user doesn't have to set it there. Call it when the design needs something other than the printer's standard preset, instead of only recommending settings in your answer. It sets all of them: anything you leave out goes back to the preset's own value, so leave out what doesn't matter. A built project is rebuilt as a new version; with unbuilt edits, the next build uses them.",
+        {
+            project: projectArg,
+            quality: z
+                .enum(["standard", "fine", "strong"])
+                .describe(
+                    "Which of the printer's presets: standard (0.2 mm layers) for most parts, fine (0.12 mm layers, slower) for thin details and smooth surfaces, strong (more walls and infill) for parts that carry load. get_printer_profile has their names.",
+                ),
+            walls: PrintSettingsSchema.shape.walls.describe("Wall loops, e.g. 4. More walls add strength better than more infill."),
+            wall_type: PrintSettingsSchema.shape.wallType.describe(
+                "arachne varies the line width, for walls and details that aren't a multiple of 0.4 mm. classic is the presets' own.",
+            ),
+            infill: PrintSettingsSchema.shape.infill.describe("Infill density in percent, e.g. 30."),
+            brim: PrintSettingsSchema.shape.brim.describe(
+                "true: always a brim, for tall or narrow parts that could come loose. false: never. Left out, Bambu Studio decides.",
+            ),
+        },
+        async ({ project, quality, walls, wall_type, infill, brim }, call) => {
+            const p = await call.project(project);
+            const { before, profile, changed, outcome } = await ws.setPrintSettings(user, p.id, { quality, walls, wallType: wall_type, infill, brim });
+            const label = describePrintSettings(profile.print);
+            await ws.activity(user, p.id, "set_print_settings", label);
+            const preset = `${label} → ${describeProcess(profile)} in Bambu Studio, on the ${profile.printer.name}`;
+            if (!changed) return `Print settings are already ${preset}. Nothing changed.`;
+            const lines = [`Print settings: ${preset}. Before: ${describePrintSettings(before.print)}.`];
+            if (!outcome) lines.push("Saved with the project. The next build uses them, and exports take the settings of the version they export.");
+            else if (outcome.version) lines.push(`Rebuilt → v${outcome.version.seq}, which exports with them. ${headline(outcome.result)}`);
+            else
+                lines.push(
+                    `Saved, but the rebuild FAILED, so exports still have the old ones: ${outcome.result.error?.message ?? "no reason given"}. Call build.`,
+                );
+            return lines.join("\n");
+        },
     );
 
     // -- output ---------------------------------------------------------------
 
     tool(
         "export",
-        "Export a version (default: latest) to a file. 3MF and STL hold one plate, laid out in print orientation (default plate 1); STEP holds the assembly as placed (or one plate with plate=n). Reference parts are in no export. For a Bambu printer the 3MF is a Bambu Studio project with the printer, process and filament preselected. Returns a download link that needs no sign-in and lasts a day: give it to the user, or fetch it.",
+        "Export a version (default: latest) to a file. 3MF and STL hold one plate, laid out in print orientation (default plate 1); STEP holds the assembly as placed (or one plate with plate=n). Reference parts are in no export. For a Bambu printer the 3MF is a Bambu Studio project with the printer and filament preselected and the version's print settings applied (set_print_settings). Returns a download link that needs no sign-in and lasts a day: give it to the user, or fetch it.",
         {
             format: z.enum(["3mf", "stl", "step"]).default("3mf"),
             plate: z.number().int().min(1).optional().describe("Which plate (1-based). See the build output's Plates section."),
@@ -598,7 +641,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
 
     tool(
         "open_in_slicer",
-        "Export one plate of a version (default: latest version, plate 1) as 3MF, with a link that opens it in Bambu Studio on the user's computer. Give the user the link for their system.",
+        "Export one plate of a version (default: latest version, plate 1) as 3MF, with a link that opens it in Bambu Studio on the user's computer, print settings applied. Give the user the link for their system.",
         {
             plate: z.number().int().min(1).optional(),
             version: z.number().int().optional(),
@@ -774,7 +817,12 @@ export function formatBuild(outcome: BuildOutcome): string {
         lines.push(headline(result));
         if (version?.requirements && (version.requirements.items.length || version.requirements.changes?.length))
             lines.push(formatRequirements(version.requirements, true));
-        if (version?.profile) lines.push(`Printer: ${version.profile.printer.name} · ${version.profile.material.name} · ${version.profile.nozzle} mm nozzle`);
+        if (version) {
+            const p = version.profile;
+            lines.push(
+                `Printer: ${p.printer.name} · ${p.material.name} · ${p.nozzle} mm nozzle · prints ${describePrintSettings(p.print)} (${describeProcess(p)})`,
+            );
+        }
         lines.push(formatParts(result.parts));
         lines.push(...formatAssembly(result));
         if (result.params.length) {
@@ -886,9 +934,9 @@ function exportScope(out: ExportResult): string {
 }
 
 /** Parts a plate export left off, so the agent doesn't hand over a plate without them unawares. */
-function tooBigNote(out: { tooBig: string[]; printer: string }): string {
+function tooBigNote(out: { tooBig: string[]; profile: PrinterProfile }): string {
     if (!out.tooBig.length) return "";
-    return ` NOT on the plate: ${out.tooBig.join(", ")}, too big for the ${out.printer}'s build volume (see the version's problems).`;
+    return ` NOT on the plate: ${out.tooBig.join(", ")}, too big for the ${out.profile.printer.name}'s build volume (see the version's problems).`;
 }
 
 /** The version's parts that aren't printed, so nobody looks for them in the file. */
@@ -896,10 +944,17 @@ function notPrintedNote(out: { notPrinted: string[] }): string {
     return out.notPrinted.length ? ` Not exported (reference part${out.notPrinted.length === 1 ? "" : "s"}): ${out.notPrinted.join(", ")}.` : "";
 }
 
-function presetNote(out: ExportResult & { name: string }): string {
+function presetNote(out: ExportResult & { name: string; version: number; profile: PrinterProfile; outdated: PrinterProfile | null }): string {
+    if (!out.name.endsWith(".3mf")) return "";
     const s = out.slicer_presets;
-    if (s) return ` Bambu Studio project: ${s.printer}, ${s.process}, ${s.filament}.`;
-    return out.name.endsWith(".3mf") ? " Plain 3MF (geometry only): no Bambu Studio presets were found for this printer and material." : "";
+    const set = describeOverrides(out.profile.process);
+    const settings = s
+        ? ` Bambu Studio project: ${s.printer}, ${s.process}${set.length ? ` with ${set.join(", ")}` : ""}, ${s.filament}.`
+        : ` Plain 3MF (geometry only): no Bambu Studio presets were found for this printer and material, so the user has to set ${describeProcess(out.profile)} in the slicer.`;
+    const now = out.outdated;
+    return now
+        ? `${settings} The project is now set to ${now.printer.name} · ${now.material.name} · ${describePrintSettings(now.print)}, which v${out.version} was built before: call build and export again to print with that.`
+        : settings;
 }
 
 function f(n: number): string {

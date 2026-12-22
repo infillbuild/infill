@@ -27,7 +27,7 @@ PLA, PETG, ABS / ASA and TPU. The material changes the clearances Infill uses fo
 
 ## Choosing the printer and material
 
-Each project has its own printer and material. Change them from the printer control in the project; Infill rebuilds the design for the new profile. The printer for new projects is set at the bottom of the projects page.
+Each project has its own printer and material. Change them with **Change** above the export buttons; Infill rebuilds the design for the new profile. [How it prints](/docs/export-and-slicing#print-settings) is set in the same place. The printer for new projects is set at the bottom of the projects page.
 
 ## Slicers
 

@@ -7,7 +7,7 @@ import { MOD_KEY } from "@/lib/platform";
 import { useRef, useState } from "react";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { ProjectDetail } from "@infill/schemas";
+import { printedParts, type ProjectDetail, type VersionSummary } from "@infill/schemas";
 import { AlertTriangle, ArrowLeft, Check, ChevronDown, Download, Eye, ExternalLink, Link2, LogOut, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { configQuery } from "@/api/app";
@@ -25,6 +25,7 @@ import {
 } from "@infill/ui/components/dropdown-menu";
 import { Spinner } from "@infill/ui/components/spinner";
 import { DeleteProjectDialog } from "@/features/projects/DeleteProjectDialog";
+import { ProjectPrinter } from "@/features/profile/PrinterPicker";
 import { LeaveProjectDialog } from "@/features/projects/LeaveProjectDialog";
 import { ShareMenu } from "./ShareMenu";
 
@@ -230,14 +231,22 @@ export function ShareBar({ project, viewingSeq, pair }: { project: ProjectDetail
     );
 }
 
-/** The bottom of the right panel: what leaves Infill. Bambu Studio, 3MF and STL take the displayed plate. STEP takes the assembly. */
+/**
+ * The bottom of the right panel: what the version prints on, and what leaves Infill. Bambu Studio, 3MF and STL take the
+ * displayed plate. STEP takes the assembly. A model of only reference parts has nothing to export, only its printer.
+ */
 export function ExportFooter({
+    project,
+    version,
     plateLabel,
     onOpenInSlicer,
     opening,
     downloads,
     tooBig,
 }: {
+    project: ProjectDetail;
+    /** The version on screen, which is what is exported. */
+    version: VersionSummary;
     /** "plate 2 of 3" when there are several plates. */
     plateLabel: string | null;
     onOpenInSlicer: () => void;
@@ -246,12 +255,15 @@ export function ExportFooter({
     /** Parts too big for the printer: no plate holds them. */
     tooBig: string[];
 }) {
+    const printer = <ProjectPrinter project={project} version={version} />;
+    if (printedParts(version.parts).length === 0) return <div className="shrink-0 border-t p-3 pb-0">{printer}</div>;
     return (
         <div className="shrink-0 border-t p-3">
             <div className="mb-2 flex items-center justify-between text-xs">
                 <span className="font-medium">Export</span>
                 {plateLabel && <span className="text-muted-foreground">{plateLabel}</span>}
             </div>
+            {printer}
             {tooBig.length > 0 && (
                 <p className="mb-2 flex gap-1.5 text-xs text-muted-foreground">
                     <AlertTriangle className="mt-px size-3.5 shrink-0 text-warning" />

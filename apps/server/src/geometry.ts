@@ -45,7 +45,7 @@ export type ExportResult = {
     plate: number | null;
     plates: number;
     /** Set when the 3MF is a Bambu Studio project: the system presets it opens with. */
-    slicer_presets?: { printer: string; process: string; filament: string };
+    slicer_presets?: { printer: string; process: string; filament: string; changed: Record<string, string> };
 };
 
 export class WorkerError extends Error {

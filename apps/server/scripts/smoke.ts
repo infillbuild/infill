@@ -382,6 +382,26 @@ check("printer change rebuilds the project for its plate", rebuilt?.author === "
 await call("list_versions", {}, { includes: ["since_last", "changed the printer profile", "rebuilt the project for"] });
 await call("get_printer_profile", {}, { includes: [otherPrinter === "bambu-a1-mini" ? "Bambu Lab A1 mini" : "Bambu Lab P1S"] });
 
+// Print settings: the agent sets them, the project is rebuilt with them, and the export has them.
+await start("Smoke test print settings", { "model.py": bracket });
+await call("get_printer_profile", {}, { includes: ["Print settings: Standard", "- fine (0.12 mm", "- strong (0.20 mm"] });
+await call(
+    "set_print_settings",
+    { quality: "fine", walls: 3, wall_type: "arachne" },
+    { images: 0, includes: ["Fine · 3 walls · Arachne walls", "Rebuilt → v2"] },
+);
+await call("set_print_settings", { quality: "fine", walls: 3, wall_type: "arachne" }, { includes: ["already", "Nothing changed"] });
+await call("export", { format: "3mf" }, { includes: ["Exported v2", "3 walls, Arachne walls"], excludes: ["The project is now set to"] });
+await call("export", { format: "3mf", version: 1 }, { includes: ["Exported v1"], excludes: ["3 walls"] });
+await call("compare_versions", { from_version: 1, to_version: 2 }, { includes: ["Print settings", "Standard", "Fine · 3 walls · Arachne walls"] });
+await call("set_print_settings", { quality: "fine", walls: 0 }, { error: true });
+// What isn't named goes back to the preset's own value; with unbuilt edits the next build uses the settings.
+await call("str_replace", { revision: 1, old_str: 'height = param("height", 15.0', new_str: 'height = param("height", 15.5' });
+await call("set_print_settings", { quality: "standard" }, { includes: ["Print settings: Standard →", "The next build uses them"], excludes: ["Rebuilt"] });
+await call("export", { format: "3mf" }, { includes: ["Exported v2", "3 walls", "The project is now set to"] });
+await call("undo_edit", { revision: 2 });
+await call("build", { summary: "Back to standard", render: false }, { includes: ["v3", "prints Standard (0.20 mm Standard)"] });
+
 // A printer too small for a part: the rebuild flags it, the agent hears so, and exports say what they leave off.
 const trayModel = `from build123d import *
 import infill

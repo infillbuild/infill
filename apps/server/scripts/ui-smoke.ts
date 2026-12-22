@@ -253,6 +253,34 @@ try {
             .waitFor({ timeout: 60_000 });
     });
 
+    await step("print settings: pick a quality beside the export, and remove what the agent set", async () => {
+        const before = await latestSeq();
+        const change = page.getByRole("button", { name: "Change", exact: true });
+        const dialog = page.getByRole("alertdialog", { name: "Print settings" });
+        const save = dialog.getByRole("button", { name: "Save and rebuild" });
+        await change.click();
+        if (await save.isEnabled()) throw new Error("There is nothing to save yet");
+        await dialog.getByRole("button", { name: "Fine", exact: true }).click();
+        await dialog.getByText("0.12 mm", { exact: false }).waitFor();
+        await save.click();
+        await historyTab(page)
+            .getByText(`v${before + 1}`, { exact: true })
+            .waitFor({ timeout: 60_000 });
+        await dialog.waitFor({ state: "detached" });
+        await callText("set_print_settings", { project: projectId, quality: "fine", walls: 4 });
+        await page.getByText(/^0\.12 mm .*, 4 walls$/).waitFor({ timeout: 60_000 });
+        await change.click();
+        await dialog.getByText("Also set for this design").waitFor();
+        await dialog.getByRole("button", { name: "Remove" }).click();
+        await dialog.getByText("Also set for this design").waitFor({ state: "detached" });
+        await save.click();
+        await historyTab(page)
+            .getByText(`v${before + 3}`, { exact: true })
+            .waitFor({ timeout: 60_000 });
+        const { profile } = await rest("GET", `/api/projects/${projectId}`);
+        if (JSON.stringify(profile.print) !== '{"quality":"fine"}') throw new Error(JSON.stringify(profile.print));
+    });
+
     await step("code workspace: separate drafts and builds, compare and manage files", async () => {
         const before = await latestSeq();
         if (await page.getByRole("region", { name: "Code workspace" }).count()) throw new Error("Code opened without request");

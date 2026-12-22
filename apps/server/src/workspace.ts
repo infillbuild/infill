@@ -12,6 +12,8 @@ import {
     DEFAULT_PROFILE,
     MATERIALS,
     PRINTERS,
+    describePrintSettings,
+    describeProcess,
     makeProfile,
     profileKey,
     type BuildError,
@@ -24,6 +26,7 @@ import {
     MeshPayloadSchema,
     type MeshPayload,
     type PrinterProfile,
+    type PrintSettings,
     type ProjectDetail,
     type ProjectListItem,
     type ProjectMember,
@@ -390,7 +393,7 @@ export class Workspace {
             versions,
             requirements: workingReport(latest, shown, state.revision),
             agentEdits: viewer ? null : agentEdits,
-            profile: makeProfile(printer.printer, printer.material),
+            profile: makeProfile(printer.printer, printer.material, printer.print),
         };
     }
 
@@ -506,11 +509,11 @@ export class Workspace {
 
     // -- printer profile --------------------------------------------------------
 
-    /** The printer and material the project builds for; its builds and checks use them. */
+    /** The printer, material and print settings the project builds for; its builds, checks and exports use them. */
     async projectProfile(projectId: string): Promise<PrinterProfile> {
         const printer = await this.store.projectPrinter(projectId);
         if (!printer) throw new NotFoundError(`No project "${projectId}".`);
-        return makeProfile(printer.printer, printer.material);
+        return makeProfile(printer.printer, printer.material, printer.print);
     }
 
     /** The user's default printer and material, which their new projects start with. */
@@ -529,33 +532,77 @@ export class Workspace {
     }
 
     /**
-     * The user picks another printer or material for a project. The agent hears about it in since_last; `changed` says
-     * whether it was a change, after which the caller rebuilds the project (rebuildForProfile).
+     * The user picks another printer, material or print settings for a project (without `print` it keeps the ones it has).
+     * The agent hears about it in since_last; `changed` says whether it was a change, after which the caller rebuilds the
+     * project (rebuildForProfile).
      */
-    async setProjectProfile(user: User, projectId: string, printerId: string, materialId: string): Promise<{ profile: PrinterProfile; changed: boolean }> {
+    async setProjectProfile(
+        user: User,
+        projectId: string,
+        printerId: string,
+        materialId: string,
+        print?: PrintSettings,
+    ): Promise<{ profile: PrinterProfile; changed: boolean }> {
         return this.withFiles(projectId, async () => {
             assertKnown(printerId, materialId);
             const before = await this.projectProfile(projectId);
-            const profile = makeProfile(printerId, materialId);
+            const profile = makeProfile(printerId, materialId, print ?? before.print);
             if (profileKey(before) === profileKey(profile)) return { profile, changed: false };
             // The rebuild that follows is a build like any other. Refused here, so the printer stays what the versions are for.
             if (await this.rebuildsForProfile(projectId)) await this.assertMayBuild(user, projectId);
-            await this.store.setProjectPrinter(projectId, { printer: printerId, material: materialId });
+            await this.saveProfile(projectId, profile);
             const c = profile.material.clearances;
-            await this.store.addChange(
-                projectId,
-                user.id,
-                "profile",
-                `changed the printer profile to ${profile.printer.name} · ${profile.material.name} (clearance per side: press ${c.press}, snug ${c.snug}, sliding ${c.sliding}, loose ${c.loose} mm; build volume ${profile.printer.buildVolume.join(" × ")} mm). The next build uses it.`,
-            );
-            events.emit({ type: "project.changed", projectId }, await this.audience(projectId));
+            const settings = `print settings to ${describePrintSettings(profile.print)} (${describeProcess(profile)})`;
+            const told = samePrinter(before, profile)
+                ? `changed the ${settings}`
+                : `changed the printer profile to ${profile.printer.name} · ${profile.material.name} (clearance per side: press ${c.press}, snug ${c.snug}, sliding ${c.sliding}, loose ${c.loose} mm; build volume ${profile.printer.buildVolume.join(" × ")} mm)` +
+                  (describePrintSettings(before.print) === describePrintSettings(profile.print) ? "" : ` and the ${settings}`);
+            await this.store.addChange(projectId, user.id, "profile", `${told}. The next build uses it.`);
             return { profile, changed: true };
         });
     }
 
     /**
-     * After the user picks another printer or material for a project: rebuild it, so its plates and clearances match.
-     * Skipped while the agent has unbuilt edits (its next build uses the profile).
+     * An agent sets how the project prints, all of it: what it leaves out goes back to the preset's own value. The
+     * latest version is rebuilt with it, so what is exported next has it. Not while there are unbuilt edits, anyone's:
+     * then the next build uses it.
+     */
+    async setPrintSettings(
+        user: User,
+        projectId: string,
+        print: PrintSettings,
+    ): Promise<{ before: PrinterProfile; profile: PrinterProfile; changed: boolean; outcome: BuildOutcome | null }> {
+        const rebuilds = async () => (await this.store.latestSeq(projectId)) > 0 && !(await this.hasUnbuiltEdits(projectId));
+        const set = await this.withFiles(projectId, async () => {
+            const before = await this.projectProfile(projectId);
+            const profile = makeProfile(before.printer.id, before.material.id, print);
+            const changed = profileKey(before) !== profileKey(profile);
+            if (changed) {
+                if (await rebuilds()) await this.assertMayBuild(user, projectId);
+                await this.saveProfile(projectId, profile);
+            }
+            return { before, profile, changed };
+        });
+        if (!set.changed) return { ...set, outcome: null };
+        const label = describePrintSettings(set.profile.print);
+        const outcome = await this.withLock(projectId, async () => {
+            const input = await this.withFiles(projectId, async () => ((await rebuilds()) ? this.capture(projectId) : null));
+            return input && this.buildNow(input, `Print settings: ${describePrintSettings(input.profile.print)}`, "agent", user.id);
+        });
+        const what = `changed the print settings to ${label}`;
+        if (outcome?.version) await this.recordAgentBuild(user, projectId, "profile", what, outcome);
+        else await this.store.addChange(projectId, user.id, "profile", `${what}. The next build uses it.`, undefined, { author: "agent" });
+        return { ...set, outcome };
+    }
+
+    private async saveProfile(projectId: string, { printer, material, print }: PrinterProfile): Promise<void> {
+        await this.store.setProjectPrinter(projectId, { printer: printer.id, material: material.id, print });
+        events.emit({ type: "project.changed", projectId }, await this.audience(projectId));
+    }
+
+    /**
+     * After the user picks another printer, material or print settings for a project: rebuild it, so its plates,
+     * clearances and exports match. Skipped while the agent has unbuilt edits (its next build uses the profile).
      */
     rebuildForProfile(user: User, projectId: string): Promise<BuildOutcome | null> {
         return this.withLock(projectId, async () => {
@@ -565,18 +612,20 @@ export class Workspace {
             });
             if (!input) return null;
             const p = input.profile;
-            const outcome = await this.buildNow(input, `Rebuilt for ${p.printer.name} · ${p.material.name}`, "user", user.id);
+            const latest = await this.latestVersion(projectId);
+            const settingsOnly = latest !== null && samePrinter(latest.profile, p);
+            const target = settingsOnly ? describePrintSettings(p.print) : `${p.printer.name} · ${p.material.name}`;
+            const outcome = await this.buildNow(input, settingsOnly ? `Print settings: ${target}` : `Rebuilt for ${target}`, "user", user.id);
             // The agent doesn't see this build's result, so it hears what the new printer broke (a part too big for its bed).
             const problems = outcome.version ? outcome.result.problems : [];
             const detail = problems.length ? `PROBLEMS:\n${problems.map((x) => `- ${x}`).join("\n")}` : "";
-            if (!outcome.unchanged)
-                await this.recordHumanBuild(user, projectId, "profile", `rebuilt the project for ${p.printer.name} · ${p.material.name}`, outcome, detail);
+            if (!outcome.unchanged) await this.recordHumanBuild(user, projectId, "profile", `rebuilt the project for ${target}`, outcome, detail);
             await this.recordOthersEdits(user, projectId, "user", input.others, outcome);
             return outcome;
         });
     }
 
-    /** Whether a new printer or material rebuilds the project now: it has a version, and no agent is mid-change. */
+    /** Whether a new printer, material or print settings rebuild the project now: it has a version, and no agent is mid-change. */
     private async rebuildsForProfile(projectId: string): Promise<boolean> {
         return (await this.store.latestSeq(projectId)) > 0 && !(await this.agentEdits(projectId));
     }
@@ -1321,7 +1370,10 @@ export class Workspace {
             const fits = (x: PrintedPartSummary) => x.fitsBuildVolume || (parts?.length && !parts.includes(x.name));
             const tooBig = onPlate ? printedParts(v.parts).flatMap((x) => (fits(x) ? [] : [x.name])) : [];
             const notPrinted = v.parts.flatMap((x) => (isPrintedPart(x) ? [] : [x.name]));
-            return { ...out, name, url: link.url, version: v.seq, tooBig, notPrinted, printer: v.profile.printer.name };
+            // Without a version asked for, the project's settings of now are what the caller expects in the file.
+            const current = await this.projectProfile(projectId);
+            const outdated = seq === undefined && profileKey(current) !== profileKey(v.profile) ? current : null;
+            return { ...out, name, url: link.url, version: v.seq, tooBig, notPrinted, profile: v.profile, outdated };
         } catch (err) {
             const e = workerFailure(err);
             throw new UserFacingError(`Export failed. ${e.type}: ${e.message}`);
@@ -1442,6 +1494,10 @@ function matchLines(content: string, needle: string): number[] {
 function assertKnown(printerId: string, materialId: string): void {
     if (!PRINTERS.some((p) => p.id === printerId)) throw new UserFacingError(`Unknown printer "${printerId}".`);
     if (!MATERIALS.some((m) => m.id === materialId)) throw new UserFacingError(`Unknown material "${materialId}".`);
+}
+
+function samePrinter(a: PrinterProfile, b: PrinterProfile): boolean {
+    return a.printer.id === b.printer.id && a.material.id === b.material.id;
 }
 
 function summaryOf(v: VersionRecord) {

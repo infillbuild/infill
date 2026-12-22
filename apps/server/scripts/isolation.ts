@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import Fastify from "fastify";
-import { DEFAULT_PROFILE } from "@infill/schemas";
+import { DEFAULT_PROFILE, makeProfile, PRINT_QUALITIES, PRINTERS } from "@infill/schemas";
 
 // Long enough for a new E2B sandbox's first build, whose memory is still loading from the snapshot.
 const TIME_LIMIT_S = process.argv.includes("e2b") ? 40 : 10;
@@ -120,6 +120,17 @@ for (const mode of modes) {
     check("a plain model builds", ok.ok, ok.error);
     const out = await pool.export("ok", { "model.py": model("pass") }, {}, DEFAULT_PROFILE, "3mf");
     check("the export comes back over the protocol", out.data.length === out.bytes && out.bytes > 0 && out.data.subarray(0, 2).toString() === "PK", out.bytes);
+    // The worker images carry a pinned Bambu Studio release's presets, and another release may name them differently.
+    if (mode === "docker" || mode === "e2b") {
+        const missing: string[] = [];
+        for (const printer of PRINTERS)
+            for (const { id: quality } of PRINT_QUALITIES) {
+                const profile = makeProfile(printer.id, "pla", { quality });
+                const { slicer_presets: used } = await pool.export("ok", { "model.py": model("pass") }, {}, profile, "3mf");
+                if (used?.process !== profile.process.preset) missing.push(`${printer.id} ${quality}: ${profile.process.preset}`);
+            }
+        check("every print quality is a preset of its printer in the image's Bambu Studio", missing.length === 0, missing);
+    }
 
     for (const a of attacks) {
         const guarded = await pool.build("attack", { "model.py": model(a.code) }, {}, DEFAULT_PROFILE);

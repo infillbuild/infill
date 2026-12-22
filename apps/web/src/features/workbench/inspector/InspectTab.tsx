@@ -1,6 +1,6 @@
 import { useWorkbench } from "../store";
 import { JointVerdict } from "@/features/workbench/JointVerdict";
-import { isPrintedPart, printedParts, profileKey } from "@infill/schemas";
+import { isPrintedPart, printedParts } from "@infill/schemas";
 import { useState } from "react";
 import type { EntityRef, PartSummary, ProjectDetail, VersionSummary } from "@infill/schemas";
 import { AlertTriangle, CircleX, X } from "lucide-react";
@@ -11,7 +11,6 @@ import { Placeholder } from "@/components/Placeholder";
 import { WithTooltip } from "@/components/WithTooltip";
 import { Badge } from "@infill/ui/components/badge";
 import { Button } from "@infill/ui/components/button";
-import { ProjectPrinterPicker } from "@/features/profile/PrinterPicker";
 import { Params } from "@/features/workbench/inspector/Params";
 import { AgentEditsBanner } from "@/features/workbench/AgentEditsBanner";
 import { SelectionDetails } from "@/features/workbench/viewport/ViewportPanels";
@@ -52,20 +51,6 @@ export function InspectTab(props: Props) {
                 <ParamsSection {...props} version={version} />
             )}
             <PrintCheck version={version} />
-            <PanelSection title="Printer">
-                {(viewingSeq || version.profileKey !== profileKey(project.profile)) && (
-                    <p className="mb-2 text-xs text-warning">
-                        v{version.seq} exports for {version.profile.printer.name} · {version.profile.material.name}. The project setting applies to new builds.
-                    </p>
-                )}
-                {canEdit(project) ? (
-                    <ProjectPrinterPicker project={project} />
-                ) : (
-                    <p className="text-xs">
-                        {project.profile.printer.name} · <span className="text-muted-foreground">{project.profile.material.name}</span>
-                    </p>
-                )}
-            </PanelSection>
             {mode === "model" && !part && (
                 <p className="px-3 pt-1 pb-4 text-xs text-muted-foreground">Select a part in the tree or click the model to inspect it.</p>
             )}

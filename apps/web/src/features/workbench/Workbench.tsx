@@ -495,9 +495,10 @@ function WorkbenchView({ pair, onCompare, projectId, seq, tab, link, onTabChange
                             now,
                         }}
                     />
-                    {/* Nothing leaves a model of only reference parts. */}
-                    {(pickTarget || review?.data) && shownVersion && printed.length > 0 && (
+                    {(pickTarget || review?.data) && shownVersion && (
                         <ExportFooter
+                            project={project}
+                            version={shownVersion}
                             plateLabel={`${pair ? "After · " : ""}v${version} · ${plateCount ? "Plate " + plate + " of " + plateCount : "Assembly"}`}
                             onOpenInSlicer={sendToSlicer}
                             opening={openInSlicer.isPending}

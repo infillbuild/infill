@@ -47,7 +47,7 @@ const { app, workspace, auth, localUser } = infill;
     check(
         "a new database gets every migration",
         applied.join() ===
-            "0001_initial,0002_project_printer,0003_tool_calls,0004_mesh_blobs,0005_working_state,0006_usage,0007_limit_exemptions,0008_project_members,0009_collaboration",
+            "0001_initial,0002_project_printer,0003_tool_calls,0004_mesh_blobs,0005_working_state,0006_usage,0007_limit_exemptions,0008_project_members,0009_collaboration,0010_print_settings",
         applied,
     );
     db.close();
@@ -988,6 +988,33 @@ for (let i = 0; i < 120 && !rebuilt; i++) {
     rebuilt = (await workspace.versions(project.id)).find((v) => v.summary.startsWith("Rebuilt for"))?.summary ?? null;
 }
 check("the project is rebuilt for its new printer", rebuilt === "Rebuilt for Bambu Lab A1 · PLA", rebuilt);
+
+// Print settings: part of the same choice, and kept by a request that doesn't name them.
+const strong = await as(alice.cookie, {
+    method: "PUT",
+    url: `${p}/profile`,
+    payload: { printerId: "bambu-a1", materialId: "pla", print: { quality: "strong", infill: 40 } },
+});
+check("Alice makes it print strong", strong.statusCode === 200 && strong.json().profile.process.preset === "0.20mm Strength @BBL A1", strong.body);
+let settled = null as string | null;
+for (let i = 0; i < 120 && !settled; i++) {
+    await new Promise((r) => setTimeout(r, 250));
+    settled = (await workspace.versions(project.id)).find((v) => v.summary.startsWith("Print settings"))?.summary ?? null;
+}
+const settledProfile = (await workspace.detail(project.id)).versions[0]?.profile;
+check("the project is rebuilt with them", settled === "Print settings: Strong · 40% infill" && settledProfile?.print.infill === 40, settledProfile?.print);
+const heardSettings = text(await aliceMcp.callTool({ name: "get_project", arguments: { project: project.id } }));
+check("her agent hears about that too", heardSettings.includes("changed the print settings to Strong · 40% infill"), heardSettings.split("\n").slice(0, 3));
+const keptSettings = await workspace.setProjectProfile(aliceUser, project.id, "bambu-a1", "pla");
+check("a choice of printer alone keeps them", !keptSettings.changed && keptSettings.profile.print.quality === "strong", keptSettings);
+const tooMuch = await as(alice.cookie, {
+    method: "PUT",
+    url: `${p}/profile`,
+    payload: { printerId: "bambu-a1", materialId: "pla", print: { quality: "strong", infill: 140 } },
+});
+check("settings out of range are refused", tooMuch.statusCode === 400, tooMuch.body);
+const byAgent = text(await aliceMcp.callTool({ name: "set_print_settings", arguments: { project: project.id, quality: "standard" } }));
+check("her agent sets them back", byAgent.includes("Before: Strong · 40% infill") && byAgent.includes("Rebuilt →"), byAgent);
 await aliceMcp.close();
 check("Bob still heard nothing", heard.bob === 1, heard); // his own printer change: profile.changed, to him
 
