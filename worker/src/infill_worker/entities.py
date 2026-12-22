@@ -14,6 +14,8 @@ from typing import Any
 
 from build123d import Axis, CenterOf, GeomType, Vector
 
+from infill_worker.tessellate import triangulate
+
 LISTS = {"face": "faces", "edge": "edges", "vertex": "vertices"}
 
 SAME_TOL = 1e-3  # mm: closer than this counts as unchanged
@@ -384,7 +386,7 @@ def _point_on_face(face: Any) -> Vector:
     try:
         bb = face.bounding_box()
         tol = max(math.sqrt(bb.size.X**2 + bb.size.Y**2 + bb.size.Z**2) / 100, 0.01)
-        verts, tris = face.tessellate(tol, 0.5)
+        verts, tris = triangulate(face, tol, 0.5)
         best, best_area = None, -1.0
         for a, b, c in tris:
             area = (verts[b] - verts[a]).cross(verts[c] - verts[a]).length

@@ -23,6 +23,7 @@ from typing import Any
 from xml.sax.saxutils import quoteattr
 
 from infill_worker.printability import location_from_matrix
+from infill_worker.tessellate import triangulate
 
 # Infill printer id -> Bambu machine model.
 PRINTER_MODELS = {
@@ -237,7 +238,7 @@ def _mesh_model(mesh_id: int, shape: Any, center: tuple[float, float, float]) ->
 
 def _weld(shape: Any) -> tuple[list[tuple[float, float, float]], list[tuple[int, int, int]]]:
     """Tessellate and merge the vertices that faces share, so the slicer gets a closed mesh."""
-    raw, triangles = shape.tessellate(0.01, 0.1)
+    raw, triangles = triangulate(shape, 0.01, 0.1)
     index: dict[tuple[float, float, float], int] = {}
     remap = [index.setdefault((round(v.X, 6), round(v.Y, 6), round(v.Z, 6)), len(index)) for v in raw]
     tris = [(remap[a], remap[b], remap[c]) for a, b, c in triangles]

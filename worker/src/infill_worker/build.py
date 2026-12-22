@@ -16,6 +16,7 @@ import time
 import traceback
 import types
 import warnings as pywarnings
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -87,14 +88,17 @@ def build_key(files: dict[str, str], overrides: dict[str, Any], profile: dict[st
     return hashlib.sha256(blob).hexdigest()
 
 
-def run_build(files: dict[str, str], overrides: dict[str, Any], profile: dict[str, Any] | None, preview: bool = False) -> dict[str, Any]:
+def run_build(files: dict[str, str], overrides: dict[str, Any], profile: dict[str, Any] | None, preview: bool = False, stage: Callable[[str], None] = lambda _: None) -> dict[str, Any]:
     """Execute the model and return the payload described by WorkerBuildResultSchema.
 
     Preview builds (slider drags) skip the overhang and thin-wall checks, which cost more than the build itself.
+
+    stage hears which part of the build starts ("model", "parts", "assembly"), so one that runs out of time can say where.
     """
     global _last
     started = time.perf_counter()
     try:
+        stage("model")
         build = execute(files, overrides, profile)
     except ModelError as exc:
         return {
@@ -120,6 +124,7 @@ def run_build(files: dict[str, str], overrides: dict[str, Any], profile: dict[st
     problems: list[str] = []
     summaries = []
     meshes = []
+    stage("parts")
     for p in design.parts:
         summary = {"kind": p.kind, **summarize(p)}
         if p.where:
@@ -144,6 +149,7 @@ def run_build(files: dict[str, str], overrides: dict[str, Any], profile: dict[st
         problems.extend(report.problems)
         summaries.append(summary)
 
+    stage("assembly")
     assembled = check_assembly(design, prof, preview=preview)
     warnings.extend(assembled.warnings)
     problems.extend(assembled.problems)

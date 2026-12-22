@@ -24,7 +24,15 @@ export type ParamEdit = { path: string; content: string; old: unknown; new: unkn
 type Budget = number | { deadline: number };
 const expired = () => new WorkerError("The build used all the time available for checks.");
 
-type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout };
+/** What a build was doing when its time ran out, by the stage the worker last named, and what makes that faster. */
+const STAGES = new Map([
+    ["model", { doing: "running model.py", advice: "Simplify the model or check for very slow operations." }],
+    ["parts", { doing: "meshing and checking the parts", advice: "Parts with fewer faces are faster to check." }],
+    ["assembly", { doing: "checking how the parts fit together", advice: "Fewer instances and joints, or parts with fewer faces, are faster to check." }],
+]);
+type Stage = { name: string; at: number };
+
+type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout; stages: Stage[] };
 
 /** How much of one stderr line is kept: a script can write as long a line as it likes. */
 const MAX_STDERR_LINE_CHARS = 2000;
@@ -247,17 +255,14 @@ class WorkerProcess {
         let handle = this.handle!;
         const id = this.nextId++;
         const line = JSON.stringify({ id, method, params }) + "\n";
+        const stages: Stage[] = [];
         const result = new Promise((resolve, reject) => {
             const timer = setTimeout(() => {
                 this.pending.delete(id);
-                reject(
-                    new WorkerError(
-                        `The ${method === "query" ? "query" : method === "checks" ? "check run" : "build"} took longer than ${Math.round(timeoutMs / 1000)} s and was stopped. Simplify the model or check for very slow operations.`,
-                    ),
-                );
+                reject(new WorkerError(timeoutMessage(method, timeoutMs, stages)));
                 this.kill();
             }, timeoutMs);
-            this.pending.set(id, { resolve, reject, timer });
+            this.pending.set(id, { resolve, reject, timer, stages });
         });
         // It can fail while the line is still on its way; that's handled below, where it's awaited.
         result.catch(() => undefined);
@@ -376,7 +381,7 @@ class WorkerProcess {
     }
 
     private onLine(line: string, begin: () => void): void {
-        let msg: { id: number | null; event?: string; result?: unknown; error?: { message: string; model?: unknown }; peak_mb?: number };
+        let msg: { id: number | null; event?: string; stage?: string; result?: unknown; error?: { message: string; model?: unknown }; peak_mb?: number };
         try {
             msg = JSON.parse(line);
         } catch {
@@ -391,6 +396,11 @@ class WorkerProcess {
         if (msg.id == null) return;
         const p = this.pending.get(msg.id);
         if (!p) return;
+        if (msg.event === "stage") {
+            // Once each: a script can write to this stream too, as often as it likes.
+            if (msg.stage && STAGES.has(msg.stage) && !p.stages.some((s) => s.name === msg.stage)) p.stages.push({ name: msg.stage, at: performance.now() });
+            return;
+        }
         this.pending.delete(msg.id);
         clearTimeout(p.timer);
         // Over the limit between two checks: the job fails all the same, and the worker, still holding
@@ -419,6 +429,17 @@ class WorkerProcess {
         this.ready = null;
         handle?.stop();
     }
+}
+
+function timeoutMessage(method: string, timeoutMs: number, stages: Stage[]): string {
+    const what = method === "query" ? "query" : method === "checks" ? "check run" : "build";
+    const took = `The ${what} took longer than ${Math.round(timeoutMs / 1000)} s and was stopped`;
+    const last = stages.at(-1);
+    const stage = last && STAGES.get(last.name);
+    if (!stage) return `${took}. Simplify the model or check for very slow operations.`;
+    // The script isn't what's slow: say so, or the agent looks for the problem there.
+    const model = stages.length > 1 ? ` model.py itself took ${((stages[1]!.at - stages[0]!.at) / 1000).toFixed(1)} s.` : "";
+    return `${took} while ${stage.doing}.${model} ${stage.advice}`;
 }
 
 function errorText(err: unknown): string {

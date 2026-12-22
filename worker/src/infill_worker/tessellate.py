@@ -12,9 +12,34 @@ import math
 from array import array
 from typing import Any
 
-from build123d import GeomType
+from build123d import GeomType, Vector
 
 from infill_worker.checks import FaceTess
+
+
+def triangulate(shape: Any, tolerance: float, angular: float) -> tuple[list[Vector], list[tuple[int, int, int]]]:
+    """What build123d's shape.tessellate returns, without its loop over poly.Triangles(): that costs milliseconds per face."""
+    from OCP.BRep import BRep_Tool
+    from OCP.TopAbs import TopAbs_REVERSED
+    from OCP.TopLoc import TopLoc_Location
+
+    shape.mesh(tolerance, angular)
+    vertices: list[Vector] = []
+    triangles: list[tuple[int, int, int]] = []
+    for face in shape.faces():
+        loc = TopLoc_Location()
+        poly = BRep_Tool.Triangulation_s(face.wrapped, loc)
+        trsf = loc.Transformation()
+        base = len(vertices) - 1  # OCCT counts from 1
+        for i in range(1, poly.NbNodes() + 1):
+            v = poly.Node(i).Transformed(trsf)
+            vertices.append(Vector(v.X(), v.Y(), v.Z()))
+        reverse = face.wrapped.Orientation() == TopAbs_REVERSED
+        for i in range(1, poly.NbTriangles() + 1):
+            t = poly.Triangle(i)
+            a, b, c = t.Value(1), t.Value(2), t.Value(3)
+            triangles.append((base + a, base + c, base + b) if reverse else (base + a, base + b, base + c))
+    return vertices, triangles
 
 
 def tessellate_part(name: str, color: str | None, shape: Any) -> tuple[dict[str, Any], list[FaceTess]]:
@@ -31,7 +56,7 @@ def tessellate_part(name: str, color: str | None, shape: Any) -> tuple[dict[str,
 
     faces = shape.faces()
     for face_index, face in enumerate(faces):
-        verts, tris = face.tessellate(tolerance, angular)
+        verts, tris = triangulate(face, tolerance, angular)
         face_tess.append(FaceTess(face_index, verts, tris, face))
         base = len(positions) // 3
         for v in verts:

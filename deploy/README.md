@@ -144,7 +144,7 @@ The listing and the review cases can't be edited in the dashboard once they come
 
 - Set the SSL/TLS mode to Full (strict). Flexible loops, since the proxy redirects HTTP to HTTPS.
 - List Cloudflare's ranges in Caddy's `trusted_proxies`, with `client_ip_headers CF-Connecting-IP X-Forwarded-For`, so `{client_ip}` is the visitor.
-- Add `INFILL_BUILD_TIMEOUT_MS=90000` to `.env`. Cloudflare gives up on a response after 100 s with its own error page, so a build should time out first.
+- Add `INFILL_BUILD_TIMEOUT_MS=90000` to `.env`. Cloudflare gives up on a response after 125 s with its own error page, and starting the sandbox and rendering the result take some of that, so a build should time out well before.
 
 ## Deploy
 
