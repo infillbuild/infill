@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any
 
 from infill_worker.checks import Cylinder, cylinder_of
 from infill_worker.design import BuiltInstance, BuiltJoint, Design
+from infill_worker.printability import matrix
+from infill_worker.reuse import Reuse, pose
 
 FITS = ("press", "snug", "sliding", "loose")
 FIXED = ("press", "snug", "glue", "screw")  # parts joined this way move together
@@ -28,8 +31,9 @@ class AssemblyReport:
     problems: list[str] = field(default_factory=list)
 
 
-def check_assembly(design: Design, profile: Any, *, preview: bool) -> AssemblyReport:
+def check_assembly(design: Design, profile: Any, *, preview: bool, reuse: Reuse | None = None) -> AssemblyReport:
     report = AssemblyReport()
+    reuse = reuse or Reuse()
     shapes = {id(i): i.shape for i in design.instances}
     boxes = {id(i): shapes[id(i)].bounding_box() for i in design.instances}
     for inst in design.instances:
@@ -61,7 +65,7 @@ def check_assembly(design: Design, profile: Any, *, preview: bool) -> AssemblyRe
             if not _boxes_near(boxes[id(a)], boxes[id(b)], CONTACT):
                 continue
             try:
-                vol, where = _common(shapes[id(a)], shapes[id(b)])
+                vol, where = _placed(reuse, "overlap", a, b, lambda: _common(shapes[id(a)], shapes[id(b)]), lambda r: r[0] <= MIN_OVERLAP)
             except Exception:
                 uncertain.add(frozenset((id(a), id(b))))
                 report.warnings.append(f"{a.name} and {b.name}: overlap check inconclusive (intersection failed)")
@@ -82,7 +86,14 @@ def check_assembly(design: Design, profile: Any, *, preview: bool) -> AssemblyRe
         try:
             if frozenset((id(j.a), id(j.b))) in uncertain:
                 raise ValueError("overlap check failed")
-            info = _joint(j, design, shapes, boxes, surfaces, overlap, profile)
+            def check() -> dict[str, Any]:
+                return _joint(j, design, shapes, boxes, surfaces, overlap, profile)
+
+            if j.kind == "hinge" or frozenset((id(j.a), id(j.b))) in overlap:
+                info = check()  # a hinge's sweep goes past every other part
+            else:
+                kept = reuse.get(("joint", j.kind, profile.clearances.get(j.kind), pose(j.a, j.b)), check)
+                info = {**kept, "a": j.a.name, "b": j.b.name}
         except Exception as exc:
             info = {"a": j.a.name, "b": j.b.name, "kind": j.kind, "ok": False,
                     "verdict": "inconclusive", "state": f"check inconclusive ({exc})"}
@@ -105,7 +116,9 @@ def check_assembly(design: Design, profile: Any, *, preview: bool) -> AssemblyRe
                 continue
             if pair in uncertain or pair in joined or pair in overlap or not _boxes_near(boxes[id(a)], boxes[id(b)], NEAR):
                 continue
-            d, pa, pb = shapes[id(a)].distance_to_with_closest_points(shapes[id(b)])
+            d, pa, pb = _placed(
+                reuse, "distance", a, b, lambda: shapes[id(a)].distance_to_with_closest_points(shapes[id(b)]), lambda r: r[0] >= NEAR
+            )
             if d < NEAR:
                 at = (pa + pb) / 2
                 report.warnings.append(
@@ -114,6 +127,14 @@ def check_assembly(design: Design, profile: Any, *, preview: bool) -> AssemblyRe
                     f'e.g. infill.Joint(a, b, "rest"), or move them apart.'
                 )
     return report
+
+
+def _placed(reuse: Reuse, what: str, a: BuiltInstance, b: BuiltInstance, measure: Callable[[], Any], fine: Callable[[Any], bool]) -> Any:
+    """A measurement of two instances that also says where in the assembly. A fine one is so wherever the pair is;
+    any other gets reported with its place, so it's only kept for a pair that is still there."""
+    at = tuple(matrix(a.location))
+    result, place = reuse.get((what, pose(a, b)), lambda: (measure(), at))
+    return result if place == at or fine(result) else measure()
 
 
 def _joint(j: BuiltJoint, design: Design, shapes: dict[int, Any], boxes: dict[int, Any], surfaces: dict[int, _Surfaces], overlap: dict[frozenset[int], float], profile: Any) -> dict[str, Any]:
@@ -162,7 +183,7 @@ def _joint(j: BuiltJoint, design: Design, shapes: dict[int, Any], boxes: dict[in
         if gap >= CONTACT:
             info.update(ok=False, state=f"gap {gap} mm, but {j.kind} expects contact")
             return info
-        area = _contact_area(fa, fb)
+        area = round(_contact_area(fa, fb), 6)  # 5.5 mm² reads the same whichever way the last digit falls
         info["contactArea"] = round(area, 1)
         if j.kind == "rest":
             info["state"] = f"resting ✓ (contact {area:.0f} mm²)" if area >= 1 else "resting ✓"

@@ -16,7 +16,7 @@ import time
 import traceback
 import types
 import warnings as pywarnings
-from collections.abc import Callable
+from collections.abc import Callable, Hashable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -29,7 +29,8 @@ from infill_worker.assembly import check_assembly
 from infill_worker.design import BuiltPart, Design, DesignError, from_model
 from infill_worker.entities import describe, match
 from infill_worker.plates import layout
-from infill_worker.printability import check_printing, matrix, print_location
+from infill_worker.printability import PartReport, check_printing, matrix, print_location
+from infill_worker.reuse import Reuse
 from infill_worker.tessellate import tessellate_part
 
 ENTRY = "model.py"
@@ -51,7 +52,7 @@ class Build:
 
 
 def geometry_digest(design: Design, profile: Any) -> str:
-    """Check exact geometry, instance transforms and print placement when recreating a saved build."""
+    """Check exact geometry, instance transforms and print placement when recreating a saved build. Fills in each part's own digest."""
     from OCP.BRepTools import BRepTools
     from OCP.TopTools import TopTools_FormatVersion
 
@@ -60,6 +61,7 @@ def geometry_digest(design: Design, profile: Any) -> str:
         stream = io.BytesIO()
         BRepTools.Write_s(part.shape.wrapped, stream, False, False, TopTools_FormatVersion.TopTools_FormatVersion_VERSION_3)
         digest.update(stream.getbuffer())
+        part.digest = hashlib.sha256(stream.getbuffer()).hexdigest()
     placements = [(i.name, i.part.name, matrix(i.location)) for i in design.instances]
     digest.update(json.dumps(placements, sort_keys=True).encode())
     # Only when some part isn't printed, so a model of printed parts keeps the digest its saved versions have.
@@ -81,6 +83,7 @@ def needs_mesh_check(saved: str, current: str) -> bool:
 
 
 _last: Build | None = None
+_results: dict[Hashable, Any] = {}  # what the last full build found out, for the next (reuse.py)
 
 
 def build_key(files: dict[str, str], overrides: dict[str, Any], profile: dict[str, Any] | None = None) -> str:
@@ -93,9 +96,11 @@ def run_build(files: dict[str, str], overrides: dict[str, Any], profile: dict[st
 
     Preview builds (slider drags) skip the overhang and thin-wall checks, which cost more than the build itself.
 
+    Parts and pairs of parts that are as they were in the last full build keep its results (reuse.py).
+
     stage hears which part of the build starts ("model", "parts", "assembly"), so one that runs out of time can say where.
     """
-    global _last
+    global _last, _results
     started = time.perf_counter()
     try:
         stage("model")
@@ -120,19 +125,27 @@ def run_build(files: dict[str, str], overrides: dict[str, Any], profile: dict[st
 
     prof = _profile(profile)
     design = build.design
+    reuse = Reuse(_results)
     warnings = list(build.warnings)
     problems: list[str] = []
     summaries = []
     meshes = []
+    prof_key = json.dumps(profile, sort_keys=True)
     stage("parts")
     for p in design.parts:
-        summary = {"kind": p.kind, **summarize(p)}
+        summary = {"kind": p.kind, **reuse.get(("summary", p.digest), lambda: summarize(p)), "name": p.name}
         if p.where:
             file, line = p.where
             source = next((f for f in sorted(files, key=len, reverse=True) if file.endswith("/" + f)), None)
             if source:
                 summary["source"] = {"file": source, "line": line}
-        mesh, faces = tessellate_part(p.name, p.color, p.shape)
+        faces = None
+        def tessellate() -> dict[str, Any]:
+            nonlocal faces
+            mesh, faces = tessellate_part(p.name, p.color, p.shape)
+            return mesh
+
+        mesh = {**reuse.get(("mesh", p.digest), tessellate), "name": p.name, "color": p.color}
         meshes.append(mesh)
         count = sum(1 for i in design.instances if i.part is p)
         if not p.printed:
@@ -143,16 +156,25 @@ def run_build(files: dict[str, str], overrides: dict[str, Any], profile: dict[st
             continue
         if not summary["valid"]:
             warnings.append(f"{p.name}: the shape is not a valid solid. Slicers may fail or print it wrong.")
-        report = check_printing(p, faces, prof, count, preview=preview)
+
+        def printing() -> PartReport:
+            if faces is None and not preview:
+                tessellate()
+            return check_printing(p, faces or [], prof, count, preview=preview)
+
+        # Its messages name the part.
+        report = reuse.get(("printing", p.digest, p.name, p.print_down, p.material, p.spares, count, prof_key, preview), printing)
         summary.update(report.fields)
         warnings.extend(report.warnings)
         problems.extend(report.problems)
         summaries.append(summary)
 
     stage("assembly")
-    assembled = check_assembly(design, prof, preview=preview)
+    assembled = check_assembly(design, prof, preview=preview, reuse=reuse)
     warnings.extend(assembled.warnings)
     problems.extend(assembled.problems)
+    if not preview:  # a slider drag passes through many shapes, and the next full build is compared with the last one
+        _results = reuse.used
     plates = layout(design, prof)
     instances = [{"name": i.name, "part": i.part.name, "matrix": matrix(i.location)} for i in design.instances]
     return {
