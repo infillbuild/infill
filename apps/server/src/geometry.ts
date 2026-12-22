@@ -96,15 +96,20 @@ export class GeometryWorker {
         return this.provider.prepare();
     }
 
-    /** Preview builds (slider drags) skip the slower printability checks. key: the project, for routing. */
+    /**
+     * key: the project, for routing.
+     * preview: skip the slower printability checks (slider drags).
+     * rebuilds: the digest of the saved version this builds again ("" if it has none), which decides how faces are numbered.
+     * last: the digest of the version before, which comes back when the geometry is still the same.
+     */
     async build(
         key: string,
         files: Record<string, string>,
         overrides: Record<string, unknown>,
         profile: PrinterProfile,
-        preview = false,
+        { preview = false, rebuilds, last }: { preview?: boolean; rebuilds?: string; last?: string } = {},
     ): Promise<WorkerBuildResult> {
-        const raw = await this.run(key, "build", { files, overrides, profile, preview }, config.buildTimeoutMs);
+        const raw = await this.run(key, "build", { files, overrides, profile, preview, rebuilds, last }, config.buildTimeoutMs);
         return WorkerBuildResultSchema.parse(raw);
     }
 
