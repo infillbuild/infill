@@ -22,7 +22,7 @@ class BuiltPart:
     material: str | None = None
     where: tuple[str, int] | None = None
     kind: str = "printed"  # "reference" (infill.ReferencePart): in the assembly and its checks, never printed
-    digest: str = ""  # of its exact geometry (build.geometry_digest fills it in)
+    digest: str | None = None  # of its exact geometry (build.geometry_digest fills it in); read it through reuse.geometry
 
     @property
     def printed(self) -> bool:

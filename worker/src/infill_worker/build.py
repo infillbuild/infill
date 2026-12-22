@@ -30,7 +30,7 @@ from infill_worker.design import BuiltPart, Design, DesignError, from_model
 from infill_worker.entities import describe, match
 from infill_worker.plates import layout
 from infill_worker.printability import PartReport, check_printing, matrix, print_location
-from infill_worker.reuse import Reuse
+from infill_worker.reuse import Reuse, geometry
 from infill_worker.tessellate import tessellate_part
 
 ENTRY = "model.py"
@@ -133,7 +133,7 @@ def run_build(files: dict[str, str], overrides: dict[str, Any], profile: dict[st
     prof_key = json.dumps(profile, sort_keys=True)
     stage("parts")
     for p in design.parts:
-        summary = {"kind": p.kind, **reuse.get(("summary", p.digest), lambda: summarize(p)), "name": p.name}
+        summary = {"kind": p.kind, **reuse.get(("summary", geometry(p)), lambda: summarize(p)), "name": p.name}
         if p.where:
             file, line = p.where
             source = next((f for f in sorted(files, key=len, reverse=True) if file.endswith("/" + f)), None)
@@ -145,7 +145,7 @@ def run_build(files: dict[str, str], overrides: dict[str, Any], profile: dict[st
             mesh, faces = tessellate_part(p.name, p.color, p.shape)
             return mesh
 
-        mesh = {**reuse.get(("mesh", p.digest), tessellate), "name": p.name, "color": p.color}
+        mesh = {**reuse.get(("mesh", geometry(p)), tessellate), "name": p.name, "color": p.color}
         meshes.append(mesh)
         count = sum(1 for i in design.instances if i.part is p)
         if not p.printed:
@@ -163,7 +163,7 @@ def run_build(files: dict[str, str], overrides: dict[str, Any], profile: dict[st
             return check_printing(p, faces or [], prof, count, preview=preview)
 
         # Its messages name the part.
-        report = reuse.get(("printing", p.digest, p.name, p.print_down, p.material, p.spares, count, prof_key, preview), printing)
+        report = reuse.get(("printing", geometry(p), p.name, p.print_down, p.material, p.spares, count, prof_key, preview), printing)
         summary.update(report.fields)
         warnings.extend(report.warnings)
         problems.extend(report.problems)

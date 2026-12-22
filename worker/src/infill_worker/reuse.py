@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable, Hashable
 from typing import Any
 
-from infill_worker.design import BuiltInstance
+from infill_worker.design import BuiltInstance, BuiltPart
 from infill_worker.printability import matrix
 
 _MISSING = object()
@@ -34,6 +34,13 @@ class Reuse:
         return value
 
 
+def geometry(p: BuiltPart) -> Hashable:
+    """What a part is, whatever it's called. build123d measures the same solid by its class (a Compound adds up what's in it)."""
+    if not p.digest:  # every part would get the results of the first
+        raise RuntimeError(f"{p.name} has no digest")
+    return type(p.shape).__name__, p.digest
+
+
 def pose(a: BuiltInstance, b: BuiltInstance) -> Hashable:
     """Two instances' geometry and where b sits seen from a: the same for every pair that fits together the same way."""
-    return a.part.digest, b.part.digest, tuple(matrix(a.location.inverse() * b.location))
+    return geometry(a.part), geometry(b.part), tuple(matrix(a.location.inverse() * b.location))
