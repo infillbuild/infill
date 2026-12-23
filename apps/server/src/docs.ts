@@ -267,6 +267,11 @@ First layer
 - Chamfer bottom edges 0.3–0.5 mm against elephant's foot (don't fillet edges on the plate).
 - Avoid tiny contact areas on the plate; add a brim-friendly flat base for tall thin parts.
 
+Print settings (set_print_settings; they go into the Bambu Studio file)
+- quality "standard" is right for most parts. "fine" (0.12 mm layers) for thin details, text, small round features and visible curved tops. "strong" (6 walls, 25% infill) for hooks, brackets and other parts that carry load.
+- wall_type "arachne" for walls and details that aren't a multiple of 0.4 mm. brim for tall or narrow parts.
+- Leave everything else out, and apply what you'd recommend rather than only writing it in your answer.
+
 Assembly
 - Leave tool access to screws (screwdriver shaft ≈ 5–6 mm).
 - Split parts that don't fit the build volume; add pins/dowels with "snug" clearance for alignment, and declare the joints.

@@ -28,6 +28,8 @@ export interface Database {
         /** The printer and material the project builds for, by id. */
         printer: string;
         material: string;
+        /** How it prints, as JSON (PrintSettings). */
+        print_settings: Generated<string>;
     };
     files: { project_id: string; path: string; content: string };
     /** A successful build: the file snapshot, the overrides and the build result as JSON. */
@@ -336,6 +338,14 @@ export const migrations = (blobs: BlobStore): Record<string, Migration> => ({
                     .execute();
                 await trx.schema.alterTable("changes").addColumn("to_user_id", "text").execute();
             });
+        },
+    },
+    "0010_print_settings": {
+        async up(db: Kysely<any>) {
+            await db.schema
+                .alterTable("projects")
+                .addColumn("print_settings", "text", (c) => c.notNull().defaultTo('{"quality":"standard"}'))
+                .execute();
         },
     },
 });

@@ -22,6 +22,7 @@ import { toast } from "sonner";
 import { canEdit, downloadUrl, versionQuery, meshQuery, projectQuery, useOpenInSlicer, useRevert } from "@/api/projects";
 import { FloatingBar, FloatingBarSeparator, ToolButton } from "@/components/floating-bar";
 import { ComparisonBar, ComparisonModes, ComparisonLegend, useComparison, type Pair } from "./Comparison";
+import { ProjectPrinterDialog, useDialog } from "@/features/profile/PrinterPicker";
 import { CodeDock } from "./editor/CodeDock";
 import { Panel } from "@/components/panel";
 import { Placeholder } from "@/components/Placeholder";
@@ -112,6 +113,7 @@ function WorkbenchView({ pair, onCompare, projectId, seq, tab, link, onTabChange
     const params = usePreview(projectId);
     const revert = useRevert(projectId, project.revision);
     const openInSlicer = useOpenInSlicer(projectId);
+    const printerDialog = useDialog();
     const stage = useRef<ViewportApi>(null);
     const priorVersion = useRef(project.latestVersion);
     const notifyBuild = useEffectEvent((to: number) => {
@@ -495,18 +497,21 @@ function WorkbenchView({ pair, onCompare, projectId, seq, tab, link, onTabChange
                             now,
                         }}
                     />
-                    {/* Nothing leaves a model of only reference parts. */}
-                    {(pickTarget || review?.data) && shownVersion && printed.length > 0 && (
+                    {(pickTarget || review?.data) && shownVersion && (
                         <ExportFooter
+                            project={project}
+                            version={shownVersion}
                             plateLabel={`${pair ? "After · " : ""}v${version} · ${plateCount ? "Plate " + plate + " of " + plateCount : "Assembly"}`}
                             onOpenInSlicer={sendToSlicer}
                             opening={openInSlicer.isPending}
                             downloads={downloads}
                             tooBig={printed.filter((p) => !p.fitsBuildVolume).map((p) => p.name)}
+                            onChangePrinter={printerDialog.show}
                         />
                     )}
                 </Panel>
             </div>
+            {editable && <ProjectPrinterDialog key={printerDialog.nth} project={project} open={printerDialog.open} onClose={printerDialog.close} />}
             {codeMounted && (
                 <CodeDock visible={codeOpen && !panelsHidden} historical={!!viewingSeq && !pair}>
                     <Suspense fallback={<p className="px-4 py-6 text-xs text-muted-foreground">Loading editor…</p>}>

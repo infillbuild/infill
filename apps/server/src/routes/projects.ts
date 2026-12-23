@@ -12,6 +12,7 @@ import {
     LinkRecordSchema,
     MeshPayloadSchema,
     PreviewReplySchema,
+    PrintSettingsSchema,
     ProfileReplySchema,
     ProjectDetailSchema,
     MemberRoleSchema,
@@ -107,13 +108,14 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
         {
             schema: {
                 tags,
-                summary: "Pick the printer and material the project builds for; it is rebuilt for them",
-                body: z.object({ printerId: z.string(), materialId: z.string() }),
+                summary: "Pick the printer, material and print settings the project builds for (without print it keeps its settings); it is rebuilt for them",
+                body: z.object({ printerId: z.string(), materialId: z.string(), print: PrintSettingsSchema.optional() }),
                 response: replies({ 200: ProfileReplySchema }),
             },
         },
         async (req) => {
-            const { profile, changed } = await workspace.setProjectProfile(req.user, req.project.id, req.body.printerId, req.body.materialId);
+            const { printerId, materialId, print } = req.body;
+            const { profile, changed } = await workspace.setProjectProfile(req.user, req.project.id, printerId, materialId, print);
             // Its plates and clearances depend on the printer and material. The build reports through events.
             if (changed) workspace.rebuildForProfile(req.user, req.project.id).catch((err) => req.log.warn({ err }, "rebuild for the new printer failed"));
             return { profile };
