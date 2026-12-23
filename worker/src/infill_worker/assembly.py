@@ -18,12 +18,14 @@ FIXED = ("press", "snug", "glue", "screw")  # parts joined this way move togethe
 FIT_TOLERANCE = 0.03  # mm: a measured gap within this of infill.clearance(kind) passes
 FIT_ROOM = 0.1  # mm: a gap wider than the fit by at least this is room left on purpose (the end of a slot); in between, it's a mistake
 MAX_SQUEEZE = 0.2  # mm per side: a press joint may overlap this deep (crush ribs, a pin over the size of its hole)
+LENGTHWISE = 3  # a press fit may have room at the ends of a part this many times longer than it is where it grips
 CONTACT = 0.01  # mm: closer than this counts as touching
 NEAR = 0.05  # mm: touching without a joint is reported below this (well under the 0.3 mm loose clearance)
 MAX_FIT_GAP = 1.0  # mm: gaps up to this between facing surfaces are candidates for a fit
 MIN_OVERLAP = 0.001  # mm³
 DIGITS = 6  # measurements are rounded first: their last digits depend on where in the assembly the parts are
 HINGE_STEP = 5  # degrees
+NO_FIT = " (inconclusive: no round or flat fit found to judge)"
 
 
 @dataclass
@@ -61,8 +63,15 @@ def check_assembly(design: Design, profile: Any, *, preview: bool, reuse: Reuse 
     pressed = {frozenset((id(j.a), id(j.b))) for j in design.joints if j.kind == "press"}
     uncertain: set[frozenset[int]] = set()
     overlap: dict[frozenset[int], float] = {}
-    squeeze: dict[frozenset[int], float] = {}
+    presses: dict[frozenset[int], dict[str, Any]] = {}
     surfaces = {k: _Surfaces(shape) for k, shape in shapes.items()}
+
+    def press_of(a: BuiltInstance, b: BuiltInstance) -> dict[str, Any]:
+        expected = float(profile.clearances.get("press", 0.0))
+        return _placed(
+            reuse, ("press", expected), a, b, lambda: _press(shapes[id(a)], shapes[id(b)], surfaces[id(a)], surfaces[id(b)], expected), lambda r: r["ok"]
+        )
+
     for x in range(len(insts)):
         for y in range(x + 1, len(insts)):
             a, b = insts[x], insts[y]
@@ -79,13 +88,22 @@ def check_assembly(design: Design, profile: Any, *, preview: bool, reuse: Reuse 
             if vol <= MIN_OVERLAP:
                 continue
             pair = frozenset((id(a), id(b)))
+            why = None
             if pair in pressed:
-                depth = reuse.get(("squeeze", pose(a, b)), lambda: _squeeze(shapes[id(a)], shapes[id(b)], surfaces[id(a)], surfaces[id(b)]))
-                if depth is not None and depth <= MAX_SQUEEZE + FIT_TOLERANCE:
-                    squeeze[pair] = depth
+                try:
+                    press = press_of(a, b)
+                except Exception:
+                    uncertain.add(pair)
+                    report.warnings.append(f"{a.name} and {b.name}: press fit check inconclusive (their overlap couldn't be measured)")
+                    continue
+                presses[pair] = press
+                why = press.get("overlaps")
+                if not why:
                     continue
             overlap[pair] = vol
-            if a.part.reference == b.part.reference:
+            if why:
+                pass
+            elif a.part.reference == b.part.reference:
                 why = "Printed parts can't occupy the same space." if not a.part.reference else "Reference parts can't occupy the same space."
             else:
                 ref, printed = (a, b) if a.part.reference else (b, a)
@@ -98,7 +116,7 @@ def check_assembly(design: Design, profile: Any, *, preview: bool, reuse: Reuse 
             if frozenset((id(j.a), id(j.b))) in uncertain:
                 raise ValueError("overlap check failed")
             def check() -> dict[str, Any]:
-                return _joint(j, design, shapes, boxes, surfaces, overlap, squeeze, profile)
+                return _joint(j, design, shapes, boxes, surfaces, overlap, presses, profile)
 
             if j.kind == "hinge" or frozenset((id(j.a), id(j.b))) in overlap:
                 info = check()  # a hinge's sweep goes past every other part
@@ -149,25 +167,33 @@ def _placed(reuse: Reuse, what: Any, a: BuiltInstance, b: BuiltInstance, measure
     return result if place == at or fine(result) else measure()
 
 
-def _joint(j: BuiltJoint, design: Design, shapes: dict[int, Any], boxes: dict[int, Any], surfaces: dict[int, _Surfaces], overlap: dict[frozenset[int], float], squeeze: dict[frozenset[int], float], profile: Any) -> dict[str, Any]:
+def _joint(j: BuiltJoint, design: Design, shapes: dict[int, Any], boxes: dict[int, Any], surfaces: dict[int, _Surfaces], overlap: dict[frozenset[int], float], presses: dict[frozenset[int], dict[str, Any]], profile: Any) -> dict[str, Any]:
     sa, sb = shapes[id(j.a)], shapes[id(j.b)]
     fa, fb = surfaces[id(j.a)], surfaces[id(j.b)]
     gap = round(round(float(sa.distance_to(sb)), DIGITS), 3)
     info: dict[str, Any] = {"a": j.a.name, "b": j.b.name, "kind": j.kind, "gap": gap, "ok": True}
-    vol = overlap.get(frozenset((id(j.a), id(j.b))), 0.0)
+    pair = frozenset((id(j.a), id(j.b)))
+    press = presses.get(pair)
+    vol = overlap.get(pair, 0.0)
     if vol > MIN_OVERLAP:
-        info.update(ok=False, overlap=round(vol, 3), state=f"the parts overlap by {vol:.3f} mm³")
+        why = f". {press['overlaps']}" if j.kind == "press" and press else ""
+        info.update(ok=False, overlap=round(vol, 3), state=f"the parts overlap by {vol:.3f} mm³{why}")
         return info
 
-    if j.kind == "press" and (depth := squeeze.get(frozenset((id(j.a), id(j.b))))) is not None:
-        info.update(squeeze=round(depth, 3), state=f"pressed together, squeezed up to {depth:.2f} mm per side ✓ (at most {MAX_SQUEEZE:.2f})")
+    if j.kind == "press":
+        press = press or _press(sa, sb, fa, fb, float(profile.clearances.get("press", 0.0)), apart=True)
+        if press.get("verdict") == "inconclusive":
+            press = {**press, "state": ("touching" if gap < CONTACT else f"gap {gap} mm") + press["state"]}
+        info.update(press)
         return info
 
     if j.kind in FITS:
         expected = float(profile.clearances.get(j.kind, 0.0))
-        advice = (
-            f'Size it with infill.clearance("{j.kind}"), or leave at least {expected + FIT_ROOM:.2f} mm where the parts aren\'t meant to fit.'
-        )
+
+        def advice(fits_elsewhere: bool) -> str:
+            room = f" or leave at least {expected + FIT_ROOM:.2f} mm where the parts aren't meant to fit" if fits_elsewhere else ""
+            return f'Size it with infill.clearance("{j.kind}"){"," if room else ""}{room}.'
+
         radial = _radial_gaps(fa, fb)
         if radial:
             tightest, d = min(radial)
@@ -177,7 +203,7 @@ def _joint(j: BuiltJoint, design: Design, shapes: dict[int, Any], boxes: dict[in
             info["radialGap"] = round(tightest, 3)
             info["ok"] = not off
             info["state"] = (
-                f"radial gap {off[0][0]:.2f} mm at ⌀{off[0][1]:.1f}, but {j.kind} expects {expected:.2f}. {advice}"
+                f"radial gap {off[0][0]:.2f} mm at ⌀{off[0][1]:.1f}, but {j.kind} expects {expected:.2f}. {advice(any(_verdict(g, expected) == 'fit' for g, _ in radial))}"
                 if off
                 else f"radial gap {tightest:.2f} mm at ⌀{d:.1f} ({j.kind} expects {expected:.2f} ✓)"
             )
@@ -191,10 +217,10 @@ def _joint(j: BuiltJoint, design: Design, shapes: dict[int, Any], boxes: dict[in
                 room = f", {flat.room:.2f} mm room elsewhere" if flat.room is not None else ""
                 info["state"] = f"flat gap {flat.gap:.2f} mm ({j.kind} expects {expected:.2f} ✓){room}{rest}"
             else:
-                info["state"] = f"flat gap {flat.gap:.2f} mm per side {_along(flat.normal)}, but {j.kind} expects {expected:.2f}{rest}. {advice}"
+                info["state"] = f"flat gap {flat.gap:.2f} mm per side {_along(flat.normal)}, but {j.kind} expects {expected:.2f}{rest}. {advice(flat.fits)}"
             return info
         info.update(ok=False, verdict="inconclusive")
-        info["state"] = ("touching" if gap < CONTACT else f"gap {gap} mm") + " (inconclusive: no round or flat fit found to judge)"
+        info["state"] = ("touching" if gap < CONTACT else f"gap {gap} mm") + NO_FIT
         return info
 
     if j.kind in ("rest", "glue"):
@@ -389,7 +415,7 @@ class _Surfaces:
 
 
 def _coaxial_pairs(a: _Surfaces, b: _Surfaces):
-    """Pairs of a pin (convex) and a hole (concave) on the same axis that overlap along it: (gap, radius, overlap length, span)."""
+    """Pairs of a pin (convex) and a hole (concave) on the same axis that overlap along it: (gap, pin, overlap length, span)."""
     from OCP.gp import gp_Vec
 
     for ca in a.cylinders:
@@ -409,7 +435,7 @@ def _coaxial_pairs(a: _Surfaces, b: _Surfaces):
             if length <= 0.1:
                 continue
             pin, hole = (cy, ca) if ca.concave else (ca, cy)
-            yield round(hole.radius - pin.radius, DIGITS), pin.radius, length, min(ca.span, cy.span)
+            yield round(hole.radius - pin.radius, DIGITS), pin, length, min(ca.span, cy.span)
 
 
 def _verdict(gap: float, expected: float) -> str:
@@ -420,23 +446,24 @@ def _verdict(gap: float, expected: float) -> str:
 
 def _radial_gaps(a: _Surfaces, b: _Surfaces) -> list[tuple[float, float]]:
     """(gap, pin diameter) of every pin in a hole on the same axis."""
-    return [(max(g, 0.0), 2 * r) for g, r, _, _ in _coaxial_pairs(a, b) if -1e-6 <= g < MAX_FIT_GAP]
+    return [(max(g, 0.0), 2 * pin.radius) for g, pin, _, _ in _coaxial_pairs(a, b) if -1e-6 <= g < MAX_FIT_GAP]
 
 
-def _facing_planes(a: _Surfaces, b: _Surfaces) -> list[tuple[float, float, tuple[float, float, float]]]:
-    """(gap, overlap area, a's normal) for planar faces of a and b that face each other within MAX_FIT_GAP."""
-    out: list[tuple[float, float, tuple[float, float, float]]] = []
+def _facing_planes(a: _Surfaces, b: _Surfaces, deepest: float = 0.0) -> list[tuple[float, float, _Plane]]:
+    """(gap, overlap area, a's face) for planar faces of a and b that face each other within MAX_FIT_GAP. With deepest,
+    also those that far into each other, whose gap is below 0."""
+    out: list[tuple[float, float, _Plane]] = []
     for pa in a.planes:
         nx, ny, nz = pa.normal
         for pb in b.planes:
             if nx * pb.normal[0] + ny * pb.normal[1] + nz * pb.normal[2] > -0.9999:
                 continue
             g = round((pb.center[0] - pa.center[0]) * nx + (pb.center[1] - pa.center[1]) * ny + (pb.center[2] - pa.center[2]) * nz, DIGITS)
-            if g < -CONTACT or g > MAX_FIT_GAP or not _boxes_near(pa.box, pb.box, MAX_FIT_GAP):
+            if g < -max(CONTACT, deepest) or g > MAX_FIT_GAP or not _boxes_near(pa.box, pb.box, MAX_FIT_GAP):
                 continue
             area = round(_common_area(pa.face, pb.face.translate((-g * nx, -g * ny, -g * nz))), DIGITS)
             if area > 0.5:
-                out.append((max(g, 0.0), area, pa.normal))
+                out.append((g if deepest else max(g, 0.0), area, pa))
     return out
 
 
@@ -461,6 +488,7 @@ class _FlatFit:
     normal: tuple[float, float, float]
     contact: float  # mm² of resting contact
     room: float | None = None  # the smallest gap left wide on purpose
+    fits: bool = True  # whether it fits in some direction
 
 
 def _flat_fit(a: _Surfaces, b: _Surfaces, expected: float) -> _FlatFit | None:
@@ -472,11 +500,12 @@ def _flat_fit(a: _Surfaces, b: _Surfaces, expected: float) -> _FlatFit | None:
     """
     axes: list[tuple[tuple[float, float, float], list[float], list[float]]] = []  # normal, gaps along it, gaps against it
     contact = 0.0
-    for g, area, n in _facing_planes(a, b):
+    for g, area, face in _facing_planes(a, b):
+        n = face.normal
         if g < CONTACT:
             g, contact = 0.0, contact + area
         for axis, along, against in axes:
-            dot = sum(p * q for p, q in zip(axis, n))
+            dot = _dot(axis, n)
             if abs(dot) > 0.9999:
                 (along if dot > 0 else against).append(g)
                 break
@@ -499,48 +528,262 @@ def _flat_fit(a: _Surfaces, b: _Surfaces, expected: float) -> _FlatFit | None:
     by = {v: sorted((g, n) for w, g, n in judged if w == v) for v in ("off", "fit", "room")}
     bad = by["off"] or ([] if by["fit"] else by["room"])
     if bad:
-        return _FlatFit(False, *bad[0], contact)
+        return _FlatFit(False, *bad[0], contact, fits=bool(by["fit"]))
     return _FlatFit(True, *by["fit"][0], contact, by["room"][0][0] if by["room"] else None)
 
 
 def _along(n: tuple[float, float, float]) -> str:
     """The direction of a gap in the assembly, in words."""
     for name, c in zip("XYZ", n):
-        if abs(c) > 0.9999:
+        if abs(c) > 0.995:
             return f"along {name}"
     return f"along ({', '.join(_n(c) for c in n)})"
 
 
-def _squeeze(a: Any, b: Any, fa: _Surfaces, fb: _Surfaces) -> float | None:
-    """How deep a press fit's parts sit in each other, per side, or None when they overlap in another way.
+def _press(a: Any, b: Any, fa: _Surfaces, fb: _Surfaces, expected: float, apart: bool = False) -> dict[str, Any]:
+    """Judge a press joint: ok and state, and "overlaps" with the reason when the parts overlap as a press fit may not.
 
-    Every piece of the overlap has to be thin: the tip of a crush rib, or the skin of a tab wider than its slot.
-    A round pin over the size of its hole overlaps in a ring, which is as wide as the pin, so that is read off the radii.
+    A press fit holds by pushing against both sides, so it has to be tight, line to line or squeezed a little, in every
+    direction where one part has the other on both sides. Only the ends of a long part (a strip in a groove) may have
+    room: the friction along its sides holds it. An overlap that nothing pushes back against is a part in the wrong place.
     """
-    from build123d import OrientedBoundBox
+    depth, squeezes = (0.0, []) if apart else _penetration(a, b)
+    pushes = [d for d, _ in squeezes]
+    if depth > MAX_SQUEEZE + FIT_TOLERANCE:
+        why = f"A press fit may overlap by up to {MAX_SQUEEZE:.2f} mm per side. Here it goes deeper than that."
+        return {"ok": False, "state": why, "overlaps": why}
 
-    common = a & b
-    if common is None:
-        return None
-    deepest, rings = 0.0, 0.0
-    for solid in common.solids():
-        thin = min(OrientedBoundBox(solid).size)
-        if thin <= MAX_SQUEEZE + FIT_TOLERANCE:
-            deepest = max(deepest, thin)
+    # Flat faces, per direction: where a has b on both sides, the play per side and how far apart the two sides are.
+    flat: list[_Between] = []
+    touching: list[_Vector] = []
+    contact = 0.0
+    for g, area, face in _facing_planes(fa, fb, deepest=MAX_SQUEEZE + FIT_TOLERANCE):
+        if g < CONTACT:
+            touching.append(face.normal)
+            contact += area
+        for axis in flat:
+            dot = _dot(axis.normal, face.normal)
+            if abs(dot) > 0.9999:
+                (axis.along if dot > 0 else axis.against).append((g, _dot(axis.normal, face.center)))
+                break
         else:
-            rings += solid.volume
-    if rings:
-        round_ = [(-g, r, length, span) for g, r, length, span in _coaxial_pairs(fa, fb) if g < 0]
-        expected = sum(span / 2 * (r**2 - (r - g) ** 2) * length for g, r, length, span in round_)
-        if not round_ or abs(rings - expected) > 0.1 * expected:
-            return None
-        deepest = max(deepest, *(g for g, _, _, _ in round_))
-    return round(deepest, DIGITS)
+            flat.append(_Between(face.normal, [(g, _dot(face.normal, face.center))], []))
+    flat = [axis for axis in flat if axis.along and axis.against]
+
+    # Pins, per axis: how much of the way round the hole goes, and the tightest gap. A shoulder may have more.
+    pins: list[_Pin] = []
+    for g, pin, _, span in _coaxial_pairs(fa, fb):
+        if not -(MAX_SQUEEZE + FIT_TOLERANCE) <= g < MAX_FIT_GAP:
+            continue
+        for known in pins:
+            if known.on_axis_of(pin):
+                known.span += span
+                known.gap, known.radius = min((known.gap, known.radius), (g, pin.radius))
+                break
+        else:
+            pins.append(_Pin(pin, g, pin.radius, span))
+
+    def pushed_back(d: _Vector) -> bool:
+        return (
+            any(_dot(d, other) < -0.1 for other in (*pushes, *touching))
+            or any(abs(_dot(d, axis.normal)) > 0.9 and axis.play <= 0.001 for axis in flat)
+            or any(abs(pin.along(d)) < 0.5 and pin.gap < CONTACT for pin in pins)
+        )
+
+    if stray := next((d for d in pushes if not pushed_back(d)), None):
+        why = (
+            f"A press fit may overlap a little where both sides push, but the overlap {_along(stray)} has nothing tight opposite it. "
+            "Move the part so they only touch there, or size the other side to press back."
+        )
+        return {"ok": False, "state": why, "overlaps": why}
+
+    rest = f", resting contact {contact:.0f} mm²" if contact >= 1 else ""
+    advice = 'Size it with infill.clearance("press"), or add crush ribs.'
+    squeezed = {"squeeze": round(depth, 3)} if depth else {}
+    pressed = f"pressed together, squeezed up to {depth:.2f} mm per side ✓ (at most {MAX_SQUEEZE:.2f})"
+
+    # Round. An arc of half a turn or less (the rounded corner of a square peg) isn't a fit of its own.
+    around = [pin for pin in pins if pin.span > 1.1 * math.pi]
+    if not flat and not pushes:
+        around = around or pins
+    if around:
+
+        def gripped(pin: _Pin) -> bool:
+            # Ribs on a pin squeeze where the pin itself has room.
+            return pin.gap <= expected + FIT_TOLERANCE or any(abs(pin.along(d)) < 0.5 and pin.reaches(at) for d, at in squeezes)
+
+        worst = max(around, key=lambda pin: (not gripped(pin), pin.gap))
+        info = {**squeezed, "radialGap": round(max(worst.gap, 0.0), 3)}
+        size = f"radial gap {max(worst.gap, 0.0):.2f} mm at ⌀{2 * worst.radius:.1f}"
+        if not gripped(worst):
+            return {**info, "ok": False, "state": f"{size}, but press expects at most {expected:.2f}. {advice}"}
+        return {**info, "ok": True, "state": pressed if depth else f"{size} (press expects at most {expected:.2f} ✓)"}
+
+    # Flat.
+    def tight(axis: _Between) -> bool:
+        # Ribs can be too small, or too round, to show up as facing faces.
+        both = all(any(_dot(d, axis.normal) * side > 0.9 for d in pushes) for side in (1, -1))
+        return both or axis.play <= expected + FIT_TOLERANCE
+
+    grips = [axis for axis in flat if tight(axis)]
+    loose = sorted((axis for axis in flat if not tight(axis)), key=lambda axis: axis.play)
+    grip = min((axis.width for axis in grips), default=math.inf)
+    off = [axis for axis in loose if axis.play < expected + FIT_ROOM or axis.width < LENGTHWISE * grip]
+    if off:
+        play = off[0].play
+        state = f"flat gap {play:.2f} mm per side {_along(off[0].normal)}, but press expects at most {expected:.2f}{rest}. {advice}"
+        if grips:
+            state += f" Only the ends of a part at least {LENGTHWISE} times longer than it is where it grips may have room."
+        return {**squeezed, "ok": False, "flatGap": round(play, 3), "state": state}
+    if not grips and not pushes:
+        return {"ok": False, "verdict": "inconclusive", "state": NO_FIT}
+    room = f", {loose[0].play:.2f} mm room {_along(loose[0].normal)}" if loose else ""
+    if depth:
+        return {**squeezed, "ok": True, "state": f"{pressed}{room}"}
+    play = max(max(axis.play for axis in grips), 0.0)
+    return {"ok": True, "flatGap": round(play, 3), "state": f"flat gap {play:.2f} mm (press expects at most {expected:.2f} ✓){room}{rest}"}
+
+
+_Vector = tuple[float, float, float]
+
+
+@dataclass
+class _Between:
+    """A direction in which one part has the other on both sides: (gap, position along it) of the faces on each."""
+
+    normal: _Vector
+    along: list[tuple[float, float]]
+    against: list[tuple[float, float]]
+
+    @property
+    def play(self) -> float:
+        """Per side, wherever between the two the part sits; below 0 when it's squeezed."""
+        return round((min(self.along)[0] + min(self.against)[0]) / 2, DIGITS)
+
+    @property
+    def width(self) -> float:
+        return abs(min(self.along)[1] - min(self.against)[1])
+
+
+@dataclass
+class _Pin:
+    cylinder: Cylinder
+    gap: float
+    radius: float
+    span: float
+
+    def along(self, d: _Vector) -> float:
+        c = self.cylinder.direction
+        return _dot(d, (c.X(), c.Y(), c.Z()))
+
+    def reaches(self, p: _Vector) -> bool:
+        """Whether a point is at the wall of this pin's hole."""
+        from OCP.gp import gp_Pnt, gp_Vec
+
+        off = gp_Vec(self.cylinder.origin, gp_Pnt(*p)).Crossed(gp_Vec(self.cylinder.direction)).Magnitude()
+        return abs(off - self.radius - self.gap) <= MAX_SQUEEZE + FIT_TOLERANCE
+
+    def on_axis_of(self, other: Cylinder) -> bool:
+        from OCP.gp import gp_Vec
+
+        mine = gp_Vec(self.cylinder.direction)
+        return abs(self.cylinder.direction.Dot(other.direction)) > 0.9999 and gp_Vec(self.cylinder.origin, other.origin).Crossed(mine).Magnitude() < 0.02
+
+
+def _penetration(a: Any, b: Any) -> tuple[float, list[tuple[_Vector, _Vector]]]:
+    """How deep two overlapping shapes sit in each other, and where a pushes into b: (direction, point).
+
+    The overlap is bounded by a's surface where it is inside b, and by b's where it is inside a. From points on one, the
+    way to the nearest point of the other is how far that spot would have to give, whatever the shape: a rib's tip, the
+    skin all round a square peg, a tapered pin. Only a way that goes roughly where the surface faces is a push: near the
+    rim of a hole, the nearest point is on the rim, sideways.
+    """
+    from build123d import GeomType
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+    from OCP.gp import gp_Pnt
+
+    reach = MAX_SQUEEZE + 2 * FIT_TOLERANCE
+
+    def boxed(faces: list[Any]) -> list[tuple[Any, _Vector, _Vector]]:
+        out = []
+        for f in faces:
+            bb = f.bounding_box(optimal=False)  # only to skip faces out of reach
+            out.append((f, (bb.min.X, bb.min.Y, bb.min.Z), (bb.max.X, bb.max.Y, bb.max.Z)))
+        return out
+
+    def nearest(p: _Vector, faces: list[tuple[Any, _Vector, _Vector]], within: float = reach) -> tuple[float, _Vector]:
+        """The distance to the closest of the faces and the point on it, or infinity when none is within reach."""
+        best, at = math.inf, p
+        vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*p)).Vertex()
+        for f, lo, hi in faces:
+            if any(p[k] < lo[k] - within or p[k] > hi[k] + within for k in range(3)):
+                continue
+            found = BRepExtrema_DistShapeShape(vertex, f.wrapped)
+            if not found.IsDone() or not found.NbSolution():
+                raise ValueError("distance failed")
+            if found.Value() < best:
+                q = found.PointOnShape2(1)
+                best, at = found.Value(), (q.X(), q.Y(), q.Z())
+        return best, at
+
+    skin_a, skin_b = boxed(a.faces()), boxed(b.faces())
+    from_a: list[tuple[Any, list[_Vector]]] = []
+    from_b: list[tuple[Any, list[_Vector]]] = []
+    for itself in ([f] for f in boxed((a & b).faces())):
+        face = itself[0][0]
+        # The triangles of a curved face cut across its curve, so their points are moved onto it.
+        points = _points_in(face)
+        if face.geom_type != GeomType.PLANE:
+            points = [nearest(p, itself)[1] for p in points]
+        on_a, on_b = nearest(points[0], skin_a, 1e-3)[0] < 1e-4, nearest(points[0], skin_b, 1e-3)[0] < 1e-4
+        if on_a and not on_b:
+            from_a.append((face, points))  # its normal points into b
+        elif on_b and not on_a:
+            from_b.append((face, points))
+    if not from_a or not from_b:
+        return math.inf, []
+
+    deepest = 0.0
+    pushes: dict[Any, tuple[_Vector, _Vector]] = {}
+    for own, other, sign in ((from_a, from_b, 1), (from_b, from_a, -1)):
+        target = boxed([face for face, _ in other])
+        for face, p in ((face, p) for face, points in own for p in points):
+            d, q = nearest(p, target)
+            deepest = max(deepest, d)
+            if deepest > MAX_SQUEEZE + FIT_TOLERANCE:
+                return math.inf, []
+            if d <= 0.001:
+                continue
+            way = tuple((x - y) / d for x, y in zip(p, q))
+            n = face.normal_at(p)
+            if _dot(way, (n.X, n.Y, n.Z)) > 0.2:  # type: ignore[arg-type]
+                push = tuple(sign * v for v in way)
+                pushes.setdefault((tuple(round(v, 1) for v in push), tuple(round(v) for v in p)), (push, p))  # type: ignore[arg-type]
+    if deepest > 0.001 and not pushes:
+        return math.inf, []
+    return round(deepest, DIGITS), list(pushes.values())
+
+
+def _points_in(face: Any) -> list[_Vector]:
+    """Points spread over a face, just inside its edges."""
+    vertices, triangles = face.tessellate(0.05, 0.5)
+    out: list[_Vector] = []
+    for t in triangles:
+        corners = [(vertices[i].X, vertices[i].Y, vertices[i].Z) for i in t]
+        middle = tuple(sum(c[k] for c in corners) / 3 for k in range(3))
+        out.append(middle)  # type: ignore[arg-type]
+        out += [tuple(m + 0.9 * (c - m) for c, m in zip(corner, middle)) for corner in corners]  # type: ignore[misc]
+    return out
+
+
+def _dot(p: _Vector, q: _Vector) -> float:
+    return p[0] * q[0] + p[1] * q[1] + p[2] * q[2]
 
 
 def _contact_area(a: _Surfaces, b: _Surfaces) -> float:
     flat = sum(area for g, area, _ in _facing_planes(a, b) if g < CONTACT)
-    round_ = sum(r * span * length for g, r, length, span in _coaxial_pairs(a, b) if abs(g) < CONTACT)
+    round_ = sum(pin.radius * span * length for g, pin, length, span in _coaxial_pairs(a, b) if abs(g) < CONTACT)
     return flat + round_
 
 

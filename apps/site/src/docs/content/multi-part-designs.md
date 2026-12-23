@@ -25,7 +25,7 @@ A joint says how two parts meet. Tell your agent which kind you want in plain wo
 
 On every build, each joint gets a verdict in the build report and in the project:
 
-- **Fit.** The gap between the parts is compared with what the joint kind needs on your printer and material, in every direction. A press fit may overlap slightly, so that it grips.
+- **Fit.** The gap between the parts is compared with what the joint kind needs on your printer and material, for round pins and in each direction where flat walls face each other on both sides. A press fit has to be tight on all of those sides, apart from the ends of a long part, and may overlap slightly so that it grips. Sloped walls aren't measured.
 - **Contact.** Parts that should touch do, and parts that shouldn't overlap don't.
 - **Hinge sweep.** A hinge is rotated through its range to find where it would collide.
 

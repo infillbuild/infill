@@ -36,6 +36,23 @@ def pin(radius, hole, kind="press", shift=0.0):
     return infill.Assembly("T", [block, p], joints=[infill.Joint(p, block, "{kind}")])'''
 
 
+# A peg in a socket that is closed at the bottom, both given as shapes standing on Z = 0.
+def peg(socket, shape, at="Pos(0, 0, 4)", kind="press"):
+    return f'''    up = (Align.CENTER, Align.CENTER, Align.MIN)
+    ribs = lambda r, angles: [Rot(0, 0, a) * Pos(r, 0, 0) * Cylinder(0.25, 15, align=up) for a in angles]
+    block = infill.Part("Block", Box(40, 40, 10, align=up) - Pos(0, 0, 4) * ({socket}))
+    p = infill.Part("Peg", {at} * ({shape}))
+    return infill.Assembly("T", [block, p], joints=[infill.Joint(p, block, "{kind}")])'''
+
+
+def box(x, y, z=15):
+    return f"Box({x}, {y}, {z}, align=up)"
+
+
+def cyl(r, z=15):
+    return f"Cylinder({r}, {z}, align=up)"
+
+
 class FlatFits(unittest.TestCase):
     def setUp(self):
         build._results = {}
@@ -129,6 +146,76 @@ class PressFits(unittest.TestCase):
         j, problems = self.check(pin(3, 3, shift=1.0))
         self.assertFalse(j["ok"], j["state"])
         self.assertEqual(len(problems), 1)
+
+    def passes(self, body, squeeze=None, clearances=None):
+        j, problems = self.check(body, clearances)
+        self.assertEqual(problems, [])
+        self.assertTrue(j["ok"], j["state"])
+        if squeeze is not None:
+            self.assertAlmostEqual(j["squeeze"], squeeze, places=2)
+        return j["state"]
+
+    def fails(self, body, says, problems=0, clearances=None):
+        j, found = self.check(body, clearances)
+        self.assertFalse(j["ok"], j["state"])
+        self.assertIn(says, j["state"])
+        self.assertEqual(len(found), problems)
+        return j["state"]
+
+    def test_an_overlap_with_nothing_opposite_is_a_misplaced_part(self):
+        nothing = "has nothing tight opposite it"
+        self.fails(peg(cyl(5.5), cyl(5), "Pos(0, 0, 3.8)"), nothing, problems=1)  # a loose pin sunk into the floor
+        self.fails(peg(box(0.1, 0.1), box(10, 10), "Pos(0, 0, 9.85)"), nothing, problems=1)  # a block sunk into a plate
+        self.fails(peg(box(30.6, 2.3), box(30, 2) + " + Pos(0, 1.1, 0) * " + box(0.8, 0.3)), nothing, problems=1)  # one rib
+        self.fails(peg(cyl(5.1), cyl(5), "Pos(0.2, 0, 4)"), nothing, problems=1)  # a loose pin pushed into the wall
+
+    def test_a_rib_may_push_against_a_wall_the_part_rests_on(self):
+        self.passes(peg(box(30.6, 2.1), f"Pos(0, -0.05, 0) * {box(30, 2)} + Pos(0, 1, 0) * {box(0.8, 0.3)}"), 0.1)
+
+    def test_one_tight_direction_does_not_hide_a_loose_one(self):
+        for width in (0.1, 0.2, 0.5):
+            self.fails(tab("press", width, 0), f"flat gap {width:.2f} mm per side along Y")
+            self.fails(tab("press", width, -0.05), f"flat gap {width:.2f} mm per side along Y")
+        self.passes(tab("press", 0, 0))
+        self.passes(tab("press", 0, -0.05), 0.05)
+
+    def test_oversized_pegs_of_any_shape(self):
+        for over in (0.01, 0.05, 0.2):
+            self.passes(peg(box(10, 10), box(10 + 2 * over, 10 + 2 * over)), over)
+        for hole, shape in (
+            ("extrude(RegularPolygon(6, 6), 15)", "extrude(RegularPolygon(6.06, 6), 15)"),
+            ("extrude(SlotOverall(20, 8), 15)", "extrude(SlotOverall(20.1, 8.1), 15)"),
+            ("extrude(RectangleRounded(10, 10, 2), 15)", "extrude(RectangleRounded(10.1, 10.1, 2.05), 15)"),
+            (box(30, 2), box(30.1, 2.1)),
+            (cyl(5), "Cone(4.95, 5.15, 15, align=up)"),
+        ):
+            self.passes(peg(hole, shape))
+        self.fails(peg(box(10, 10), box(10.8, 10.8)), "goes deeper than that", problems=1)
+
+    def test_a_tilted_peg_reads_the_same(self):
+        body = peg(box(10, 10), box(10.1, 10.1)).replace("[block, p]", "[b := block.at(T), q := p.at(T)]").replace("Joint(p, block", "Joint(q, b")
+        self.passes("    T = Rot(20, 35, 50)\n" + body, 0.05)
+
+    def test_ribs_grip_only_where_they_are(self):
+        self.passes(peg(cyl(5.15), f"{cyl(5)} + ribs(5, (0, 120, 240))"), 0.1)
+        self.passes(peg(box(10.3, 10.3), f"{box(10, 10)} + ribs(5, (0, 90, 180, 270))"), 0.1)
+        self.fails(peg(box(10.3, 10.3), f"{box(10, 10)} + ribs(5, (0, 180))"), "per side along Y")
+        two = " + ".join(f"Pos({x}, 0, 0) * ({{{i}}})" for i, x in enumerate((-10, 10)))
+        ribbed = f"{cyl(3)} + ribs(3, (0, 90, 180, 270))"
+        self.fails(peg(two.format(cyl(3.15), cyl(3.15)), two.format(ribbed, cyl(3)) + f" + Pos(0, 0, 10) * {box(30, 4, 3)}"), "radial gap 0.15 mm")
+        self.passes(peg(two.format(cyl(3.15), cyl(3)), two.format(ribbed, cyl(3)) + f" + Pos(0, 0, 10) * {box(30, 4, 3)}"), 0.1)
+
+    def test_a_press_fit_can_not_be_too_tight_until_it_squeezes_too_much(self):
+        petg = {"press": 0.05, "snug": 0.2, "sliding": 0.25, "loose": 0.35}
+        for gap in (0.05, 0.02, 0, -0.02, -0.1):
+            self.passes(pin(3, 3 + gap), clearances=petg)
+        self.passes(strip(0), clearances=petg)
+        self.fails(pin(3, 3.1), "expects at most 0.05", clearances=petg)
+
+    def test_advice_fits_the_problem(self):
+        self.assertNotIn("leave at least", self.fails(strip(0.1), "add crush ribs"))
+        j, _ = self.check(tab("snug", 0.4, 0.5))
+        self.assertNotIn("leave at least", j["state"])  # it fits nowhere, so more room is no way out
 
     def test_only_press_joints_may_squeeze(self):
         j, problems = self.check(pin(3.1, 3, kind="snug"))
