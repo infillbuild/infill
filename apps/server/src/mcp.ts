@@ -6,10 +6,13 @@ import { z } from "zod";
 import {
     type RequirementReport,
     bambuStudioLink,
+    carriesPrintSettings,
     describeOverrides,
     describePrintSettings,
     describeProcess,
     describeProfile,
+    noPresetFor,
+    profileKey,
     isPrintedPart,
     PrintSettingsSchema,
     printedParts,
@@ -29,7 +32,7 @@ import type { ExportResult } from "./geometry.ts";
 import { oneLine, otherPerson } from "./names.ts";
 import type { AgentRenderer } from "./renderer.ts";
 import type { User } from "./users.ts";
-import { numbered, UserFacingError, type BuildOutcome, type ResolvedLink, type SinceLast, type Workspace } from "./workspace.ts";
+import { numbered, UserFacingError, type BuildOutcome, type PrintSettingsOutcome, type ResolvedLink, type SinceLast, type Workspace } from "./workspace.ts";
 
 type Content = CallToolResult["content"][number];
 
@@ -603,19 +606,9 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
         },
         async ({ project, quality, walls, wall_type, infill, brim }, call) => {
             const p = await call.project(project);
-            const { before, profile, changed, outcome } = await ws.setPrintSettings(user, p.id, { quality, walls, wallType: wall_type, infill, brim });
-            const label = describePrintSettings(profile.print);
-            await ws.activity(user, p.id, "set_print_settings", label);
-            const preset = `${label} → ${describeProcess(profile)} in Bambu Studio, on the ${profile.printer.name}`;
-            if (!changed) return `Print settings are already ${preset}. Nothing changed.`;
-            const lines = [`Print settings: ${preset}. Before: ${describePrintSettings(before.print)}.`];
-            if (!outcome) lines.push("Saved with the project. The next build uses them, and exports take the settings of the version they export.");
-            else if (outcome.version) lines.push(`Rebuilt → v${outcome.version.seq}, which exports with them. ${headline(outcome.result)}`);
-            else
-                lines.push(
-                    `Saved, but the rebuild FAILED, so exports still have the old ones: ${outcome.result.error?.message ?? "no reason given"}. Call build.`,
-                );
-            return lines.join("\n");
+            const done = await ws.setPrintSettings(user, p.id, { quality, walls, wallType: wall_type, infill, brim });
+            await ws.activity(user, p.id, "set_print_settings", describePrintSettings(done.profile.print));
+            return printSettingsText(done);
         },
     );
 
@@ -944,10 +937,49 @@ function notPrintedNote(out: { notPrinted: string[] }): string {
     return out.notPrinted.length ? ` Not exported (reference part${out.notPrinted.length === 1 ? "" : "s"}): ${out.notPrinted.join(", ")}.` : "";
 }
 
+/** What set_print_settings did, from what holds now: which version has which settings, not which were asked for. */
+function printSettingsText({ before, profile, changed, outcome, failure, now, latest }: PrintSettingsOutcome): string {
+    const label = describePrintSettings(profile.print);
+    const preset = `${label} → ${describeProcess(profile)} in Bambu Studio, on the ${profile.printer.name}`;
+    const lines = [changed ? `Print settings: ${preset}. Before: ${describePrintSettings(before.print)}.` : `Print settings are already ${preset}.`];
+    const built = outcome?.version ?? null;
+    const overtaken = profileKey(now) !== profileKey(profile);
+    if (overtaken)
+        lines.push(
+            `But they were changed again since: the project is now set to ${describePrintSettings(now.print)} on the ${now.printer.name}, ${now.material.name}.`,
+        );
+    if (failure !== null)
+        lines.push(
+            `${changed ? "Saved with the project, but the" : "The"} rebuild FAILED, so ${latest ? `v${latest.seq} still has ${describePrintSettings(latest.profile.print)}` : "no version has them"}: ${failure} Fix that and call build, or call this again to retry.`,
+        );
+    else if (built)
+        lines.push(
+            built.profileKey === profileKey(profile)
+                ? `Rebuilt → v${built.seq}, which has them. ${headline(outcome!.result)}`
+                : `Rebuilt → v${built.seq}, which has ${describePrintSettings(built.profile.print)}, not ${label}. ${headline(outcome!.result)}`,
+        );
+    else if (latest?.profileKey === profileKey(profile)) lines.push(`v${latest.seq} has them.${changed ? "" : " Nothing changed."}`);
+    else if (!overtaken) lines.push("The next build uses them, and exports take the settings of the version they export.");
+    if (!carriesPrintSettings(profile)) lines.push(`${noPresetFor(profile)} Tell the user to set ${describeProcess(profile)} there.`);
+    return lines.join("\n");
+}
+
+/** What a Bambu Studio file sets on top of its preset, read from what the worker wrote into it. */
+function writtenOverrides(changed: Record<string, string>): string[] {
+    const number = (key: string) => (changed[key] === undefined ? undefined : Number.parseInt(changed[key], 10));
+    const { wall_generator: wallType, brim_type: brim } = changed;
+    return describeOverrides({
+        walls: number("wall_loops"),
+        wallType: wallType === "arachne" || wallType === "classic" ? wallType : undefined,
+        infill: number("sparse_infill_density"),
+        brim: brim === undefined ? undefined : brim !== "no_brim",
+    });
+}
+
 function presetNote(out: ExportResult & { name: string; version: number; profile: PrinterProfile; outdated: PrinterProfile | null }): string {
     if (!out.name.endsWith(".3mf")) return "";
     const s = out.slicer_presets;
-    const set = describeOverrides(out.profile.process);
+    const set = writtenOverrides(s?.changed ?? {});
     const settings = s
         ? ` Bambu Studio project: ${s.printer}, ${s.process}${set.length ? ` with ${set.join(", ")}` : ""}, ${s.filament}.`
         : ` Plain 3MF (geometry only): no Bambu Studio presets were found for this printer and material, so the user has to set ${describeProcess(out.profile)} in the slicer.`;

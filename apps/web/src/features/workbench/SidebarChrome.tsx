@@ -243,6 +243,7 @@ export function ExportFooter({
     opening,
     downloads,
     tooBig,
+    onChangePrinter,
 }: {
     project: ProjectDetail;
     /** The version on screen, which is what is exported. */
@@ -254,8 +255,9 @@ export function ExportFooter({
     downloads: { label: string; href: string }[];
     /** Parts too big for the printer: no plate holds them. */
     tooBig: string[];
+    onChangePrinter: () => void;
 }) {
-    const printer = <ProjectPrinter project={project} version={version} />;
+    const printer = <ProjectPrinter project={project} version={version} onChange={onChangePrinter} />;
     if (printedParts(version.parts).length === 0) return <div className="shrink-0 border-t p-3 pb-0">{printer}</div>;
     return (
         <div className="shrink-0 border-t p-3">

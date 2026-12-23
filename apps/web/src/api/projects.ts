@@ -110,7 +110,7 @@ export function useSetProjectProfile(id: string) {
     const queryClient = useQueryClient();
     return useMutation({
         meta: { silent: true },
-        mutationFn: (input: { printerId: string; materialId: string; print: PrintSettings }) =>
+        mutationFn: (input: { printerId: string; materialId: string; print?: PrintSettings }) =>
             request<ProfileReply>("PUT", `/api/projects/${id}/profile`, input),
         onSuccess: ({ profile }) => queryClient.setQueryData(projectQuery(id).queryKey, (p) => (p ? { ...p, profile } : p)),
     });

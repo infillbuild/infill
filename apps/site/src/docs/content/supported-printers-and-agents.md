@@ -23,7 +23,7 @@ A profile gives Infill the build volume and the clearances that fits need on tha
 
 ## Materials
 
-PLA, PETG, ABS / ASA and TPU. The material changes the clearances Infill uses for fits.
+PLA, PETG, ABS / ASA and TPU. The material changes the clearances Infill uses for fits. Bambu Studio has no ABS preset for the A1 mini, so a 3MF for that combination holds the parts without [print settings](/docs/export-and-slicing).
 
 ## Choosing the printer and material
 

@@ -367,6 +367,14 @@ const PRINT_PRESETS: Record<string, Record<PrintQuality, PrintPreset>> = {
     },
 };
 
+/** The materials Bambu Studio has no preset of for a printer. A 3MF for one holds the parts and no settings. */
+const WITHOUT_PRESET: Record<string, string[]> = { "bambu-a1-mini": ["abs"] };
+
+/** Whether a 3MF for this printer and material can be a Bambu Studio project, which carries the print settings. */
+export function carriesPrintSettings(p: Pick<PrinterProfile, "printer" | "material">): boolean {
+    return !WITHOUT_PRESET[p.printer.id]?.includes(p.material.id);
+}
+
 function printPreset(printer: Printer, quality: PrintQuality): PrintPreset {
     return PRINT_PRESETS[printer.id]![quality];
 }
@@ -439,6 +447,11 @@ export function describeProcess(p: PrinterProfile): string {
     return [presetName(p.process.preset), ...describeOverrides(p.process)].join(", ");
 }
 
+/** Why a 3MF has no print settings, for a printer and material that carriesPrintSettings refuses. */
+export function noPresetFor(p: Pick<PrinterProfile, "printer" | "material">): string {
+    return `Bambu Studio has no ${p.material.name} preset for the ${p.printer.name}, so the 3MF holds the parts without print settings.`;
+}
+
 export function describeProfile(p: PrinterProfile): string {
     const c = p.material.clearances;
     const qualities = PRINT_QUALITIES.map((q) => {
@@ -449,6 +462,7 @@ export function describeProfile(p: PrinterProfile): string {
         `Printer: ${p.printer.name}, build volume ${p.printer.buildVolume.join(" × ")} mm, ${p.nozzle} mm nozzle, ${p.layerHeight} mm layers`,
         `Material: ${p.material.name}`,
         `Print settings: ${describePrintSettings(p.print)} → ${describeProcess(p)} in Bambu Studio (set_print_settings changes them)`,
+        ...(carriesPrintSettings(p) ? [] : [`${noPresetFor(p)} The user has to set them in Bambu Studio.`]),
         ...qualities.map((q) => `- ${q}`),
         `Clearance per side: press ${c.press} mm, snug ${c.snug} mm, sliding ${c.sliding} mm, loose ${c.loose} mm (use clearance("sliding") etc. in model code)`,
         `Checks: walls under ${p.minWall} mm and overhangs steeper than ${p.maxOverhangDeg}° from vertical are flagged`,

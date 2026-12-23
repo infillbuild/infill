@@ -110,6 +110,21 @@ export type BuildOutcome = {
     unchanged: boolean;
 };
 
+/** What came of an agent setting the print settings (Workspace.setPrintSettings). */
+export type PrintSettingsOutcome = {
+    before: PrinterProfile;
+    /** With the settings asked for. */
+    profile: PrinterProfile;
+    changed: boolean;
+    /** The rebuild, or null when there was none or it didn't finish. */
+    outcome: BuildOutcome | null;
+    /** Why the rebuild has no version. */
+    failure: string | null;
+    /** The project's profile and latest version afterwards: someone may have changed the settings meanwhile. */
+    now: PrinterProfile;
+    latest: VersionRecord | null;
+};
+
 const MAX_UNDO = 50;
 /** The stretch of time config.limits.builds counts builds over. */
 const BUILD_WINDOW_MS = 10 * 60_000;
@@ -564,35 +579,55 @@ export class Workspace {
 
     /**
      * An agent sets how the project prints, all of it: what it leaves out goes back to the preset's own value. The
-     * latest version is rebuilt with it, so what is exported next has it. Not while there are unbuilt edits, anyone's:
-     * then the next build uses it.
+     * latest version is rebuilt unless it has these settings already, so what is exported next has them. Not while
+     * there are unbuilt edits, anyone's: then the next build uses them. The settings are saved whatever becomes of the
+     * rebuild, and someone may change them again while it waits its turn, so the caller hears what holds afterwards.
      */
-    async setPrintSettings(
-        user: User,
-        projectId: string,
-        print: PrintSettings,
-    ): Promise<{ before: PrinterProfile; profile: PrinterProfile; changed: boolean; outcome: BuildOutcome | null }> {
-        const rebuilds = async () => (await this.store.latestSeq(projectId)) > 0 && !(await this.hasUnbuiltEdits(projectId));
+    async setPrintSettings(user: User, projectId: string, print: PrintSettings): Promise<PrintSettingsOutcome> {
+        const rebuilds = async (profile: PrinterProfile) => {
+            const latest = await this.latestVersion(projectId);
+            return latest !== null && latest.profileKey !== profileKey(profile) && !(await this.hasUnbuiltEdits(projectId));
+        };
         const set = await this.withFiles(projectId, async () => {
             const before = await this.projectProfile(projectId);
             const profile = makeProfile(before.printer.id, before.material.id, print);
             const changed = profileKey(before) !== profileKey(profile);
+            const rebuild = await rebuilds(profile);
+            if (rebuild) await this.assertMayBuild(user, projectId);
             if (changed) {
-                if (await rebuilds()) await this.assertMayBuild(user, projectId);
                 await this.saveProfile(projectId, profile);
+                const what = `changed the print settings to ${describePrintSettings(profile.print)} (${describeProcess(profile)}). The next build uses it.`;
+                await this.store.addChange(projectId, user.id, "profile", what, undefined, { author: "agent" });
             }
-            return { before, profile, changed };
+            return { before, profile, changed, rebuild };
         });
-        if (!set.changed) return { ...set, outcome: null };
-        const label = describePrintSettings(set.profile.print);
-        const outcome = await this.withLock(projectId, async () => {
-            const input = await this.withFiles(projectId, async () => ((await rebuilds()) ? this.capture(projectId) : null));
-            return input && this.buildNow(input, `Print settings: ${describePrintSettings(input.profile.print)}`, "agent", user.id);
-        });
-        const what = `changed the print settings to ${label}`;
-        if (outcome?.version) await this.recordAgentBuild(user, projectId, "profile", what, outcome);
-        else await this.store.addChange(projectId, user.id, "profile", `${what}. The next build uses it.`, undefined, { author: "agent" });
-        return { ...set, outcome };
+        let outcome: BuildOutcome | null = null;
+        let failure: string | null = null;
+        if (set.rebuild) {
+            try {
+                outcome = await this.withLock(projectId, async () => {
+                    const input = await this.withFiles(projectId, async () =>
+                        (await rebuilds(await this.projectProfile(projectId))) ? this.capture(projectId) : null,
+                    );
+                    return input && this.buildNow(input, `Print settings: ${describePrintSettings(input.profile.print)}`, "agent", user.id);
+                });
+                failure = outcome && !outcome.version ? (outcome.result.error?.message ?? "no reason given") : null;
+            } catch (err) {
+                // Out of time, or the worker is gone. The settings are saved, so that isn't all there is to say.
+                if (!(err instanceof UserFacingError) || err instanceof NotFoundError) throw err;
+                failure = err.message;
+            }
+            if (outcome?.version)
+                await this.recordAgentBuild(
+                    user,
+                    projectId,
+                    "profile",
+                    `rebuilt the project for ${describePrintSettings(outcome.version.profile.print)}`,
+                    outcome,
+                );
+        }
+        const [now, latest] = await Promise.all([this.projectProfile(projectId), this.latestVersion(projectId)]);
+        return { before: set.before, profile: set.profile, changed: set.changed, outcome, failure, now, latest };
     }
 
     private async saveProfile(projectId: string, { printer, material, print }: PrinterProfile): Promise<void> {

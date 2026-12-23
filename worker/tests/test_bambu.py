@@ -1,14 +1,18 @@
 """A project's print settings have to reach the Bambu Studio file: the preset it names, and what is set on top of it."""
+import base64
+import io
 import json
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 from build123d import Align, Box
 
 from infill_worker import bambu
+from infill_worker.export import export
 
 MACHINE = "Bambu Lab A1 0.4 nozzle"
 STANDARD, FINE, OTHER = "0.20mm Standard @BBL A1", "0.12mm High Quality @BBL A1", "0.12mm Fine @BBL H2D"
@@ -99,6 +103,23 @@ class PrintSettings(unittest.TestCase):
             settings = json.loads(z.read("Metadata/project_settings.config"))
         self.assertEqual((settings["print_settings_id"], settings["wall_loops"]), (FINE, "4"))
         self.assertEqual(settings["different_settings_to_system"][0], "wall_loops")
+
+    def test_an_export_carries_the_profile_s_settings(self):
+        """From the profile a build is sent, through to the file: nothing on the way may drop a setting."""
+        code = "from build123d import *\nimport infill\ndef model():\n    return infill.Part('Block', Box(10, 10, 5))\n"
+        profile = {
+            "printer": {"id": "bambu-a1", "name": "A1", "buildVolume": [256, 256, 256]},
+            "material": {"name": "PLA"},
+            "nozzle": 0.4,
+            "process": {"preset": FINE, "walls": 3, "wallType": "arachne", "infill": 40, "brim": False},
+        }
+        with mock.patch.dict("os.environ", {"INFILL_BAMBU_PROFILES": str(self.root)}):
+            out = export({"model.py": code}, {}, profile, "3mf")
+        with zipfile.ZipFile(io.BytesIO(base64.b64decode(out["data"]))) as z:
+            settings = json.loads(z.read("Metadata/project_settings.config"))
+        expected = {"wall_loops": "3", "wall_generator": "arachne", "sparse_infill_density": "40%", "brim_type": "no_brim", "print_settings_id": FINE}
+        self.assertEqual({k: settings[k] for k in expected}, expected)
+        self.assertEqual(set(settings["different_settings_to_system"][0].split(";")), set(out["slicer_presets"]["changed"]))
 
 
 if __name__ == "__main__":

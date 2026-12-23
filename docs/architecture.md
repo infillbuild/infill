@@ -357,7 +357,7 @@ Details that the sections above leave out.
     - A fully overhanging face's strip width is estimated as 2 × area / perimeter, which handles U-shaped and annular faces correctly.
 - **Thin-wall check.** Rays are cast inward from sample points. A hit only counts if it lands on a surface facing back toward the start (dot product < −0.7), which removes false readings at chamfers and fillets. Samples are spread evenly by area (large triangles are subdivided), then two finer passes search around the thinnest readings.
 - **Printer profile.**
-    - Printer (A1 mini, A1, P1S, X1C, H2D) and material (PLA, PETG, ABS/ASA, TPU) are picked in the browser, per project (the editor's inspector). The projects page holds the user's default, which new projects start with; changing it leaves existing projects alone.
+    - Printer (A1 mini, A1, P1S, X1C, H2D) and material (PLA, PETG, ABS/ASA, TPU) are picked in the browser, per project (above the editor's export buttons), with how it prints. The projects page holds the user's default, which new projects start with; changing it leaves existing projects alone.
     - Every build sends the profile to the worker, and each version records the profile it was built with.
     - Changing the profile makes the next build produce a new version even if the files are unchanged.
 - **`query`** runs REPL-style: it returns printed output plus the value of a trailing expression. Shapes and lists of shapes are summarized with their bounding boxes.

@@ -281,6 +281,42 @@ try {
         if (JSON.stringify(profile.print) !== '{"quality":"fine"}') throw new Error(JSON.stringify(profile.print));
     });
 
+    await step("print settings: an agent's build leaves the open dialog and what was picked in it", async () => {
+        const before = await latestSeq();
+        const dialog = page.getByRole("alertdialog", { name: "Print settings" });
+        await page.getByRole("button", { name: "Change", exact: true }).click();
+        await dialog.getByRole("combobox", { name: "Material" }).click();
+        await page.getByRole("option", { name: /^PETG/ }).click();
+        await callText("set_print_settings", { project: projectId, quality: "strong", walls: 8 });
+        // The new version is on screen, its mesh too. The page behind the dialog is hidden from roles, so this goes by text.
+        await page
+            .getByText(`v${before + 1} · `, { exact: false })
+            .first()
+            .waitFor({ state: "attached", timeout: 30_000 });
+        if (!(await dialog.isVisible())) throw new Error("The agent's build closed the dialog");
+        // The user's own pick stays, and what they didn't touch follows the agent's.
+        await dialog.getByText("8 walls", { exact: true }).waitFor();
+        await dialog.getByRole("button", { name: "Strong", exact: true, pressed: true }).waitFor();
+        if (!(await dialog.getByRole("combobox", { name: "Material" }).textContent())?.includes("PETG")) throw new Error("The material picked was lost");
+        await dialog.getByRole("button", { name: "Save and rebuild" }).click();
+        await dialog.waitFor({ state: "detached" });
+        const { profile } = await rest("GET", `/api/projects/${projectId}`);
+        const got = [profile.material.id, profile.print.quality, profile.print.walls].join();
+        if (got !== "petg,strong,8") throw new Error(got);
+        // Focus goes on from the quality once Remove is gone.
+        await page.getByText(/^0\.20 mm .*8 walls$/).waitFor({ timeout: 60_000 });
+        await page.getByRole("button", { name: "Change", exact: true }).click();
+        await dialog.getByRole("button", { name: "Remove" }).click();
+        const focused = await page.evaluate(() => document.activeElement?.textContent);
+        if (focused !== "Strong") throw new Error(`Focus is on ${focused}`);
+        await dialog.getByRole("button", { name: "Cancel" }).click();
+        await callText("set_print_settings", { project: projectId, quality: "standard" });
+        await rest("PUT", `/api/projects/${projectId}/profile`, { printerId: profile.printer.id, materialId: "pla" });
+        await historyTab(page)
+            .getByText(`v${before + 4}`, { exact: true })
+            .waitFor({ timeout: 60_000 });
+    });
+
     await step("code workspace: separate drafts and builds, compare and manage files", async () => {
         const before = await latestSeq();
         if (await page.getByRole("region", { name: "Code workspace" }).count()) throw new Error("Code opened without request");
