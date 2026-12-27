@@ -375,6 +375,11 @@ for (let i = 0; i < 60 && !rebuilt; i++) {
 }
 const rebuiltMesh = rebuilt ? await fetch(`${base}/api/projects/${hingedId}/versions/${rebuilt.seq}/mesh`).then((r) => r.json() as Promise<any>) : null;
 const expectedPlate = otherPrinter === "bambu-a1-mini" ? 180 : 256;
+check(
+    "the worker hears whether the printer's bed moves",
+    rebuilt?.profile.printer.movingBed === (otherPrinter === "bambu-a1-mini" ? true : undefined),
+    rebuilt?.profile.printer,
+);
 check("printer change rebuilds the project for its plate", rebuilt?.author === "user" && rebuiltMesh?.plates?.[0]?.size?.[0] === expectedPlate, {
     rebuilt: rebuilt?.summary,
     plate: rebuiltMesh?.plates?.[0]?.size,

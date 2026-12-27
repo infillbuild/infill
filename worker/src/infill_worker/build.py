@@ -444,6 +444,8 @@ def _profile(profile: dict[str, Any] | None) -> infill.Profile:
         clearances={k: float(v) for k, v in (material.get("clearances") or defaults.clearances).items()},
         min_wall=float(profile.get("minWall", defaults.min_wall)),
         max_overhang_deg=float(profile.get("maxOverhangDeg", defaults.max_overhang_deg)),
+        moving_bed=bool(printer.get("movingBed", defaults.moving_bed)),
+        brim=(profile.get("process") or {}).get("brim"),
     )
 
 
@@ -567,7 +569,7 @@ def run_query(files: dict[str, str], overrides: dict[str, Any], profile: dict[st
         first = next((i for i, fr in enumerate(tbe.stack) if fr.filename == "<query>"), 0)
         tbe.stack = traceback.StackSummary.from_list(tbe.stack[first:])
         tb = re.sub(r'File "[^"]*/site-packages/', 'File "', "".join(tbe.format()))
-        raise QueryError(f"{type(exc).__name__}: {exc}", tb, captured.getvalue()) from None
+        raise QueryError(f"{type(exc).__name__}: {exc}", tb, _clip(captured.getvalue(), 20000)) from None
 
     return {
         "stdout": _clip(captured.getvalue(), 20000),
@@ -594,4 +596,8 @@ def _describe(value: Any) -> str:
 
 
 def _clip(text: str, limit: int) -> str:
-    return text if len(text) <= limit else text[:limit] + f"\n… ({len(text) - limit} more characters)"
+    """Says so first when it cuts: a note after thousands of characters is easy to miss, and a client may cut it off too."""
+    if len(text) <= limit:
+        return text
+    note = f"[CUT OFF: the first {limit:,} of {len(text):,} characters. Print less, or get the rest in parts.]"
+    return f"{note}\n{text[:limit]}\n{note}"

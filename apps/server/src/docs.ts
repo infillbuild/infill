@@ -271,7 +271,7 @@ Face and edge ids used by render(highlight=...) are indices into the part's face
 
 Orientation
 - Choose the orientation first, with print_down (docs topic "orientation"): the biggest flat face on the plate, load paths along layers (layers are weakest in Z).
-- The plates are laid out automatically, 5 mm apart, from every instance plus spares.
+- The plates are laid out automatically, 5 mm apart, from every instance plus spares. Long sides go left to right, or front to back on a printer whose bed moves that way (Bambu Lab A1 and A1 mini), where a tall part is steadier.
 
 Walls and features
 - Walls ≥ 1.2 mm (3 lines); 0.8 mm (2 lines) is the minimum. Make walls multiples of 0.4 mm.
@@ -294,8 +294,9 @@ First layer
 - Avoid tiny contact areas on the plate; add a brim-friendly flat base for tall thin parts.
 
 Print settings (set_print_settings; they go into the Bambu Studio file)
-- quality "standard" is right for most parts. "fine" (0.12 mm layers) for thin details, text, small round features and visible curved tops. "strong" (6 walls, 25% infill) for hooks, brackets and other parts that carry load.
-- wall_type "arachne" for walls and details that aren't a multiple of 0.4 mm. brim for tall or narrow parts. infill_pattern "gyroid" or "cubic" when the load comes from several directions; walls add more strength than infill.
+- quality "standard" is right for most parts. "fine" (0.12 mm layers) for thin details, text, small round features and visible curved tops. "strong" (6 walls, 25% infill) for hooks, brackets and other load-carrying parts over 6 mm thick.
+- Thin walls: a loop is about 0.45 mm on each side, so 3 loops fill a 3 mm wall and 6 fill one of 5.4 mm. For a load-carrying part with thinner walls than that, keep "standard" and set walls to what fills them (thickness ÷ 0.9): "strong" gives the same solid wall and takes longer.
+- wall_type "arachne" for walls and details that aren't a multiple of 0.4 mm. brim for tall or narrow parts: Bambu Studio often leaves it off by itself. infill_pattern "gyroid" or "cubic" when the load comes from several directions; walls add more strength than infill.
 - Leave everything else out, and apply what you'd recommend rather than only writing it in your answer.
 
 Assembly
