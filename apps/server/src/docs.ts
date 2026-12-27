@@ -295,7 +295,7 @@ First layer
 
 Print settings (set_print_settings; they go into the Bambu Studio file)
 - quality "standard" is right for most parts. "fine" (0.12 mm layers) for thin details, text, small round features and visible curved tops. "strong" (6 walls, 25% infill) for hooks, brackets and other parts that carry load.
-- wall_type "arachne" for walls and details that aren't a multiple of 0.4 mm. brim for tall or narrow parts.
+- wall_type "arachne" for walls and details that aren't a multiple of 0.4 mm. brim for tall or narrow parts. infill_pattern "gyroid" or "cubic" when the load comes from several directions; walls add more strength than infill.
 - Leave everything else out, and apply what you'd recommend rather than only writing it in your answer.
 
 Assembly

@@ -93,6 +93,12 @@ class PrintSettings(unittest.TestCase):
 
     def test_solid_infill_gets_a_pattern_that_can_be_solid(self):
         self.assertEqual(self.resolve({"preset": FINE, "infill": 100}).changed["sparse_infill_pattern"], "zig-zag")
+        self.assertEqual(self.resolve({"preset": FINE, "infill": 100, "infillPattern": "cubic"}).changed["sparse_infill_pattern"], "zig-zag")
+
+    def test_an_infill_pattern_is_set_unless_the_preset_has_it(self):
+        self.assertEqual(self.resolve({"preset": FINE, "infillPattern": "cubic"}).changed, {"sparse_infill_pattern": "cubic"})
+        self.assertEqual(self.resolve({"preset": FINE, "infillPattern": "gyroid"}).changed, {})
+        self.assertEqual(self.resolve({"preset": STANDARD, "infillPattern": "gyroid"}).changed, {"sparse_infill_pattern": "gyroid"})
 
     def test_the_file_carries_them(self):
         part = SimpleNamespace(shape=Box(10, 10, 5, align=(Align.CENTER, Align.CENTER, Align.MIN)), color=None)
@@ -111,13 +117,20 @@ class PrintSettings(unittest.TestCase):
             "printer": {"id": "bambu-a1", "name": "A1", "buildVolume": [256, 256, 256]},
             "material": {"name": "PLA"},
             "nozzle": 0.4,
-            "process": {"preset": FINE, "walls": 3, "wallType": "arachne", "infill": 40, "brim": False},
+            "process": {"preset": FINE, "walls": 3, "wallType": "arachne", "infill": 40, "infillPattern": "honeycomb", "brim": False},
         }
         with mock.patch.dict("os.environ", {"INFILL_BAMBU_PROFILES": str(self.root)}):
             out = export({"model.py": code}, {}, profile, "3mf")
         with zipfile.ZipFile(io.BytesIO(base64.b64decode(out["data"]))) as z:
             settings = json.loads(z.read("Metadata/project_settings.config"))
-        expected = {"wall_loops": "3", "wall_generator": "arachne", "sparse_infill_density": "40%", "brim_type": "no_brim", "print_settings_id": FINE}
+        expected = {
+            "wall_loops": "3",
+            "wall_generator": "arachne",
+            "sparse_infill_density": "40%",
+            "sparse_infill_pattern": "honeycomb",
+            "brim_type": "no_brim",
+            "print_settings_id": FINE,
+        }
         self.assertEqual({k: settings[k] for k in expected}, expected)
         self.assertEqual(set(settings["different_settings_to_system"][0].split(";")), set(out["slicer_presets"]["changed"]))
 
