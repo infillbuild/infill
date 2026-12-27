@@ -3,8 +3,11 @@
 Bambu Studio opens a plain 3MF as geometry only (02.08.02 even warns that its config is invalid). A project
 3MF carries the full settings in Metadata/project_settings.config, with the names of the system presets they
 came from. On load Bambu Studio replaces every value not listed in different_settings_to_system with the named
-preset's own value, so the project opens on exactly those presets, unmodified. The values themselves are
+preset's own value, so the project opens on exactly those presets. The values themselves are
 written out the way Bambu Studio flattens presets, for tools that read them as they are (its CLI, OrcaSlicer).
+
+The project's print settings pick the process preset and may set a few values on top of it (overrides). Those are
+listed in different_settings_to_system, so Bambu Studio keeps them and shows them as changes to the preset.
 
 The presets come from the Bambu Studio installed on this machine (its system profiles folder). Without one,
 or for a printer or material it has no preset for, the caller falls back to a plain 3MF.
@@ -56,6 +59,7 @@ class Presets:
     filament: str
     bed_center: tuple[float, float]
     settings: dict[str, Any]  # project_settings.config without filament_colour
+    changed: dict[str, str]  # the process settings that differ from the preset, by Bambu Studio's name
 
 
 def profiles_dir() -> Path | None:
@@ -81,8 +85,30 @@ def profiles_dir() -> Path | None:
     return next((c for c in candidates if (c.parent / "BBL.json").is_file() and (c / "machine").is_dir()), None)
 
 
-def resolve(printer_id: str, nozzle: float, material: str, root: Path | None = None) -> Presets | None:
-    """The Bambu system presets for this printer, nozzle and material, or None if they cannot be found."""
+def overrides(chosen: dict[str, Any], preset: dict[str, Any]) -> dict[str, str]:
+    """The values a project sets on top of its process preset, as Bambu Studio's settings; those the preset has anyway are left out."""
+    out: dict[str, str] = {}
+    if (walls := chosen.get("walls")) is not None:
+        out["wall_loops"] = str(walls)
+    if (wall_type := chosen.get("wallType")) is not None:
+        out["wall_generator"] = str(wall_type)
+    if (infill := chosen.get("infill")) is not None:
+        # The densities of the skin and skeleton patterns go with it in Bambu Studio's own presets.
+        out.update({k: f"{infill}%" for k in ("sparse_infill_density", "skin_infill_density", "skeleton_infill_density") if k in preset})
+        # Only straight lines can fill a part completely; Bambu Studio refuses 100% with the presets' grid and gyroid.
+        if infill == 100:
+            out["sparse_infill_pattern"] = "zig-zag"
+    if (brim := chosen.get("brim")) is not None:
+        out["brim_type"] = "outer_only" if brim else "no_brim"
+    return {k: v for k, v in out.items() if preset.get(k) != v}
+
+
+def resolve(printer_id: str, nozzle: float, material: str, process: dict[str, Any] | None = None, root: Path | None = None) -> Presets | None:
+    """
+    The Bambu system presets for this printer, nozzle and material, or None if they cannot be found. process names the
+    process preset and what to set on top of it (the profile's process); without one it's the printer's default.
+    """
+    chosen = process or {}
     model = PRINTER_MODELS.get(printer_id)
     root = root or profiles_dir()
     if not model or not root:
@@ -96,12 +122,13 @@ def resolve(printer_id: str, nozzle: float, material: str, root: Path | None = N
         machine = _load(root, known["machine"], machine_name)
         model_info = json.loads((root / f"machine/{model}.json").read_text())
 
-        process_name = str(machine.get("default_print_profile", ""))
+        process_name = str(chosen.get("preset") or machine.get("default_print_profile", ""))
         if process_name not in known["process"]:
             return None
-        process = _load(root, known["process"], process_name)
-        if not _fits(process, machine_name):
+        preset = _load(root, known["process"], process_name)
+        if not _fits(preset, machine_name):
             return None
+        changed = overrides(chosen, preset)
 
         defaults = [str(n) for n in machine.get("default_filament_profile", [])]
         # The first one named wins: "ABS / ASA" prints as ABS.
@@ -125,8 +152,9 @@ def resolve(printer_id: str, nozzle: float, material: str, root: Path | None = N
         version = str(index.get("version", ""))
         # Flattened like Bambu Studio's PresetBundle::full_fff_config: process, then printer, then filament.
         settings: dict[str, Any] = {}
-        for preset in (process, machine, filament):
-            settings.update({k: v for k, v in preset.items() if k not in PRESET_KEYS})
+        for source in (preset, machine, filament):
+            settings.update({k: v for k, v in source.items() if k not in PRESET_KEYS})
+        settings.update(changed)
         settings.update(
             {
                 "name": "project_settings",
@@ -137,8 +165,8 @@ def resolve(printer_id: str, nozzle: float, material: str, root: Path | None = N
                 "printer_settings_id": machine_name,
                 "filament_settings_id": [filament_name],
                 "filament_ids": [str(filament.get("filament_id", ""))],
-                "print_compatible_printers": process.get("compatible_printers") or [],
-                "different_settings_to_system": ["", "", ""],
+                "print_compatible_printers": preset.get("compatible_printers") or [],
+                "different_settings_to_system": [";".join(sorted(changed)), "", ""],
                 "curr_bed_type": str(model_info.get("default_bed_type", "Textured PEI Plate")),
             }
         )
@@ -153,6 +181,7 @@ def resolve(printer_id: str, nozzle: float, material: str, root: Path | None = N
             filament=filament_name,
             bed_center=((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2),
             settings=settings,
+            changed=changed,
         )
     except (OSError, ValueError, KeyError, TypeError):
         return None

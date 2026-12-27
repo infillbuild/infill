@@ -32,6 +32,7 @@ const { config } = await import("../src/config.ts");
 const { createApp } = await import("../src/app.ts");
 const { createMcpServer, recordedResult } = await import("../src/mcp.ts");
 const { events } = await import("../src/events.ts");
+const { WorkerError } = await import("../src/geometry.ts");
 const { compare } = await import("../src/comparison.ts");
 const { assignPartColors, partColors } = await import("@infill/schemas");
 const { assess } = await import("../src/requirements.ts");
@@ -47,7 +48,7 @@ const { app, workspace, auth, localUser } = infill;
     check(
         "a new database gets every migration",
         applied.join() ===
-            "0001_initial,0002_project_printer,0003_tool_calls,0004_mesh_blobs,0005_working_state,0006_usage,0007_limit_exemptions,0008_project_members,0009_collaboration",
+            "0001_initial,0002_project_printer,0003_tool_calls,0004_mesh_blobs,0005_working_state,0006_usage,0007_limit_exemptions,0008_project_members,0009_collaboration,0010_print_settings",
         applied,
     );
     db.close();
@@ -988,6 +989,96 @@ for (let i = 0; i < 120 && !rebuilt; i++) {
     rebuilt = (await workspace.versions(project.id)).find((v) => v.summary.startsWith("Rebuilt for"))?.summary ?? null;
 }
 check("the project is rebuilt for its new printer", rebuilt === "Rebuilt for Bambu Lab A1 · PLA", rebuilt);
+
+// Print settings: part of the same choice, and kept by a request that doesn't name them.
+const strong = await as(alice.cookie, {
+    method: "PUT",
+    url: `${p}/profile`,
+    payload: { printerId: "bambu-a1", materialId: "pla", print: { quality: "strong", infill: 40 } },
+});
+check("Alice makes it print strong", strong.statusCode === 200 && strong.json().profile.process.preset === "0.20mm Strength @BBL A1", strong.body);
+let settled = null as string | null;
+for (let i = 0; i < 120 && !settled; i++) {
+    await new Promise((r) => setTimeout(r, 250));
+    settled = (await workspace.versions(project.id)).find((v) => v.summary.startsWith("Print settings"))?.summary ?? null;
+}
+const settledProfile = (await workspace.detail(project.id)).versions[0]?.profile;
+check("the project is rebuilt with them", settled === "Print settings: Strong · 40% infill" && settledProfile?.print.infill === 40, settledProfile?.print);
+const heardSettings = text(await aliceMcp.callTool({ name: "get_project", arguments: { project: project.id } }));
+check("her agent hears about that too", heardSettings.includes("changed the print settings to Strong · 40% infill"), heardSettings.split("\n").slice(0, 3));
+const keptSettings = await workspace.setProjectProfile(aliceUser, project.id, "bambu-a1", "pla");
+check("a choice of printer alone keeps them", !keptSettings.changed && keptSettings.profile.print.quality === "strong", keptSettings);
+const tooMuch = await as(alice.cookie, {
+    method: "PUT",
+    url: `${p}/profile`,
+    payload: { printerId: "bambu-a1", materialId: "pla", print: { quality: "strong", infill: 140 } },
+});
+check("settings out of range are refused", tooMuch.statusCode === 400, tooMuch.body);
+const byAgent = text(await aliceMcp.callTool({ name: "set_print_settings", arguments: { project: project.id, quality: "standard" } }));
+check("her agent sets them back", byAgent.includes("Before: Strong · 40% infill") && byAgent.includes("Rebuilt →"), byAgent);
+
+// The reply says what the version has, also when a rebuild doesn't go as asked.
+{
+    const { geometry } = infill;
+    const build = geometry.build.bind(geometry);
+    const set = async (settings: Record<string, unknown>) =>
+        text(await aliceMcp.callTool({ name: "set_print_settings", arguments: { project: project.id, ...settings } }));
+    const seq = async () => (await workspace.detail(project.id)).latestVersion ?? 0;
+    const last = await workspace.store.latestChangeId();
+    const heard = async () => (await workspace.store.changesSince(last, project.id)).filter((c) => c.kind === "profile").map((c) => c.text);
+
+    const start = await seq();
+    geometry.build = () => Promise.reject(new WorkerError("The build took longer than 1 s and was stopped."));
+    const late = await set({ quality: "fine" });
+    check(
+        "a rebuild out of time: the agent hears that the settings are saved and which version has the old ones",
+        late.includes("Saved with the project") && late.includes("took longer than") && late.includes(`v${start} still has Standard`),
+        late,
+    );
+    check(
+        "and others' agents hear of the change",
+        (await heard()).some((t) => t.startsWith("changed the print settings to Fine")),
+        await heard(),
+    );
+    geometry.build = build;
+    const retried = await set({ quality: "fine" });
+    check("asking again rebuilds", retried.includes("already Fine") && retried.includes(`Rebuilt → v${start + 1}, which has them`), retried);
+    const third = await set({ quality: "fine" });
+    check("and then there is nothing left to do", third.includes(`v${start + 1} has them. Nothing changed.`), third);
+
+    // The user changes them while the agent's rebuild waits for a build that is running.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let running = () => {};
+    const began = new Promise<void>((resolve) => (running = resolve));
+    geometry.build = async (...args) => {
+        geometry.build = build;
+        running();
+        await held;
+        return build(...args);
+    };
+    const first = workspace.setPrintSettings(aliceUser, project.id, { quality: "standard" });
+    await began;
+    const asked = set({ quality: "strong" });
+    for (let i = 0; i < 100 && (await workspace.projectProfile(project.id)).print.quality !== "strong"; i++) await new Promise((r) => setTimeout(r, 50));
+    await workspace.setProjectProfile(aliceUser, project.id, "bambu-a1", "pla", { quality: "standard", walls: 3 });
+    release();
+    await first;
+    const overtaken = await asked;
+    const newest = (await workspace.detail(project.id)).versions[0];
+    check(
+        "settings changed again before the rebuild: the reply says which ones the version has",
+        overtaken.includes("the project is now set to Standard · 3 walls") &&
+            overtaken.includes(`v${newest?.seq}, which has Standard · 3 walls, not Strong`) &&
+            newest?.profile.print.walls === 3,
+        overtaken,
+    );
+    check("and so does the news", (await heard()).at(-1) === `rebuilt the project for Standard · 3 walls → v${newest?.seq}`, await heard());
+
+    await workspace.setProjectProfile(aliceUser, project.id, "bambu-a1-mini", "abs");
+    const plain = await set({ quality: "strong" });
+    check("without a Bambu Studio preset the agent hears the file has no settings", plain.includes("no ABS / ASA preset for the Bambu Lab A1 mini"), plain);
+}
 await aliceMcp.close();
 check("Bob still heard nothing", heard.bob === 1, heard); // his own printer change: profile.changed, to him
 

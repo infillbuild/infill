@@ -4,6 +4,7 @@ import {
     checkLabel,
     checkChanges,
     describeChange,
+    describePrintSettings,
     isPrintedPart,
     partChanges,
     type Comparison,
@@ -155,8 +156,10 @@ export function compare(a: VersionSummary, b: VersionSummary, left: MeshPayload,
         add(d.parameters, name, x?.value ?? null, y?.value ?? null, y?.unit ?? x?.unit ?? undefined);
     }
     add(d.printing, "Print plates", a.plates.length, b.plates.length);
-    add(d.printing, "Printer profile", a.profileKey, b.profileKey);
-    if (a.profileKey !== b.profileKey) d.notes.push("Printer profile changed. Printing estimates and check results may reflect different settings.");
+    const printer = (v: VersionSummary) => `${v.profile.printer.name} · ${v.profile.material.name}`;
+    add(d.printing, "Printer", printer(a), printer(b));
+    add(d.printing, "Print settings", describePrintSettings(a.profile.print), describePrintSettings(b.profile.print));
+    if (printer(a) !== printer(b)) d.notes.push("Printer or material changed. Printing estimates and check results may reflect different settings.");
     for (const issue of new Set([...a.problems, ...b.problems]))
         add(d.printing, issue, a.problems.includes(issue) ? "Present" : null, b.problems.includes(issue) ? "Present" : null);
     return d;

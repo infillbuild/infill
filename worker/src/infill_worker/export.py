@@ -87,7 +87,7 @@ def export(
     presets = _bambu_presets(profile, chosen_plate) if fmt == "3mf" and chosen_plate else None
     if presets and chosen_plate:
         bambu.write_project(target, design.name, chosen_plate["items"], {p.name: p for p in design.parts}, presets)
-        plate_info["slicer_presets"] = {"printer": presets.printer, "process": presets.process, "filament": presets.filament}
+        plate_info["slicer_presets"] = {"printer": presets.printer, "process": presets.process, "filament": presets.filament, "changed": presets.changed}
     elif fmt == "3mf":
         mesher = Mesher()
         for s, n in zip(shapes, names):
@@ -107,7 +107,7 @@ def export(
 def _bambu_presets(profile: dict[str, Any] | None, plate: dict[str, Any]) -> bambu.Presets | None:
     profile = profile or {}
     printer_id = str((profile.get("printer") or {}).get("id", "bambu-p1s"))
-    return bambu.resolve(printer_id, float(profile.get("nozzle", 0.4)), str(plate["material"]))
+    return bambu.resolve(printer_id, float(profile.get("nozzle", 0.4)), str(plate["material"]), profile.get("process"))
 
 
 def _first(design: Design, part: Any) -> BuiltInstance:

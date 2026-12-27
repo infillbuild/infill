@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import Fastify from "fastify";
-import { DEFAULT_PROFILE } from "@infill/schemas";
+import { carriesPrintSettings, DEFAULT_PROFILE, makeProfile, MATERIALS, PRINT_QUALITIES, PRINTERS } from "@infill/schemas";
 
 // Long enough for a new E2B sandbox's first build, whose memory is still loading from the snapshot.
 const TIME_LIMIT_S = process.argv.includes("e2b") ? 40 : 10;
@@ -120,6 +120,27 @@ for (const mode of modes) {
     check("a plain model builds", ok.ok, ok.error);
     const out = await pool.export("ok", { "model.py": model("pass") }, {}, DEFAULT_PROFILE, "3mf");
     check("the export comes back over the protocol", out.data.length === out.bytes && out.bytes > 0 && out.data.subarray(0, 2).toString() === "PK", out.bytes);
+    // The worker images carry a pinned Bambu Studio release's presets, and another release may name them differently.
+    if (mode === "docker" || mode === "e2b") {
+        const missing: string[] = [];
+        for (const printer of PRINTERS)
+            for (const { id: quality } of PRINT_QUALITIES) {
+                const profile = makeProfile(printer.id, "pla", { quality });
+                const { slicer_presets: used } = await pool.export("ok", { "model.py": model("pass") }, {}, profile, "3mf");
+                if (used?.process !== profile.process.preset) missing.push(`${printer.id} ${quality}: ${profile.process.preset}`);
+            }
+        check("every print quality is a preset of its printer in the image's Bambu Studio", missing.length === 0, missing);
+        const wrong: string[] = [];
+        for (const printer of PRINTERS)
+            for (const material of MATERIALS) {
+                const profile = makeProfile(printer.id, material.id, { quality: "standard", walls: 7, wallType: "arachne", infill: 33, brim: true });
+                const { slicer_presets: used } = await pool.export("ok", { "model.py": model("pass") }, {}, profile, "3mf");
+                const { wall_loops: walls, wall_generator: type, sparse_infill_density: infill, brim_type: brim } = used?.changed ?? {};
+                const carried = [walls, type, infill, brim].join() === "7,arachne,33%,outer_only";
+                if (carried !== carriesPrintSettings(profile)) wrong.push(`${printer.id} ${material.id}: ${JSON.stringify(used?.changed ?? null)}`);
+            }
+        check("a 3MF carries what a project sets, for every printer and material the app says so of", wrong.length === 0, wrong);
+    }
 
     for (const a of attacks) {
         const guarded = await pool.build("attack", { "model.py": model(a.code) }, {}, DEFAULT_PROFILE);

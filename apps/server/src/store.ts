@@ -1,4 +1,5 @@
 import {
+    makeProfile,
     printedParts,
     profileKey,
     type BuildChecks,
@@ -12,6 +13,7 @@ import {
     type PartSummary,
     type PrinterProfile,
     type Person,
+    type PrintSettings,
     type ProjectMember,
     type ProjectSummary,
     type VersionSummary,
@@ -180,13 +182,17 @@ export class Store {
         return (await this.getProject(id))!;
     }
 
-    async projectPrinter(id: string): Promise<PrinterChoice | null> {
-        const row = await this.db.selectFrom("projects").select(["printer", "material"]).where("id", "=", id).executeTakeFirst();
-        return row ?? null;
+    async projectPrinter(id: string): Promise<(PrinterChoice & { print: PrintSettings }) | null> {
+        const row = await this.db.selectFrom("projects").select(["printer", "material", "print_settings"]).where("id", "=", id).executeTakeFirst();
+        return row ? { printer: row.printer, material: row.material, print: JSON.parse(row.print_settings) as PrintSettings } : null;
     }
 
-    async setProjectPrinter(id: string, printer: PrinterChoice): Promise<void> {
-        await this.db.updateTable("projects").set(printer).where("id", "=", id).execute();
+    async setProjectPrinter(id: string, { printer, material, print }: PrinterChoice & { print: PrintSettings }): Promise<void> {
+        await this.db
+            .updateTable("projects")
+            .set({ printer, material, print_settings: JSON.stringify(print) })
+            .where("id", "=", id)
+            .execute();
     }
 
     async renameProject(id: string, name: string): Promise<void> {
@@ -797,6 +803,11 @@ function toVersion(r: VersionRow): VersionRecord {
             j.verdict = "inconclusive";
             result.warnings.push(`Joint ${j.a} ↔ ${j.b} (${j.kind}): ${j.state}`);
         }
+    // Versions from before print settings were all exported with the printer's standard preset.
+    if (!result.profile.print) {
+        const { print, process } = makeProfile(result.profile.printer.id, result.profile.material.id);
+        result.profile = { ...result.profile, print, process };
+    }
     return {
         geometryDigest: result.geometryDigest,
         requirements: result.requirements,

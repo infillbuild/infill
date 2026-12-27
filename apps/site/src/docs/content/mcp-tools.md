@@ -12,12 +12,13 @@ Infill's MCP server gives your agent the tools below. You don't call them yourse
 
 ## Projects
 
-| Tool                  | What it does                                                                      |
-| --------------------- | --------------------------------------------------------------------------------- |
-| `list_projects`       | Lists your projects, and those shared with you to edit, with their latest version |
-| `get_project`         | Returns one project: its files, versions, printer and status                      |
-| `create_project`      | Creates an empty project and returns it at once                                   |
-| `get_printer_profile` | The printer and material a project builds for, with fit clearances                |
+| Tool                  | What it does                                                                                 |
+| --------------------- | -------------------------------------------------------------------------------------------- |
+| `list_projects`       | Lists your projects, and those shared with you to edit, with their latest version            |
+| `get_project`         | Returns one project: its files, versions, printer and status                                 |
+| `create_project`      | Creates an empty project and returns it at once                                              |
+| `get_printer_profile` | The printer and material a project builds for, with fit clearances and print settings        |
+| `set_print_settings`  | Sets how a project prints: quality, walls, infill and brim, saved into the Bambu Studio file |
 
 There is no tool to delete a project. Only you can, in the browser.
 

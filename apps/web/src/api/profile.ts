@@ -13,7 +13,8 @@ export function useSetDefaultProfile() {
     const queryClient = useQueryClient();
     return useMutation({
         meta: { silent: true },
-        mutationFn: (input: { printerId: string; materialId: string }) => request<ProfileReply>("PUT", "/api/profile", input),
+        mutationFn: ({ printerId, materialId }: { printerId: string; materialId: string }) =>
+            request<ProfileReply>("PUT", "/api/profile", { printerId, materialId }),
         onSuccess: ({ profile }) => queryClient.setQueryData(profileQuery.queryKey, (s) => (s ? { ...s, profile } : s)),
     });
 }
