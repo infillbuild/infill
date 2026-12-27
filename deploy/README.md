@@ -156,6 +156,14 @@ deploy/deploy.sh <ssh host>
 
 Add a git ref after the host for another commit. The script stops if that commit has no image yet.
 
+It also stops, before changing anything on the server, if the deploy couldn't be rolled back: when a migration removes something the live version still uses. That happens when the merge that stopped using it and the one that removes it go out together. Deploy the first one, then the other. `--without-rollback` before the host deploys it anyway.
+
+CI tests each merge against the one before, not against the version that is live. When several go out together, this runs the live version's code on the new version's data:
+
+```bash
+npm run owners -- --previous <live version>
+```
+
 ### When Actions can't build
 
 Build the image on the server, which slows whatever else runs there, and then deploy that commit as usual:
@@ -168,20 +176,19 @@ git archive <git ref> | ssh <ssh host> docker build -f deploy/app.Dockerfile -t 
 
 Set `INFILL_VERSION` in `/srv/infill/.env` to any version that was deployed before, which still has its worker template, and run `docker compose up -d` in `/srv/infill`. The last three versions stay on the server, and older ones download again.
 
-The database keeps the migrations the newer version ran, and everything saved since. Whether the older version starts on it depends on those migrations' names (`apps/server/src/db.ts`):
+This is meant to work for the version that was live before, always, except after a deploy with `--without-rollback`: `docs/architecture.md` (Store, Rolling back) has the rule and what checks it. The database keeps the newer version's migrations and everything saved since. What people saved with the newer version's features is there again after the next deploy, unless they changed the same thing meanwhile.
 
-- **`_additive`:** it starts, and logs which ones it doesn't know. What people saved with the newer version's features stays in the database, unused, until the next deploy.
-- **`_breaking`:** it refuses to start, and the log names the migration (`docker compose logs infill`). Go back to the newer version and deploy a fix, or restore a backup from before that deploy, which loses everything saved since.
+Going back further usually works too, but nothing tests it. Once a migration has removed something the older version still uses, it refuses to start, and the log says so (`docker compose logs infill`). Start a newer version, or restore a backup from before the removal, which loses everything saved since.
 
-Versions up to 0a089c523239 don't have this check, and need the steps below. This says whether one has it:
+Versions up to 0a089c523239 can't start on a database with newer migrations, and need the steps below. This says whether a version can:
 
 ```bash
-git grep -q newerMigrations <version> -- apps/server/src/db.ts && echo "has the check"
+git grep -q required_migrations <version> -- apps/server/src/db.ts && echo "can"
 ```
 
-### To a version without the check
+### To a version up to 0a089c523239
 
-It refuses any migration it doesn't know ("corrupted migrations: previously executed migration ... is missing"). When all of those are additive (`0010_print_settings` is, though its name doesn't say so), take them off the database's list for as long as the older version runs. Their columns and tables stay, so nothing is lost. This works for versions from 80e4552 on, which know the migrations up to 0009; it was tested from 0a089c523239 back to f3e945d3e3ac. For anything older, or with a breaking migration in between, deploy a fix or restore a backup.
+It refuses any migration it doesn't know ("corrupted migrations: previously executed migration ... is missing"). As long as none of those has a `needs` in `apps/server/src/db.ts`, take them off the database's list while the older version runs. Their columns and tables stay, so nothing is lost. This works for versions from 80e4552 on, which know the migrations up to 0009; it was tested from 0a089c523239 back to f3e945d3e3ac. For anything older, or past a migration with a `needs`, deploy a fix or restore a backup.
 
 1. Back up, set `INFILL_VERSION` in `.env` to the older version, and stop the app:
 

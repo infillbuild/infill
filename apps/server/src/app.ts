@@ -62,7 +62,7 @@ export async function createApp(options: { web?: boolean } = {}): Promise<Infill
     // Below 2 GB of free disk, no new meshes or exports: they come from the worker, and the database needs room too.
     const blobs = new FsBlobStore(config.blobDir, 2 * 1024 ** 3);
     const newer = await migrate(db, blobs);
-    if (newer.length) app.log.info(`The database is from a newer version, whose additions stay as they are: ${newer.join(", ")}`);
+    if (newer.length) app.log.info(`The database is from a newer version. Its migrations stay as they are: ${newer.join(", ")}`);
     const store = new Store(db, blobs);
     // Every worker job and every second a hosted sandbox runs counts towards its project's owner (`npm run usage`).
     const geometry = new GeometryWorker(app.log, {
