@@ -128,7 +128,8 @@ infill.Joint(a, b, kind) says how two items of the assembly connect. Each joint 
 
 | kind | Meaning | Check |
 |---|---|---|
-| "press", "snug", "sliding", "loose" | A fit. Size the hole or slot with infill.clearance(kind). | Round fits: the radial gap between a pin and a hole on the same axis (teardrop holes work). Flat fits (slots, sleeves): the gap between facing flat faces; resting contact is reported separately. Must match infill.clearance(kind) within ±0.03 mm. |
+| "press" | Pushed in, holds by itself. Size the hole or slot with infill.clearance("press"). | Has to be tight, touching or squeezed up to 0.2 mm per side, in every direction with walls on both sides. Only the ends of a part at least 3 times longer than it is where it grips may have room (a strip in a groove). Any shape: pins, square pegs, tapers, crush ribs. |
+| "snug", "sliding", "loose" | A fit. Size the hole or slot with infill.clearance(kind). | Round fits: the radial gap between a pin and a hole on the same axis (teardrop holes work). Flat fits (slots, sleeves): the gaps between facing flat faces, per direction; resting contact is reported separately. Must match infill.clearance(kind) within ±0.03 mm in every direction with walls on both sides, or leave clear room there: at least 0.1 mm more than the fit, e.g. at the ends of a groove. In a joint with a round fit, only the round fit is judged; sloped walls and a wall on one side only aren't held to the fit, so measure those with query. |
 | "glue" | Bonded contact | Contact expected; reports the contact area. |
 | "screw" | Fastened with a screw | Reports the gap. |
 | "rest" | Sits on, nothing fastened (a lid on a box) | Contact expected, no overlap. |
@@ -138,7 +139,9 @@ infill.Joint(a, b, kind) says how two items of the assembly connect. Each joint 
 - An end can be a reference part (infill.ReferencePart): a holder gets "rest" or a fit against the thing it holds, checked the same way.
 - What is fixed to a hinged part (press, snug, glue, screw) swings with it, a reference part included: the verdict names what hit, e.g. "Phone (moving with Dock) collides with Shelf". Two reference parts that overlap as modeled, with no joint between them, are left alone.
 - Angles follow the right-hand rule about the axis direction. If the start collides and the other direction is free, the build says so: flip the range or the axis direction. A lid hinged along its back edge (y = max) opens upward with axis direction (-1, 0, 0) and range=(0, 110); "at the start Lid moves toward +Z (up)" confirms it.
-- Overlapping instances are a problem whether or not they have a joint. Size every fit with clearance.
+- Overlapping instances are a problem, with one exception: the parts of a "press" joint may overlap up to 0.2 mm per side, which is what makes them grip. Something has to push back on the opposite side: a part sunk into a floor or plate is still a problem. Size every fit with clearance.
+- "press" with infill.clearance("press") is line to line: how hard it grips depends on the printer. For a part that has to hold without glue, add crush ribs: size the slot or hole with infill.clearance("snug") and put 3 or more small ribs on the part, on opposite sides or all round, that reach 0.1 mm into the wall of the slot or hole: they stick out of the part by infill.clearance("snug") + 0.1. They squash as it goes in, so the fit still holds when the print is off by 0.05 mm.
+- A verdict says the geometry is as intended, not how the print will feel. Don't tell the user a fit will be tight. When it matters, offer a small test piece first: the joint cut out of both parts, with 2 or 3 gaps 0.05 mm apart, each marked.
 
 \`\`\`python
 from build123d import *
@@ -157,6 +160,29 @@ def model():
         infill.Joint(arm_p, base_p, "loose"),
         infill.Joint(arm_p, base_p, "rest"),
         infill.Joint(arm_p, base_p, "hinge", axis=Axis((0, 0, 0), (0, 0, 1)), range=(0, 90)),
+    ])
+\`\`\`
+
+A strip that joins two halves and holds by crush ribs:
+
+\`\`\`python
+from build123d import *
+import infill
+
+gap = infill.clearance("snug")
+on_plate = (Align.CENTER, Align.CENTER, Align.MIN)
+
+def model():
+    strip = Box(40, 2, 6, align=on_plate)
+    for x in (-15, 0, 15):
+        for side in (-1, 1):                                                              # ribs reach 0.1 mm into the slot's wall
+            strip += Pos(x, side * (1 + (gap + 0.1) / 2), 0) * Box(0.8, gap + 0.1, 6, align=on_plate)
+    half = Box(60, 12, 5, align=on_plate) - Pos(0, 0, 2) * Box(41, 2 + 2 * gap, 3, align=on_plate)   # room at the ends
+    lower = infill.Part("Half", half)
+    key = infill.Part("Strip", Pos(0, 0, 2) * strip)
+    a, b = lower.at(name="Lower"), lower.at(Pos(0, 0, 10) * Rot(180, 0, 0), name="Upper")
+    return infill.Assembly("Keyed halves", [a, b, key], joints=[
+        infill.Joint(key, a, "press"), infill.Joint(key, b, "press"), infill.Joint(a, b, "rest"),
     ])
 \`\`\`
 `,
@@ -259,7 +285,7 @@ Overhangs and bridges
 - Pointed (gothic) arches instead of round arches for openings in vertical walls.
 
 Fits (per-side clearance, PLA; PETG/ABS about 0.05 mm more; get exact values with clearance())
-- press 0.1 · snug 0.15 · sliding 0.2 · loose 0.3 mm. Print-in-place hinges: 0.3–0.4 mm.
+- press 0 (line to line) · snug 0.15 · sliding 0.2 · loose 0.3 mm. "snug" locates a part and has slight play: glue it, or use "press", if it has to stay. Crush ribs and test pieces: docs topic "joints". Print-in-place hinges: 0.3–0.4 mm.
 - M3 screw clearance hole 3.4 mm; M3 heat-set insert hole ~4.0 mm (check insert datasheet); M3 nut trap 5.7 mm across flats + 0.2.
 - Snap-fit clips: the mouth ≈ 85–90 % of the diameter it grips; walls 1.6–3 mm so they flex.
 

@@ -1,5 +1,6 @@
 """A build that reuses the last one's results has to say what a build from scratch says, and check what changed."""
 import json
+import re
 import unittest
 from unittest.mock import patch
 
@@ -99,7 +100,8 @@ def model():
 """}
                 kept, alone = result(source), self.scratch(source)
                 self.assertEqual(kept, alone)
-                out.append((alone["joints"][0]["verdict"], alone["joints"][0]["state"]))
+                # A failed fit names its direction in the assembly, which is the one thing that differs.
+                out.append((alone["joints"][0]["verdict"], re.sub(r" along .*?, but", ", but", alone["joints"][0]["state"])))
             return set(out)
 
         for gap, kind, verdict in (

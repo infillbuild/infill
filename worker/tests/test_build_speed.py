@@ -22,7 +22,7 @@ class BuildSpeed(unittest.TestCase):
         plate = Box(20, 20, 2) - Cylinder(3, 10)
         pairs = _facing_planes(_Surfaces(plate), _Surfaces(Pos(5, 0, 2) * Box(20, 20, 2)))
         self.assertEqual(len(pairs), 1)
-        gap, area = pairs[0]
+        gap, area, _ = pairs[0]
         self.assertAlmostEqual(gap, 0)
         self.assertAlmostEqual(area, 15 * 20 - 3**2 * 3.14159265, places=3)
 

@@ -45,6 +45,7 @@ PRINTING DESIGN RULES (FDM, 0.4 mm nozzle)
 - Walls at least 1.2 mm, ideally multiples of 0.4 mm. Avoid overhangs steeper than 45° from vertical; use chamfers, teardrop or pointed shapes instead of flat overhangs. Short bridges (< 10 mm) are fine.
 - Chamfer bottom edges about 0.4 mm against elephant's foot; fillet edges that are not on the plate.
 - Clearances: use infill.clearance(fit) instead of hard-coded gaps. M3 clearance hole 3.4 mm.
+- Only "press" grips, best with crush ribs (docs topic "joints"); "snug" has slight play. Checks can't tell how a printed fit feels: never promise it will be tight, and offer a small test piece of the joint before the user prints the whole design.
 - Snap-fit clips: the mouth should be about 85–90 % of the diameter it grips.
 - Leave tool access to screws and other fasteners.
 - Ask only about what you cannot safely assume (critical dimensions, what the part mates with). State everything else as an assumption.`;
