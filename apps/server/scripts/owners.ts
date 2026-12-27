@@ -1,7 +1,9 @@
 // Owners test: a user sees only their own projects and the ones shared with them, through the browser API, MCP (also
 // over OAuth, as an MCP client signs in) and live events; someone a project is shared with views it and changes nothing. Runs the whole server in-process with sign-in required, against a temporary data folder,
 // listening on a free local port only because MCP checks access tokens against the server's own published keys.
-//   npx tsx apps/server/scripts/owners.ts
+// With --previous, the version at that git ref then has to run on the data all this made (previous.ts).
+//   npx tsx apps/server/scripts/owners.ts [--previous <git ref>]
+import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
@@ -10,6 +12,10 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import type { MeshPayload, ServerEvent } from "@infill/schemas";
+import { checkPrevious } from "./previous.ts";
+
+const previous = process.argv.includes("--previous") ? process.argv[process.argv.indexOf("--previous") + 1] : null;
+if (previous === undefined) throw new Error("--previous takes a git ref");
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "infill-owners-"));
 process.env.INFILL_HOME = home;
@@ -128,6 +134,166 @@ const { app, workspace, auth, localUser } = infill;
     );
     await sized.destroy();
     await blobs.deletePrefix("meshes/p2/");
+}
+
+// -- rolling back: an older version on a database a newer one migrated -----------------------------
+
+{
+    const { FsBlobStore } = await import("../src/blobs.ts");
+    const { migrate, migrations, openDatabase, stoppedUsing } = await import("../src/db.ts");
+    const { Store } = await import("../src/store.ts");
+    const { sql } = await import("kysely");
+    const { Migrator } = await import("kysely/migration");
+    type Migrations = ReturnType<typeof migrations>;
+    const blobs = new FsBlobStore(path.join(home, "rollback-blobs"));
+    const open = async (name: string) => {
+        const db = await openDatabase(path.join(home, name));
+        await sql`CREATE TABLE user (id text PRIMARY KEY, name text, email text)`.execute(db);
+        await sql`INSERT INTO user (id, name, email) VALUES ('u1', 'Una', 'una@example.test')`.execute(db);
+        return db;
+    };
+    const ours = migrations(blobs);
+
+    // What later versions could add: a column as 0010 did, the mark that the code stopped using it, and its removal. The
+    // names sort after any real migration.
+    const adding: Migrations = {
+        ...ours,
+        "9001_color": {
+            async up(db) {
+                await db.schema
+                    .alterTable("projects")
+                    .addColumn("test_color", "text", (c) => c.notNull().defaultTo("grey"))
+                    .execute();
+            },
+        },
+    };
+    const marked: Migrations = { ...adding, "9002_color_unused": stoppedUsing };
+    const dropColor: Migrations[string] = {
+        async up(db) {
+            await db.schema.alterTable("projects").dropColumn("test_color").execute();
+        },
+    };
+    const removing: Migrations = { ...marked, "9003_drop_color": { ...dropColor, needs: "9002_color_unused" } };
+
+    /**
+     * The rule in db.ts, as far as the tables show it. From 0010 on, only a migration with `needs` may take away or
+     * tighten what the version before uses, and it needs an earlier mark. What a migration does to rows doesn't show here.
+     */
+    async function brokenRules(name: string, list: Migrations): Promise<string[]> {
+        const db = await open(name);
+        const migrator = new Migrator({ db, provider: { getMigrations: async () => list } });
+        const columns = async () =>
+            new Map((await db.introspection.getTables()).flatMap((t) => t.columns.map((c) => [`${t.name}.${c.name}`, { ...c, table: t.name }] as const)));
+        await migrator.migrateTo("0010_print_settings");
+        const broken: string[] = [];
+        let before = await columns();
+        for (const migration of Object.keys(list).filter((n) => n > "0010_print_settings")) {
+            const { error } = await migrator.migrateTo(migration);
+            if (error) throw error;
+            const after = await columns();
+            const { needs } = list[migration]!;
+            if (needs && !(needs < migration && list[needs] === stoppedUsing)) broken.push(`${migration} needs ${needs}, which isn't an earlier stoppedUsing`);
+            const tables = new Set([...before.values()].map((c) => c.table));
+            for (const [key, was] of needs ? [] : before) {
+                const is = after.get(key);
+                if (!is) broken.push(`${migration} removes ${key}`);
+                else if (is.dataType !== was.dataType || (was.isNullable && !is.isNullable) || (was.hasDefaultValue && !is.hasDefaultValue))
+                    broken.push(`${migration} changes ${key}`);
+            }
+            for (const [key, is] of needs ? [] : after)
+                if (!before.has(key) && tables.has(is.table) && !is.isNullable && !is.hasDefaultValue)
+                    broken.push(`${migration} adds ${key} without a default`);
+            before = after;
+        }
+        await db.destroy();
+        return broken;
+    }
+    const broken = await brokenRules("rules.db", ours);
+    check("no migration takes away what the version before uses", broken.length === 0, broken);
+    const allowed = await brokenRules("rules-kept.db", removing);
+    check("one may once an earlier version stopped using it", allowed.length === 0, allowed);
+    const caught = [
+        ...(await brokenRules("rules-drop.db", { ...marked, "9003_drop_color": dropColor })),
+        ...(await brokenRules("rules-mark.db", { ...marked, "9003_drop_color": { ...dropColor, needs: "9001_color" } })),
+    ];
+    check(
+        "a removal without a mark is caught, and so is one that names something else",
+        caught.join() === "9003_drop_color removes projects.test_color,9003_drop_color needs 9001_color, which isn't an earlier stoppedUsing",
+        caught,
+    );
+
+    // The same three versions, one after the other on one database.
+    const db = await open("rollback.db");
+    const refusal = (known?: Migrations) =>
+        migrate(db, blobs, known).then(
+            () => "",
+            (err: Error) => err.message,
+        );
+    const applied = async () => (await sql<{ name: string }>`SELECT name FROM kysely_migration ORDER BY name`.execute(db)).rows.map((r) => r.name).join();
+    await migrate(db, blobs, adding);
+    const store = new Store(db, blobs);
+    const printer = { printer: "bambu-p1s", material: "pla" };
+    await store.createProject("r1", "u1", "Made by the newer one", printer);
+    await sql`UPDATE projects SET test_color = 'red' WHERE id = 'r1'`.execute(db);
+
+    const unknown = await migrate(db, blobs).catch((err: Error) => [err.message]);
+    check("an older version starts on a newer version's database", unknown.join() === "9001_color", unknown);
+    await store.renameProject("r1", "Renamed by the older one");
+    await store.createProject("r2", "u1", "Made by the older one", printer);
+    await store.createProject("r3", "u1", "Deleted by the older one", printer);
+    await store.deleteProject("r3");
+    const now = [(await store.getProject("r1"))?.name, (await store.getProject("r2"))?.name, (await store.getProject("r3"))?.name];
+    check("and reads, changes, makes and deletes projects", now.join() === "Renamed by the older one,Made by the older one,", now);
+
+    const upgrade = await refusal(marked);
+    const colors = (await sql<{ test_color: string }>`SELECT test_color FROM projects ORDER BY id`.execute(db)).rows.map((r) => r.test_color);
+    check(
+        "upgrading again runs only what's new, and the newer version's data is still there",
+        upgrade === "" && colors.join() === "red,grey" && (await applied()) === Object.keys(marked).join(),
+        { upgrade, colors },
+    );
+
+    const removal = await refusal(removing);
+    const all = await applied();
+    const oneBack = await refusal(marked);
+    check("after a removal, the version that stopped using it still starts", removal === "" && oneBack === "", { removal, oneBack });
+    const twoBack = await refusal(adding);
+    check("one that still uses it refuses, says why and changes nothing", twoBack.includes("9002_color_unused") && (await applied()) === all, twoBack);
+
+    // Damage isn't taken for a newer version.
+    const { "0005_working_state": _, ...without } = removing;
+    const gone = await refusal(without);
+    check("a migration this version should know is still refused", gone.includes("previously executed migration 0005_working_state is missing"), gone);
+    await sql`INSERT INTO kysely_migration (name, timestamp) VALUES ('0005_other', ${new Date().toISOString()})`.execute(db);
+    const between = await refusal(removing);
+    check("so is an unknown one among the known ones", between.includes("previously executed migration 0005_other is missing"), between);
+    await sql`DELETE FROM kysely_migration WHERE name IN ('0005_other', '9001_color')`.execute(db);
+    const skipped = await refusal(marked);
+    check("and a newer one on a database that skipped one of this version's", skipped.includes("corrupted migrations: expected previously executed"), skipped);
+    await db.destroy();
+
+    // deploy.sh refuses a version that couldn't be rolled back, from the text of both versions' db.ts.
+    const source = fs.readFileSync(new URL("../src/db.ts", import.meta.url), "utf8");
+    const withLines = (...lines: string[]) => source.replace(/^\}\);$/m, `${lines.map((l) => `    ${l}\n`).join("")}});`);
+    const guard = (live: string, next: string) => {
+        const files = [live, next].map((text, i) => {
+            const file = path.join(home, `guard-${i}.ts`);
+            fs.writeFileSync(file, text);
+            return file;
+        });
+        const run = spawnSync(new URL("../../../deploy/check-rollback.sh", import.meta.url).pathname, files, { encoding: "utf8" });
+        return `${run.status} ${run.stderr}`;
+    };
+    const mark = '"9002_color_unused": stoppedUsing,';
+    const drop = '"9003_drop_color": { needs: "9002_color_unused", async up() {} },';
+    const everyName = guard(source, withLines(...Object.keys(ours).map((name) => `"9003_x": { needs: "${name}", async up() {} },`)));
+    check("the deploy check finds every migration in db.ts", everyName === "0 ", everyName);
+    const deploys = [guard(source, withLines(mark)), guard(withLines(mark), withLines(mark, drop))];
+    check("it lets through an addition, and a removal the live version is ready for", deploys.join() === "0 ,0 ", deploys);
+    const together = guard(source, withLines(mark, drop));
+    check("but not a removal together with its mark", together.startsWith("1 ") && together.includes("9002_color_unused"), together);
+    const unready = guard(source.replaceAll("required_migrations", "x"), withLines(mark));
+    check("nor any migration while the live version is from before all this", unready.startsWith("1 ") && unready.includes("9002_color_unused"), unready);
 }
 // The local user owns a project too, which no signed-in user may see.
 await workspace.createProject(localUser, "Local bracket");
@@ -2137,6 +2303,9 @@ check("Bob still heard nothing", heard.bob === 1, heard); // his own printer cha
 }
 
 await infill.close();
+
+if (previous) checkPrevious(home, previous, check);
+else console.log("── not checked: whether the version before runs on this data (--previous <git ref>)");
 
 fs.rmSync(home, { recursive: true, force: true });
 console.log(failures ? `\n${failures} check(s) failed` : "\nAll owner checks passed.");

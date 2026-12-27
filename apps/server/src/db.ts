@@ -101,18 +101,79 @@ export async function openDatabase(path: string): Promise<Db> {
     return db;
 }
 
+/** `needs`: only for one that removes or changes something. The migration that marks the code no longer using it. */
+export type SchemaMigration = Migration & { needs?: string };
+
+/** Changes nothing: it marks the version whose code stopped using something, for a later migration to need. */
+export const stoppedUsing: SchemaMigration = { async up() {} };
+
 /**
  * Brings our tables up to date. Runs after Better Auth's migrations: our tables reference its `user` table. The blob
- * store is for migrations that move data out of the database.
+ * store is for migrations that move data out of the database. After a rollback the database has migrations from a newer
+ * version: they stay as they are, and this answers their names. Throws when one of them removed something this version
+ * still uses. `known` is for tests.
  */
-export async function migrate(db: Db, blobs: BlobStore): Promise<void> {
-    const migrator = new Migrator({ db, provider: { getMigrations: async () => migrations(blobs) } });
-    const { error } = await migrator.migrateToLatest();
+export async function migrate(db: Db, blobs: BlobStore, known: Record<string, SchemaMigration> = migrations(blobs)): Promise<string[]> {
+    const unmet = (await names(db, "required_migrations")).filter((name) => !(name in known));
+    if (unmet.length)
+        throw new Error(
+            `This version of Infill is too old for its database: a newer one removed something it still uses (it would have to know ${unmet.join(", ")}). ` +
+                `Nothing is damaged: start a newer version, or see "Roll back" in deploy/README.md.`,
+        );
+    // Before they run, so that one cut short keeps older versions out too.
+    await requireMigrations(db, known);
+
+    // Kysely refuses a database with migrations it isn't given. Those after the last one known here are a newer version's,
+    // and since they have run, it only checks their names and order. Any other unknown one is still an error.
+    const last = Object.keys(known).toSorted().at(-1) ?? "";
+    const newer = (await names(db, "kysely_migration")).filter((name) => name > last);
+    const provided = { ...known, ...Object.fromEntries(newer.map((name) => [name, stoppedUsing])) };
+    const { error } = await new Migrator({ db, provider: { getMigrations: async () => provided } }).migrateToLatest();
     if (error) throw error;
+    return newer;
 }
 
-/** Append only: Kysely records each by name and runs the ones a database hasn't had, in order. */
-export const migrations = (blobs: BlobStore): Record<string, Migration> => ({
+/** The `name` column of a table that may not exist yet. */
+async function names(db: Kysely<any>, table: string): Promise<string[]> {
+    const tables = await db.introspection.getTables({ withInternalKyselyTables: true });
+    if (!tables.some((t) => t.name === table)) return [];
+    const rows: { name: string }[] = await db.selectFrom(table).select("name").execute();
+    return rows.map((r) => r.name).toSorted();
+}
+
+/**
+ * Records which migrations a version has to know to use the database. Every version reads this table before anything
+ * else, so its name and column can't change. It isn't made by a migration, since versions from before it would refuse one.
+ */
+async function requireMigrations(db: Kysely<any>, known: Record<string, SchemaMigration>): Promise<void> {
+    const needs = new Set(Object.values(known).flatMap((m) => m.needs ?? []));
+    if (!needs.size) return;
+    await db.schema
+        .createTable("required_migrations")
+        .ifNotExists()
+        .addColumn("name", "text", (c) => c.primaryKey())
+        .execute();
+    await db
+        .insertInto("required_migrations")
+        .values([...needs].map((name) => ({ name })))
+        .onConflict((c) => c.column("name").doNothing())
+        .execute();
+}
+
+/**
+ * Append only: Kysely records each by name and runs the ones a database hasn't had, in order.
+ *
+ * The version before must still run on the database afterwards, so that a deploy can always be rolled back. It reads and
+ * writes what it always did, and a migration doesn't run again for the rows it adds: a new column is nullable or has a
+ * default, and code that reads one a migration filled in copes with rows where it isn't. JSON in a column follows the
+ * same rule: the version before has to be able to read what this one writes.
+ *
+ * Replacing or removing something therefore takes a deploy per step:
+ * 1. Add the new structure. The code uses it, and keeps the old one filled for the version before.
+ * 2. The code stops using the old one, writes included. This needs a migration too, `"0012_x_unused": stoppedUsing`.
+ * 3. Remove it, in a migration with `needs: "0012_x_unused"`. Versions that don't know that one refuse to start from then on.
+ */
+export const migrations = (blobs: BlobStore): Record<string, SchemaMigration> => ({
     "0001_initial": {
         async up(db: Kysely<any>) {
             await db.schema

@@ -37,7 +37,8 @@ npm run typecheck
 npm run lint         # oxlint, with the React Compiler, hooks and TanStack rules for the web app
 npm run smoke        # drives a running server through MCP and the browser API (add --images <dir> to keep renders)
 npm run ui-smoke     # drives the web app in headless Chrome (pass the server URL, e.g. http://localhost:7777)
-npm run owners       # two signed-in users who can't see each other's projects, and MCP sign-in over OAuth
+npm run owners       # two signed-in users who can't see each other's projects, MCP sign-in over OAuth, and migrations
+                     # (add -- --previous origin/main to run that version's server on the data afterwards)
 npm run check-docs   # runs every code example in the docs tool through the worker
 npm run isolation    # checks the worker sandboxes (network, files, programs, memory, time) and times them
 npm run worker:image # builds the worker's container image, for INFILL_SANDBOX=docker (needs Docker)

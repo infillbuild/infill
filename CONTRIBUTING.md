@@ -33,6 +33,8 @@ For anything larger than a fix, open an issue first and say what you have in min
     | The `docs` tool or the model API    | `npm run check-docs`                        |
     | Worker sandboxes                    | `npm run isolation`                         |
 
+    A change to what the server stores, a table or the JSON in one, has to leave the version before it working, so that a deploy can be rolled back: add first, and remove in a later deploy. [docs/architecture.md](docs/architecture.md#app-server-typescript--node) (Store, Rolling back) has the steps, and `npm run owners -- --previous origin/main` checks it once your branch is on the latest main.
+
 4. Open the pull request. Say what changes for the people who use Infill and why, then how you tested it. Update the README, [docs/](docs) and the user docs in `apps/site/src/docs/content` when what they describe changes.
 
 Where things are is in [docs/development.md](docs/development.md#repository-layout); how they fit together is in [docs/architecture.md](docs/architecture.md).
