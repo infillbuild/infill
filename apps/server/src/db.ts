@@ -103,15 +103,46 @@ export async function openDatabase(path: string): Promise<Db> {
 
 /**
  * Brings our tables up to date. Runs after Better Auth's migrations: our tables reference its `user` table. The blob
- * store is for migrations that move data out of the database.
+ * store is for migrations that move data out of the database. Answers the migrations a newer version made that this one
+ * works with (after rolling back to it), and throws when there is one it can't work with. `known` is for tests.
  */
-export async function migrate(db: Db, blobs: BlobStore): Promise<void> {
-    const migrator = new Migrator({ db, provider: { getMigrations: async () => migrations(blobs) } });
-    const { error } = await migrator.migrateToLatest();
+export async function migrate(db: Db, blobs: BlobStore, known: Record<string, Migration> = migrations(blobs)): Promise<string[]> {
+    const newer = await newerMigrations(db, known);
+    const breaking = newer.filter((name) => !name.endsWith("_additive"));
+    if (breaking.length)
+        throw new Error(
+            `A newer version of Infill changed this database in a way this version can't work with (${breaking.join(", ")}). ` +
+                `Nothing is damaged: start that version or a later one, or see "Roll back" in deploy/README.md.`,
+        );
+    // Kysely refuses a database with migrations it isn't given. These have run, so it only checks their names and order.
+    const provided = { ...known, ...Object.fromEntries(newer.map((name) => [name, { async up() {} }])) };
+    const { error } = await new Migrator({ db, provider: { getMigrations: async () => provided } }).migrateToLatest();
     if (error) throw error;
+    return newer;
 }
 
-/** Append only: Kysely records each by name and runs the ones a database hasn't had, in order. */
+/** The migrations the database has had that come after the last one known here. Any other unknown one is Kysely's to refuse. */
+async function newerMigrations(db: Kysely<any>, known: Record<string, Migration>): Promise<string[]> {
+    const tables = await db.introspection.getTables({ withInternalKyselyTables: true });
+    if (!tables.some((t) => t.name === "kysely_migration")) return [];
+    const last = Object.keys(known).toSorted().at(-1) ?? "";
+    const executed: { name: string }[] = await db.selectFrom("kysely_migration").select("name").execute();
+    return executed
+        .map((m) => m.name)
+        .filter((name) => name > last)
+        .toSorted();
+}
+
+/**
+ * Append only: Kysely records each by name and runs the ones a database hasn't had, in order.
+ *
+ * From 0011 on, a name ends in how older versions take the change, since after rolling back they know only the name:
+ * - `_additive`: they read and write on as before, and what they write is right for the newer version too. A new table, a
+ *   column that is nullable or has a default that is right for their rows, or an index that isn't unique.
+ * - `_breaking`: anything else, and they refuse to start. Something dropped, renamed or rebuilt, data moved or rewritten,
+ *   existing rows filled in from other data (theirs would stay unfilled: a migration doesn't run again), or a new
+ *   constraint, such as a reference that keeps them from deleting a row.
+ */
 export const migrations = (blobs: BlobStore): Record<string, Migration> => ({
     "0001_initial": {
         async up(db: Kysely<any>) {

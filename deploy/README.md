@@ -168,6 +168,55 @@ git archive <git ref> | ssh <ssh host> docker build -f deploy/app.Dockerfile -t 
 
 Set `INFILL_VERSION` in `/srv/infill/.env` to any version that was deployed before, which still has its worker template, and run `docker compose up -d` in `/srv/infill`. The last three versions stay on the server, and older ones download again.
 
+The database keeps the migrations the newer version ran, and everything saved since. Whether the older version starts on it depends on those migrations' names (`apps/server/src/db.ts`):
+
+- **`_additive`:** it starts, and logs which ones it doesn't know. What people saved with the newer version's features stays in the database, unused, until the next deploy.
+- **`_breaking`:** it refuses to start, and the log names the migration (`docker compose logs infill`). Go back to the newer version and deploy a fix, or restore a backup from before that deploy, which loses everything saved since.
+
+Versions up to 0a089c523239 don't have this check, and need the steps below. This says whether one has it:
+
+```bash
+git grep -q newerMigrations <version> -- apps/server/src/db.ts && echo "has the check"
+```
+
+### To a version without the check
+
+It refuses any migration it doesn't know ("corrupted migrations: previously executed migration ... is missing"). When all of those are additive (`0010_print_settings` is, though its name doesn't say so), take them off the database's list for as long as the older version runs. Their columns and tables stay, so nothing is lost. This works for versions from 80e4552 on, which know the migrations up to 0009; it was tested from 0a089c523239 back to f3e945d3e3ac. For anything older, or with a breaking migration in between, deploy a fix or restore a backup.
+
+1. Back up, set `INFILL_VERSION` in `.env` to the older version, and stop the app:
+
+    ```bash
+    /srv/infill/backup.sh
+    ```
+
+    ```bash
+    cd /srv/infill && docker compose stop infill
+    ```
+
+2. Take off each migration the older version doesn't know, here `0010_print_settings`, and start it:
+
+    ```bash
+    docker run --rm -i --user 1000 -v infill_data:/data node:24-trixie-slim node - << 'EOF'
+    const db = new (require("node:sqlite").DatabaseSync)("/data/infill.db", { timeout: 30000 });
+    for (const name of ["0010_print_settings"]) db.prepare("DELETE FROM kysely_migration WHERE name = ?").run(name);
+    EOF
+    ```
+
+    ```bash
+    docker compose up -d
+    ```
+
+3. Right before deploying a newer version again, put the same ones back, in order:
+
+    ```bash
+    docker run --rm -i --user 1000 -v infill_data:/data node:24-trixie-slim node - << 'EOF'
+    const db = new (require("node:sqlite").DatabaseSync)("/data/infill.db", { timeout: 30000 });
+    for (const name of ["0010_print_settings"]) db.prepare("INSERT INTO kysely_migration (name, timestamp) VALUES (?, ?)").run(name, new Date().toISOString());
+    EOF
+    ```
+
+    Without this the newer version runs them a second time and stops at the first ("duplicate column name: print_settings"), having changed nothing. Put them back then, and run `docker compose up -d`.
+
 ## Restore a backup
 
 Stop the app, copy the backup into the `data` volume as `infill.db`, and start it again:

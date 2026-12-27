@@ -129,6 +129,103 @@ const { app, workspace, auth, localUser } = infill;
     await sized.destroy();
     await blobs.deletePrefix("meshes/p2/");
 }
+
+// -- rolling back to a version that doesn't know the database's last migrations ------------------
+
+{
+    const { FsBlobStore } = await import("../src/blobs.ts");
+    const { migrate, migrations, openDatabase } = await import("../src/db.ts");
+    const { Store } = await import("../src/store.ts");
+    const { sql } = await import("kysely");
+    type Migrations = ReturnType<typeof migrations>;
+    const blobs = new FsBlobStore(path.join(home, "rollback-blobs"));
+    const db = await openDatabase(path.join(home, "rollback.db"));
+    await sql`CREATE TABLE user (id text PRIMARY KEY, name text, email text)`.execute(db);
+    await sql`INSERT INTO user (id, name, email) VALUES ('u1', 'Una', 'una@example.test')`.execute(db);
+    const refusal = (known?: Migrations) =>
+        migrate(db, blobs, known).then(
+            () => "",
+            (err: Error) => err.message,
+        );
+    const applied = async () => (await sql<{ name: string }>`SELECT name FROM kysely_migration ORDER BY name`.execute(db)).rows.map((r) => r.name);
+
+    const ours = migrations(blobs);
+    const unnamed = Object.keys(ours).filter((name) => name > "0011" && !/_(additive|breaking)$/.test(name));
+    check("each migration's name says whether older versions can work with it", unnamed.length === 0, unnamed);
+
+    // A newer version adds a column, as 0010 did, and a table. The names sort after any real migration.
+    const newer: Migrations = {
+        ...ours,
+        "9001_color_additive": {
+            async up(db) {
+                await db.schema
+                    .alterTable("projects")
+                    .addColumn("color", "text", (c) => c.notNull().defaultTo("grey"))
+                    .execute();
+            },
+        },
+        "9002_notes_additive": {
+            async up(db) {
+                await db.schema
+                    .createTable("notes")
+                    .addColumn("id", "text", (c) => c.primaryKey())
+                    .execute();
+            },
+        },
+    };
+    await migrate(db, blobs, newer);
+    const store = new Store(db, blobs);
+    const printer = { printer: "bambu-p1s", material: "pla" };
+    await store.createProject("r1", "u1", "Made by the newer one", printer);
+    await sql`UPDATE projects SET color = 'red' WHERE id = 'r1'`.execute(db);
+
+    const unknown = await migrate(db, blobs).catch((err: Error) => [err.message]);
+    check("an older version starts on a newer version's additions", unknown.join() === "9001_color_additive,9002_notes_additive", unknown);
+    await store.renameProject("r1", "Renamed by the older one");
+    await store.createProject("r2", "u1", "Made by the older one", printer);
+    await store.createProject("r3", "u1", "Deleted by the older one", printer);
+    await store.deleteProject("r3");
+    const names = [(await store.getProject("r1"))?.name, (await store.getProject("r2"))?.name, (await store.getProject("r3"))?.name];
+    check("and reads, changes, makes and deletes projects", names.join() === "Renamed by the older one,Made by the older one,", names);
+
+    // The next upgrade, with one more migration.
+    const newest: Migrations = {
+        ...newer,
+        "9003_drop_notes_breaking": {
+            async up(db) {
+                await db.schema.dropTable("notes").execute();
+            },
+        },
+    };
+    const upgrade = await refusal(newest);
+    const colors = (await sql<{ color: string }>`SELECT color FROM projects ORDER BY id`.execute(db)).rows.map((r) => r.color);
+    const all = await applied();
+    check(
+        "upgrading again runs only what's new, and the newer version's data is still there",
+        upgrade === "" && colors.join() === "red,grey" && all.join() === Object.keys(newest).join(),
+        { upgrade, colors, all },
+    );
+
+    const broken = await refusal();
+    check(
+        "a version from before a breaking migration refuses, and says why",
+        broken.includes("newer version of Infill") && broken.includes("(9003_drop_notes_breaking)"),
+        broken,
+    );
+    check("and leaves the database as it was", (await applied()).join() === all.join());
+
+    // Damage isn't taken for a newer version, even when a name says additive.
+    const { "0005_working_state": _, ...without } = newest;
+    const gone = await refusal(without);
+    check("a migration this version should know is still refused", gone.includes("previously executed migration 0005_working_state is missing"), gone);
+    await sql`INSERT INTO kysely_migration (name, timestamp) VALUES ('0005_other_additive', ${new Date().toISOString()})`.execute(db);
+    const between = await refusal(newest);
+    check("so is an unknown one among the known ones", between.includes("previously executed migration 0005_other_additive is missing"), between);
+    await sql`DELETE FROM kysely_migration WHERE name IN ('0005_other_additive', '0010_print_settings', '9003_drop_notes_breaking')`.execute(db);
+    const skipped = await refusal();
+    check("and a newer one on a database that skipped one of this version's", skipped.includes("corrupted migrations: expected previously executed"), skipped);
+    await db.destroy();
+}
 // The local user owns a project too, which no signed-in user may see.
 await workspace.createProject(localUser, "Local bracket");
 
