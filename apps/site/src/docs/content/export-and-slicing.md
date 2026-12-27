@@ -36,11 +36,13 @@ Each project has a print quality. It picks one of your printer's own presets in 
 
 The quality is shown above the export buttons. Choose **Change** to pick another; the project is rebuilt as a new version, and each version exports with the settings it was built with.
 
-Your agent can set the quality too, and add what a design needs on top of it: the number of walls, the wall type (Classic or Arachne), the infill density, and whether to print a brim. Ask for it, or ask what it recommends:
+**Advanced**, in the same dialog, has what a design may need on top of that: wall loops, the wall generator (Classic or Arachne), infill density and pattern, and whether to print a brim. Each keeps the preset's own value until you set it, and **Reset to preset** clears them all.
+
+Your agent can set all of this too. Ask for it, or ask what it recommends:
 
 > Set this up to print with fine details and three walls.
 
-What the agent added is listed in the same dialog, where you can remove it. Everything else, such as speeds, temperatures and supports, stays in Bambu Studio.
+What the agent set shows in the dialog, where you can change it. Everything else, such as speeds, temperatures and supports, stays in Bambu Studio.
 
 ## Open in Bambu Studio
 

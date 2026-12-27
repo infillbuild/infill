@@ -7,6 +7,7 @@ import {
     type RequirementReport,
     bambuStudioLink,
     carriesPrintSettings,
+    INFILL_PATTERNS,
     describeOverrides,
     describePrintSettings,
     describeProcess,
@@ -580,7 +581,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
 
     tool(
         "get_printer_profile",
-        "The printer, nozzle, material, fit clearances and print settings a project builds for, and which print qualities its printer has. Each project has its own; the user picks the printer and material in the browser, and set_print_settings changes the print settings. Without project: the user's default, which new projects start with.",
+        "The printer, nozzle, material, fit clearances and print settings a project builds for, and which print qualities its printer has. Each project has its own; the user picks them in the browser, and set_print_settings changes the print settings. Without project: the user's default, which new projects start with.",
         { project: projectArg.optional() },
         async ({ project }, call) => describeProfile(project ? await ws.projectProfile((await call.project(project)).id) : await ws.defaultProfile(user)),
     );
@@ -600,13 +601,16 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
                 "arachne varies the line width, for walls and details that aren't a multiple of 0.4 mm. classic is the presets' own.",
             ),
             infill: PrintSettingsSchema.shape.infill.describe("Infill density in percent, e.g. 30."),
+            infill_pattern: PrintSettingsSchema.shape.infillPattern.describe(
+                "The presets' own is grid, and gyroid for fine. gyroid and cubic are about as strong in every direction. honeycomb is strong and slow. lightning only holds up the top surfaces: quick, for display pieces that carry no load. No effect at 0 or 100% infill.",
+            ),
             brim: PrintSettingsSchema.shape.brim.describe(
                 "true: always a brim, for tall or narrow parts that could come loose. false: never. Left out, Bambu Studio decides.",
             ),
         },
-        async ({ project, quality, walls, wall_type, infill, brim }, call) => {
+        async ({ project, quality, walls, wall_type, infill, infill_pattern, brim }, call) => {
             const p = await call.project(project);
-            const done = await ws.setPrintSettings(user, p.id, { quality, walls, wallType: wall_type, infill, brim });
+            const done = await ws.setPrintSettings(user, p.id, { quality, walls, wallType: wall_type, infill, infillPattern: infill_pattern, brim });
             await ws.activity(user, p.id, "set_print_settings", describePrintSettings(done.profile.print));
             return printSettingsText(done);
         },
@@ -967,11 +971,13 @@ function printSettingsText({ before, profile, changed, outcome, failure, now, la
 /** What a Bambu Studio file sets on top of its preset, read from what the worker wrote into it. */
 function writtenOverrides(changed: Record<string, string>): string[] {
     const number = (key: string) => (changed[key] === undefined ? undefined : Number.parseInt(changed[key], 10));
-    const { wall_generator: wallType, brim_type: brim } = changed;
+    const { wall_generator: wallType, sparse_infill_pattern: pattern, brim_type: brim } = changed;
     return describeOverrides({
         walls: number("wall_loops"),
         wallType: wallType === "arachne" || wallType === "classic" ? wallType : undefined,
         infill: number("sparse_infill_density"),
+        // Solid infill comes with a pattern of its own, which nobody picked.
+        infillPattern: INFILL_PATTERNS.find((p) => p.id === pattern)?.id,
         brim: brim === undefined ? undefined : brim !== "no_brim",
     });
 }

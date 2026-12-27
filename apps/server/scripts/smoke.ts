@@ -395,12 +395,26 @@ await call("export", { format: "3mf" }, { includes: ["Exported v2", "3 walls, Ar
 await call("export", { format: "3mf", version: 1 }, { includes: ["Exported v1"], excludes: ["3 walls"] });
 await call("compare_versions", { from_version: 1, to_version: 2 }, { includes: ["Print settings", "Standard", "Fine · 3 walls · Arachne walls"] });
 await call("set_print_settings", { quality: "fine", walls: 0 }, { error: true });
+await call("set_print_settings", { quality: "fine", infill_pattern: "spaghetti" }, { error: true });
 // What isn't named goes back to the preset's own value; with unbuilt edits the next build uses the settings.
 await call("str_replace", { revision: 1, old_str: 'height = param("height", 15.0', new_str: 'height = param("height", 15.5' });
 await call("set_print_settings", { quality: "standard" }, { includes: ["Print settings: Standard →", "The next build uses them"], excludes: ["Rebuilt"] });
 await call("export", { format: "3mf" }, { includes: ["Exported v2", "3 walls", "The project is now set to"] });
 await call("undo_edit", { revision: 2 });
 await call("build", { summary: "Back to standard", render: false }, { includes: ["v3", "prints Standard (0.20 mm Standard)"] });
+
+// An infill pattern goes into the file too, but not at 100%, where there is none to pick.
+await call(
+    "set_print_settings",
+    { quality: "standard", infill: 30, infill_pattern: "gyroid" },
+    { includes: ["Standard · 30% infill · Gyroid infill", "Rebuilt → v4"] },
+);
+await call("export", { format: "3mf" }, { includes: ["Exported v4", "30% infill, Gyroid infill"] });
+await call(
+    "set_print_settings",
+    { quality: "standard", infill: 100, infill_pattern: "gyroid" },
+    { includes: ["Standard · 100% infill →"], excludes: ["100% infill · Gyroid"] },
+);
 
 // A printer too small for a part: the rebuild flags it, the agent hears so, and exports say what they leave off.
 const trayModel = `from build123d import *

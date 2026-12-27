@@ -1,10 +1,9 @@
-import { Fragment, useRef, useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useSuspenseQuery, type UseMutationResult } from "@tanstack/react-query";
 import {
     carriesPrintSettings,
-    describeOverrides,
     describePrintSettings,
     describeProcess,
     fitsBuildVolume,
@@ -12,7 +11,6 @@ import {
     noPresetFor,
     PRINT_QUALITIES,
     printedParts,
-    PrintSettingsSchema,
     profileKey,
     type PartSummary,
     type PrinterProfile,
@@ -22,7 +20,6 @@ import {
     type VersionSummary,
 } from "@infill/schemas";
 import { AlertTriangle, Printer } from "lucide-react";
-import { z } from "zod";
 import { canEdit, useSetProjectProfile } from "@/api/projects";
 import { profileQuery, useSetDefaultProfile } from "@/api/profile";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -32,20 +29,11 @@ import { Button } from "@infill/ui/components/button";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldTitle } from "@infill/ui/components/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@infill/ui/components/select";
 import { cn, mm } from "@/lib/utils";
-
-const schema = z.object({
-    printerId: z.string().min(1, "Pick a printer"),
-    materialId: z.string().min(1, "Pick a material"),
-    quality: PrintSettingsSchema.shape.quality,
-    /** What the design sets besides the quality, as it read when the user removed it (overridesKey). */
-    removed: z.string().nullable(),
-});
-type Values = z.infer<typeof schema>;
+import { AdvancedPrintFields } from "./AdvancedPrintFields";
+import { printFormSchema, toAdvanced, toOverrides, type AdvancedValues, type PrintFormValues } from "./print-form";
 
 /** What is saved: without `print` the project keeps the print settings it has. */
 type Choice = { printerId: string; materialId: string; print?: PrintSettings };
-
-const overridesKey = (print: PrintSettings) => describeOverrides(print).join(" · ");
 
 /** Whether a dialog is open. `nth` is for its key: each opening starts afresh, and closing still animates. */
 export function useDialog() {
@@ -192,12 +180,27 @@ type DialogProps = {
 /** A printer and material, and for a project how it prints. */
 function PrinterDialog({ title, open, onClose, current, parts, withQuality = false, save, confirmLabel, description }: DialogProps) {
     const { data } = useSuspenseQuery(profileQuery);
-    const saved: Values = { printerId: current.printer.id, materialId: current.material.id, quality: current.print.quality, removed: null };
-    const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: saved, values: saved, resetOptions: { keepDirtyValues: true } });
-    const [printerId, materialId, quality, removed] = useWatch({ control: form.control, name: ["printerId", "materialId", "quality", "removed"] });
-    // Only what the user saw and removed goes: if an agent sets something else meanwhile, that shows up here again.
-    const print: PrintSettings = removed === overridesKey(current.print) ? { quality } : { ...current.print, quality };
-    const changed = profileKey(makeProfile(printerId, materialId, print)) !== profileKey(current);
+    const saved: PrintFormValues = {
+        printerId: current.printer.id,
+        materialId: current.material.id,
+        quality: current.print.quality,
+        ...toAdvanced(current.print),
+    };
+    const form = useForm<PrintFormValues>({
+        resolver: zodResolver(printFormSchema),
+        mode: "onChange",
+        defaultValues: saved,
+        values: saved,
+        resetOptions: { keepDirtyValues: true },
+    });
+    const values = useWatch({ control: form.control }) as PrintFormValues;
+    const { printerId, materialId, quality, ...advanced } = values;
+    const next = makeProfile(printerId, materialId, { quality, ...toOverrides(advanced) });
+    const { print } = next;
+    const { quality: _, ...set } = print;
+    const changed = profileKey(next) !== profileKey(current);
+    // Not from formState.errors: that object changes in place, which a memoized render doesn't see.
+    const invalid = !printFormSchema.safeParse(values).success;
     const picked = data.printers.find((p) => p.id === printerId) ?? null;
     const tooBig = picked && printerId !== current.printer.id ? printedParts(parts ?? []).filter((p) => !fitsBuildVolume(p.printSize, picked.buildVolume)) : [];
 
@@ -212,13 +215,13 @@ function PrinterDialog({ title, open, onClose, current, parts, withQuality = fal
             open={open}
             title={title}
             confirmLabel={confirmLabel}
-            confirmDisabled={!changed}
+            confirmDisabled={!changed || invalid}
             busy={save.isPending}
             error={save.error?.message ?? null}
             form="printer-form"
             onCancel={onClose}
         >
-            <form id="printer-form" onSubmit={(e) => void submit(e)}>
+            <form id="printer-form" noValidate onSubmit={(e) => void submit(e)}>
                 <FieldGroup className="gap-4">
                     <div className={cn("grid gap-4", withQuality && "gap-3 sm:grid-cols-2")}>
                         <Controller
@@ -283,19 +286,24 @@ function PrinterDialog({ title, open, onClose, current, parts, withQuality = fal
                         />
                     </div>
                     {withQuality && (
-                        <Controller
-                            control={form.control}
-                            name="quality"
-                            render={({ field }) => (
-                                <QualityField
-                                    printerId={printerId}
-                                    materialId={materialId}
-                                    value={print}
-                                    onQuality={field.onChange}
-                                    onRemove={() => form.setValue("removed", overridesKey(current.print), { shouldDirty: true })}
-                                />
-                            )}
-                        />
+                        <>
+                            <Controller
+                                control={form.control}
+                                name="quality"
+                                render={({ field }) => <QualityField printerId={printerId} materialId={materialId} value={print} onQuality={field.onChange} />}
+                            />
+                            <AdvancedPrintFields
+                                control={form.control}
+                                quality={quality}
+                                set={set}
+                                invalid={invalid}
+                                onReset={() => {
+                                    const preset = toAdvanced({ quality });
+                                    for (const key of Object.keys(preset) as (keyof AdvancedValues)[])
+                                        form.setValue(key, preset[key], { shouldDirty: true, shouldValidate: true });
+                                }}
+                            />
+                        </>
                     )}
                     {picked && tooBig.length > 0 && (
                         <Alert variant="warning" className="px-3 py-2 text-xs">
@@ -317,64 +325,39 @@ function PrinterDialog({ title, open, onClose, current, parts, withQuality = fal
     );
 }
 
-/** The print quality, the printer's preset it stands for, and what the design sets besides (its agent does that). */
+/** The print quality, and the printer's preset it stands for. */
 function QualityField({
     printerId,
     materialId,
     value,
     onQuality,
-    onRemove,
 }: {
     printerId: string;
     materialId: string;
     value: PrintSettings;
     onQuality: (quality: PrintQuality) => void;
-    onRemove: () => void;
 }) {
     const { quality, ...overrides } = value;
-    const set = describeOverrides(overrides);
-    // The preset's own values, but not those the design replaces: they are listed below it.
+    // The preset's own values, but not those the design replaces: the advanced settings name them.
     const preset = makeProfile(printerId, materialId, { quality });
     const process = Object.fromEntries(Object.entries(preset.process).filter(([key]) => key === "preset" || !(key in overrides)));
-    const field = useRef<HTMLDivElement>(null);
     return (
-        <>
-            <Field ref={field}>
-                <FieldTitle className="text-foreground">Quality</FieldTitle>
-                <Segmented
-                    aria-label="Quality"
-                    className="w-full *:flex-1"
-                    value={quality}
-                    onValueChange={onQuality}
-                    options={PRINT_QUALITIES.map((q) => ({ value: q.id, label: q.name }))}
-                />
-                <div className="text-xs">
-                    <p className="font-mono text-[11px] font-medium text-foreground">
-                        {describeProcess({ ...preset, process: { ...process, preset: preset.process.preset } })}
-                    </p>
-                    <p>{PRINT_QUALITIES.find((q) => q.id === quality)!.description}</p>
-                </div>
-                {!carriesPrintSettings(preset) && <p className="text-xs text-warning">{noPresetFor(preset)} Set them in Bambu Studio.</p>}
-            </Field>
-            {set.length > 0 && (
-                <div className="flex items-center justify-between gap-3 text-xs">
-                    <div className="min-w-0">
-                        <p className="font-medium text-foreground">Also set for this design</p>
-                        <p className="font-mono text-[11px] font-medium">{set.join(" · ")}</p>
-                    </div>
-                    <Button
-                        variant="outline"
-                        size="xs"
-                        onClick={() => {
-                            onRemove();
-                            // This button goes away: the keyboard goes on from the quality picked.
-                            field.current?.querySelector<HTMLElement>("[aria-pressed=true]")?.focus();
-                        }}
-                    >
-                        Remove
-                    </Button>
-                </div>
-            )}
-        </>
+        <Field>
+            <FieldTitle className="text-foreground">Quality</FieldTitle>
+            <Segmented
+                aria-label="Quality"
+                className="w-full *:flex-1"
+                value={quality}
+                onValueChange={onQuality}
+                options={PRINT_QUALITIES.map((q) => ({ value: q.id, label: q.name }))}
+            />
+            <div className="text-xs">
+                <p className="font-mono text-[11px] font-medium text-foreground">
+                    {describeProcess({ ...preset, process: { ...process, preset: preset.process.preset } })}
+                </p>
+                <p>{PRINT_QUALITIES.find((q) => q.id === quality)!.description}</p>
+            </div>
+            {!carriesPrintSettings(preset) && <p className="text-xs text-warning">{noPresetFor(preset)} Set them in Bambu Studio.</p>}
+        </Field>
     );
 }

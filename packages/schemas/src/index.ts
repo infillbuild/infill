@@ -291,6 +291,16 @@ export type Material = z.infer<typeof MaterialSchema>;
 const PrintQualitySchema = z.enum(["standard", "fine", "strong"]);
 export type PrintQuality = z.infer<typeof PrintQualitySchema>;
 
+/** The infill patterns a project can pick, by Bambu Studio's own ids: a few that differ in use, out of its two dozen. */
+export const INFILL_PATTERNS = [
+    { id: "grid", name: "Grid" },
+    { id: "gyroid", name: "Gyroid" },
+    { id: "cubic", name: "Cubic" },
+    { id: "honeycomb", name: "Honeycomb" },
+    { id: "lightning", name: "Lightning" },
+] as const;
+export type InfillPattern = (typeof INFILL_PATTERNS)[number]["id"];
+
 /** What a design may set on top of its quality's preset. Everything else is the slicer's. */
 const PrintOverridesSchema = z.object({
     /** Wall loops. */
@@ -298,6 +308,8 @@ const PrintOverridesSchema = z.object({
     wallType: z.enum(["classic", "arachne"]).optional(),
     /** Percent. */
     infill: z.number().int().min(0).max(100).optional(),
+    /** Not kept with 0 or 100% infill (hasInfillPattern). */
+    infillPattern: z.enum(INFILL_PATTERNS.map((p) => p.id)).optional(),
     /** Always or never; without it the slicer decides. */
     brim: z.boolean().optional(),
 });
@@ -348,6 +360,21 @@ export const PRINT_QUALITIES: { id: PrintQuality; name: string; description: str
 ];
 export const DEFAULT_PRINT_SETTINGS: PrintSettings = { quality: "standard" };
 
+/**
+ * What a quality's preset has for the values a project can set, to show next to them: the same on every printer (the H2D's
+ * strength preset with what is set on it below). Brim is left to the slicer. `npm run isolation` checks them.
+ */
+export const PRESET_VALUES: Record<PrintQuality, Required<Omit<PrintOverrides, "brim">>> = {
+    standard: { walls: 2, wallType: "classic", infill: 15, infillPattern: "grid" },
+    fine: { walls: 2, wallType: "classic", infill: 15, infillPattern: "gyroid" },
+    strong: { walls: 6, wallType: "classic", infill: 25, infillPattern: "grid" },
+};
+
+/** Whether infill this dense has a pattern to pick: none has nothing to draw, and a solid part takes straight lines. */
+export function hasInfillPattern(infill: number | undefined): boolean {
+    return infill !== 0 && infill !== 100;
+}
+
 type PrintPreset = { preset: string; layerHeight: number; set?: PrintOverrides };
 
 const bambuPresets = (suffix: string): Record<PrintQuality, PrintPreset> => ({
@@ -390,7 +417,7 @@ function onlySet<T extends object>(values: T): T {
 export function makeProfile(printerId: string, materialId: string, settings: PrintSettings = DEFAULT_PRINT_SETTINGS): PrinterProfile {
     const printer = PRINTERS.find((p) => p.id === printerId) ?? PRINTERS[2]!;
     const material = MATERIALS.find((m) => m.id === materialId) ?? MATERIALS[0]!;
-    const print = onlySet(settings);
+    const print = onlySet(hasInfillPattern(settings.infill) ? settings : { ...settings, infillPattern: undefined });
     const { quality, ...overrides } = print;
     const { preset, layerHeight, set } = printPreset(printer, quality);
     const nozzle = 0.4;
@@ -421,8 +448,8 @@ export function fitsBuildVolume(size: readonly number[], volume: readonly number
 
 /** A profile as one string: two are the same when it is, and what differs otherwise is the printer, material or print settings. */
 export function profileKey(p: PrinterProfile): string {
-    const { quality, walls, wallType, infill, brim } = p.print;
-    return [p.printer.id, p.material.id, p.nozzle, quality, walls, wallType, infill, brim].join("/");
+    const { quality, walls, wallType, infill, infillPattern, brim } = p.print;
+    return [p.printer.id, p.material.id, p.nozzle, quality, walls, wallType, infill, infillPattern, brim].join("/");
 }
 
 /** A preset as people read it: "0.12 mm High Quality" for "0.12mm High Quality @BBL A1". */
@@ -436,6 +463,7 @@ export function describeOverrides(o: PrintOverrides): string[] {
     if (o.walls !== undefined) out.push(`${o.walls} wall${o.walls === 1 ? "" : "s"}`);
     if (o.wallType !== undefined) out.push(o.wallType === "arachne" ? "Arachne walls" : "Classic walls");
     if (o.infill !== undefined) out.push(`${o.infill}% infill`);
+    if (o.infillPattern !== undefined) out.push(`${INFILL_PATTERNS.find((p) => p.id === o.infillPattern)!.name} infill`);
     if (o.brim !== undefined) out.push(o.brim ? "Brim" : "No brim");
     return out;
 }

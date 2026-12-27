@@ -253,7 +253,7 @@ try {
             .waitFor({ timeout: 60_000 });
     });
 
-    await step("print settings: pick a quality beside the export, and remove what the agent set", async () => {
+    await step("print settings: pick a quality beside the export, and reset what the agent set", async () => {
         const before = await latestSeq();
         const change = page.getByRole("button", { name: "Change", exact: true });
         const dialog = page.getByRole("alertdialog", { name: "Print settings" });
@@ -270,15 +270,69 @@ try {
         await callText("set_print_settings", { project: projectId, quality: "fine", walls: 4 });
         await page.getByText(/^0\.12 mm .*, 4 walls$/).waitFor({ timeout: 60_000 });
         await change.click();
-        await dialog.getByText("Also set for this design").waitFor();
-        await dialog.getByRole("button", { name: "Remove" }).click();
-        await dialog.getByText("Also set for this design").waitFor({ state: "detached" });
+        // Folded, and it still names what is set.
+        await dialog.getByRole("button", { name: "Advanced 4 walls", expanded: false }).click();
+        await dialog.getByRole("button", { name: "Reset to preset" }).click();
+        await dialog.getByRole("button", { name: "Advanced", exact: true, expanded: true }).click();
+        await dialog.getByRole("button", { name: "Advanced Walls, infill and brim" }).waitFor();
         await save.click();
         await historyTab(page)
             .getByText(`v${before + 3}`, { exact: true })
             .waitFor({ timeout: 60_000 });
         const { profile } = await rest("GET", `/api/projects/${projectId}`);
         if (JSON.stringify(profile.print) !== '{"quality":"fine"}') throw new Error(JSON.stringify(profile.print));
+    });
+
+    await step("print settings: set walls, infill and brim in the dialog", async () => {
+        const before = await latestSeq();
+        const dialog = page.getByRole("alertdialog", { name: "Print settings" });
+        const save = dialog.getByRole("button", { name: "Save and rebuild" });
+        const choose = async (field: string, option: string) => {
+            await dialog.getByRole("combobox", { name: field }).click();
+            await page.getByRole("option", { name: option, exact: true }).click();
+        };
+        await page.getByRole("button", { name: "Change", exact: true }).click();
+        await dialog.getByRole("button", { name: /^Advanced/ }).click();
+        const walls = dialog.getByRole("spinbutton", { name: "Wall loops" });
+        const infill = dialog.getByRole("spinbutton", { name: "Infill density" });
+        // The preset's own values follow the quality.
+        const pattern = dialog.getByRole("combobox", { name: "Infill pattern" });
+        await dialog.getByRole("button", { name: "Strong", exact: true }).click();
+        const shown = [await walls.getAttribute("placeholder"), await infill.getAttribute("placeholder"), await pattern.textContent()].join();
+        if (!shown.startsWith("Preset (6),Preset (25%),Preset (Grid)")) throw new Error(shown);
+        await dialog.getByRole("button", { name: "Fine", exact: true }).click();
+        if (!(await pattern.textContent())?.includes("Preset (Gyroid)")) throw new Error(String(await pattern.textContent()));
+        await walls.fill("40");
+        await dialog.getByText("A whole number from 1 to 20").waitFor();
+        if (await save.isEnabled()) throw new Error("40 walls can't be saved");
+        await walls.fill("5");
+        await dialog.getByText("A whole number from 1 to 20").waitFor({ state: "detached" });
+        await choose("Wall generator", "Arachne");
+        await choose("Infill pattern", "Cubic");
+        // Solid infill has no pattern to pick, and the one picked comes back with less.
+        await infill.fill("100");
+        if (!(await pattern.isDisabled()) || !(await pattern.textContent())?.includes("Solid")) throw new Error("A pattern for solid infill");
+        await infill.fill("30");
+        if (!(await pattern.textContent())?.includes("Cubic")) throw new Error("The pattern picked was lost");
+        await choose("Brim", "Never");
+        await save.click();
+        await dialog.waitFor({ state: "detached" });
+        await page.getByText(/^0\.12 mm .*, 5 walls, Arachne walls, 30% infill, Cubic infill, No brim$/).waitFor({ timeout: 60_000 });
+        const { profile } = await rest("GET", `/api/projects/${projectId}`);
+        const want = { quality: "fine", walls: 5, wallType: "arachne", infill: 30, infillPattern: "cubic", brim: false };
+        if (Object.entries(want).some(([key, value]) => profile.print[key] !== value)) throw new Error(JSON.stringify(profile.print));
+        // Emptying one field leaves the others.
+        await page.getByRole("button", { name: "Change", exact: true }).click();
+        await dialog.getByRole("button", { name: /^Advanced/ }).click();
+        await walls.fill("");
+        await choose("Wall generator", "Preset (Classic)");
+        await save.click();
+        await dialog.waitFor({ state: "detached" });
+        await page.getByText(/^0\.12 mm High Quality, 30% infill, Cubic infill, No brim$/).waitFor({ timeout: 60_000 });
+        await callText("set_print_settings", { project: projectId, quality: "fine" });
+        await historyTab(page)
+            .getByText(`v${before + 3}`, { exact: true })
+            .waitFor({ timeout: 60_000 });
     });
 
     await step("print settings: an agent's build leaves the open dialog and what was picked in it", async () => {
@@ -295,7 +349,7 @@ try {
             .waitFor({ state: "attached", timeout: 30_000 });
         if (!(await dialog.isVisible())) throw new Error("The agent's build closed the dialog");
         // The user's own pick stays, and what they didn't touch follows the agent's.
-        await dialog.getByText("8 walls", { exact: true }).waitFor();
+        await dialog.getByRole("button", { name: "Advanced 8 walls" }).waitFor();
         await dialog.getByRole("button", { name: "Strong", exact: true, pressed: true }).waitFor();
         if (!(await dialog.getByRole("combobox", { name: "Material" }).textContent())?.includes("PETG")) throw new Error("The material picked was lost");
         await dialog.getByRole("button", { name: "Save and rebuild" }).click();
@@ -303,12 +357,13 @@ try {
         const { profile } = await rest("GET", `/api/projects/${projectId}`);
         const got = [profile.material.id, profile.print.quality, profile.print.walls].join();
         if (got !== "petg,strong,8") throw new Error(got);
-        // Focus goes on from the quality once Remove is gone.
+        // Focus goes on from the first field once the reset button is gone.
         await page.getByText(/^0\.20 mm .*8 walls$/).waitFor({ timeout: 60_000 });
         await page.getByRole("button", { name: "Change", exact: true }).click();
-        await dialog.getByRole("button", { name: "Remove" }).click();
-        const focused = await page.evaluate(() => document.activeElement?.textContent);
-        if (focused !== "Strong") throw new Error(`Focus is on ${focused}`);
+        await dialog.getByRole("button", { name: /^Advanced/ }).click();
+        await dialog.getByRole("button", { name: "Reset to preset" }).click();
+        const focused = await page.evaluate(() => (document.activeElement as HTMLInputElement | null)?.name);
+        if (focused !== "walls") throw new Error(`Focus is on ${focused}`);
         await dialog.getByRole("button", { name: "Cancel" }).click();
         await callText("set_print_settings", { project: projectId, quality: "standard" });
         await rest("PUT", `/api/projects/${projectId}/profile`, { printerId: profile.printer.id, materialId: "pla" });

@@ -92,10 +92,12 @@ def overrides(chosen: dict[str, Any], preset: dict[str, Any]) -> dict[str, str]:
         out["wall_loops"] = str(walls)
     if (wall_type := chosen.get("wallType")) is not None:
         out["wall_generator"] = str(wall_type)
+    if (pattern := chosen.get("infillPattern")) is not None:
+        out["sparse_infill_pattern"] = str(pattern)
     if (infill := chosen.get("infill")) is not None:
         # The densities of the skin and skeleton patterns go with it in Bambu Studio's own presets.
         out.update({k: f"{infill}%" for k in ("sparse_infill_density", "skin_infill_density", "skeleton_infill_density") if k in preset})
-        # Only straight lines can fill a part completely; Bambu Studio refuses 100% with the presets' grid and gyroid.
+        # Only straight lines can fill a part completely; Bambu Studio refuses 100% with grid, gyroid and the like.
         if infill == 100:
             out["sparse_infill_pattern"] = "zig-zag"
     if (brim := chosen.get("brim")) is not None:
