@@ -594,9 +594,11 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
             quality: z
                 .enum(["standard", "fine", "strong"])
                 .describe(
-                    "Which of the printer's presets: standard (0.2 mm layers) for most parts, fine (0.12 mm layers, slower) for thin details and smooth surfaces, strong (more walls and infill) for parts that carry load. get_printer_profile has their names.",
+                    "Which of the printer's presets: standard (0.2 mm layers) for most parts, fine (0.12 mm layers, slower) for thin details and smooth surfaces, strong (6 walls, more infill) for load-carrying parts over 6 mm thick. Thinner walls print solid with fewer loops, and faster: use walls instead. get_printer_profile has their names.",
                 ),
-            walls: PrintSettingsSchema.shape.walls.describe("Wall loops, e.g. 4. More walls add strength better than more infill."),
+            walls: PrintSettingsSchema.shape.walls.describe(
+                "Wall loops, e.g. 4. More walls add strength better than more infill. Each is about 0.45 mm on both sides, so 3 fill a 3 mm wall and more do nothing there.",
+            ),
             wall_type: PrintSettingsSchema.shape.wallType.describe(
                 "arachne varies the line width, for walls and details that aren't a multiple of 0.4 mm. classic is the presets' own.",
             ),
@@ -605,7 +607,7 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
                 "The presets' own is grid, and gyroid for fine. gyroid and cubic are about as strong in every direction. honeycomb is strong and slow. lightning only holds up the top surfaces: quick, for display pieces that carry no load. No effect at 0 or 100% infill.",
             ),
             brim: PrintSettingsSchema.shape.brim.describe(
-                "true: always a brim, for tall or narrow parts that could come loose. false: never. Left out, Bambu Studio decides.",
+                "true: always a brim, for tall or narrow parts that could come loose. false: never. Left out, Bambu Studio decides, and it often leaves tall parts without one.",
             ),
         },
         async ({ project, quality, walls, wall_type, infill, infill_pattern, brim }, call) => {
@@ -1000,5 +1002,5 @@ function f(n: number): string {
 }
 
 function truncate(s: string, max: number): string {
-    return s.length > max ? `${s.slice(0, max)}\n… (${s.length - max} more characters)` : s;
+    return s.length > max ? `[CUT OFF: the first ${max} of ${s.length} characters]\n${s.slice(0, max)}` : s;
 }

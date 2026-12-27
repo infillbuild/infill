@@ -19,6 +19,8 @@ from infill_worker.design import BuiltPart
 # The part's own axis that faces the plate → the rotation that puts it there.
 ORIENT = {"-Z": (0, 0, 0), "+Z": (180, 0, 0), "+X": (0, 90, 0), "-X": (0, -90, 0), "+Y": (-90, 0, 0), "-Y": (90, 0, 0)}
 SLENDER = 15.0  # height / width in print orientation above which tall thin prints get a warning
+TALL = 8.0  # height / width of what it stands on above which a brim is worth it; Bambu Studio's own choice often leaves it off
+TALL_FROM = 50.0  # mm: lower parts hold without one
 SUPPORTS_NEEDED_DEG = 60.0  # steeper overhangs (from vertical) need supports; gentler ones usually print
 
 
@@ -56,6 +58,14 @@ def transform_faces(faces: list[FaceTess], loc: Location) -> list[FaceTess]:
         )
 
     return [FaceTess(f.index, [tf(v) for v in f.vertices], f.triangles, f.face) for f in faces]
+
+
+def _base_width(faces: list[FaceTess], loc: Location) -> float | None:
+    """The narrower side of the area the part touches the plate with, feet and the space between them included."""
+    touching = [v for f in transform_faces(faces, loc) for v in f.vertices if v.Z < 0.05]
+    if not touching:
+        return None
+    return min(max(v.X for v in touching) - min(v.X for v in touching), max(v.Y for v in touching) - min(v.Y for v in touching))
 
 
 @dataclass
@@ -102,6 +112,11 @@ def check_printing(part: BuiltPart, faces: list[FaceTess], profile: Any, count: 
         report.warnings.append(
             f"{name}: {size[2]:.1f} mm tall but only {width:.1f} mm wide as printed (print_down=\"{down}\"): tall thin prints "
             f"wobble and snap along layer lines. Print it lying down, e.g. print_down=\"{lying[0]}\"."
+        )
+    elif solids and size[2] > TALL_FROM and not profile.brim and (base := _base_width(faces, loc)) is not None and size[2] > TALL * base:
+        report.warnings.append(
+            f"{name}: {size[2]:.1f} mm tall but stands on a base only {base:.1f} mm wide (print_down=\"{down}\"): it can come loose or wobble while "
+            f"it prints. Turn on the brim in the print settings (set_print_settings with brim=true), or give it a wider base."
         )
 
     if preview or solids == 0:

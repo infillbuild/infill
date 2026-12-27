@@ -56,6 +56,8 @@ class Profile:
     )
     min_wall: float = 0.8
     max_overhang_deg: float = 45.0
+    moving_bed: bool = False  # the bed carries the print front to back (Y)
+    brim: bool | None = None  # always or never; None leaves it to the slicer
 
 
 @dataclass

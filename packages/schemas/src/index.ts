@@ -277,7 +277,13 @@ export type WorkerBuildResult = z.infer<typeof WorkerBuildResultSchema>;
 
 export type FitKind = "press" | "snug" | "sliding" | "loose";
 
-export const PrinterSchema = z.object({ id: z.string(), name: z.string(), buildVolume: Vec3Schema });
+export const PrinterSchema = z.object({
+    id: z.string(),
+    name: z.string(),
+    buildVolume: Vec3Schema,
+    /** The bed carries the print front to back (Y), so plates put a part's long side that way. Versions built before this lack it. */
+    movingBed: z.boolean().optional(),
+});
 export type Printer = z.infer<typeof PrinterSchema>;
 
 export const MaterialSchema = z.object({
@@ -337,8 +343,8 @@ export const PrinterProfileSchema = z.object({
 export type PrinterProfile = z.infer<typeof PrinterProfileSchema>;
 
 export const PRINTERS: Printer[] = [
-    { id: "bambu-a1-mini", name: "Bambu Lab A1 mini", buildVolume: [180, 180, 180] },
-    { id: "bambu-a1", name: "Bambu Lab A1", buildVolume: [256, 256, 256] },
+    { id: "bambu-a1-mini", name: "Bambu Lab A1 mini", buildVolume: [180, 180, 180], movingBed: true },
+    { id: "bambu-a1", name: "Bambu Lab A1", buildVolume: [256, 256, 256], movingBed: true },
     { id: "bambu-p1s", name: "Bambu Lab P1S / P1P", buildVolume: [256, 256, 256] },
     { id: "bambu-x1c", name: "Bambu Lab X1 Carbon", buildVolume: [256, 256, 256] },
     { id: "bambu-h2d", name: "Bambu Lab H2D (single nozzle)", buildVolume: [325, 320, 325] },
@@ -356,7 +362,7 @@ export const MATERIALS: Material[] = [
 export const PRINT_QUALITIES: { id: PrintQuality; name: string; description: string }[] = [
     { id: "standard", name: "Standard", description: "Right for most parts." },
     { id: "fine", name: "Fine", description: "For thin details and smooth surfaces. Slower to print." },
-    { id: "strong", name: "Strong", description: "For parts that carry load." },
+    { id: "strong", name: "Strong", description: "For parts over 6 mm thick that carry load." },
 ];
 export const DEFAULT_PRINT_SETTINGS: PrintSettings = { quality: "standard" };
 
@@ -490,7 +496,7 @@ export function describeProfile(p: PrinterProfile): string {
         return `${q.id} (${describeProcess(profile)}): ${q.description}`;
     });
     return [
-        `Printer: ${p.printer.name}, build volume ${p.printer.buildVolume.join(" × ")} mm, ${p.nozzle} mm nozzle, ${p.layerHeight} mm layers`,
+        `Printer: ${p.printer.name}, build volume ${p.printer.buildVolume.join(" × ")} mm, ${p.nozzle} mm nozzle, ${p.layerHeight} mm layers${p.printer.movingBed ? ". Its bed moves front to back, so plates put each part's long side that way" : ""}`,
         `Material: ${p.material.name}`,
         `Print settings: ${describePrintSettings(p.print)} → ${describeProcess(p)} in Bambu Studio (set_print_settings changes them)`,
         ...(carriesPrintSettings(p) ? [] : [`${noPresetFor(p)} The user has to set them in Bambu Studio.`]),

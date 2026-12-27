@@ -28,11 +28,13 @@ Export takes the plate on screen. A design with three plates is three print jobs
 
 Each project has a print quality. It picks one of your printer's own presets in Bambu Studio:
 
-| Quality  | Use it for                                        | On a Bambu Lab A1    |
-| -------- | ------------------------------------------------- | -------------------- |
-| Standard | Most parts                                        | 0.20 mm Standard     |
-| Fine     | Thin details and smooth surfaces; slower to print | 0.12 mm High Quality |
-| Strong   | Parts that carry load, with more walls and infill | 0.20 mm Strength     |
+| Quality  | Use it for                                                   | On a Bambu Lab A1    |
+| -------- | ------------------------------------------------------------ | -------------------- |
+| Standard | Most parts                                                   | 0.20 mm Standard     |
+| Fine     | Thin details and smooth surfaces; slower to print            | 0.12 mm High Quality |
+| Strong   | Parts over 6 mm thick that carry load; more walls and infill | 0.20 mm Strength     |
+
+Thinner walls print solid with fewer wall loops, and faster than with Strong. For a bracket with 3 mm walls, keep Standard and set 3 wall loops under **Advanced**.
 
 The quality is shown above the export buttons. Choose **Change** to pick another; the project is rebuilt as a new version, and each version exports with the settings it was built with.
 
