@@ -54,7 +54,7 @@ const { app, workspace, auth, localUser } = infill;
     check(
         "a new database gets every migration",
         applied.join() ===
-            "0001_initial,0002_project_printer,0003_tool_calls,0004_mesh_blobs,0005_working_state,0006_usage,0007_limit_exemptions,0008_project_members,0009_collaboration,0010_print_settings",
+            "0001_initial,0002_project_printer,0003_tool_calls,0004_mesh_blobs,0005_working_state,0006_usage,0007_limit_exemptions,0008_project_members,0009_collaboration,0010_print_settings,0011_estimates",
         applied,
     );
     db.close();
@@ -397,6 +397,8 @@ const forBob: Inject[] = [
     { method: "GET", url: `${p}/versions/1/mesh` },
     { method: "GET", url: `${p}/download?format=stl` },
     { method: "POST", url: `${p}/exports`, payload: {} },
+    { method: "POST", url: `${p}/estimates`, payload: { version: 1, plate: 1 } },
+    { method: "GET", url: `${p}/estimates?version=1&plate=1` },
     { method: "POST", url: `${p}/preview`, payload: { overrides: {} } },
     { method: "POST", url: `${p}/params`, payload: { name: "wall", value: 3 } },
 
@@ -465,6 +467,7 @@ const expected = [
     "/api/projects/{id}/compare",
     "/api/projects/{id}/describe",
     "/api/projects/{id}/download",
+    "/api/projects/{id}/estimates",
     "/api/projects/{id}/exports",
     "/api/projects/{id}/files",
     "/api/projects/{id}/links",
@@ -1381,6 +1384,8 @@ check("Bob still heard nothing", heard.bob === 1, heard); // his own printer cha
         { method: "GET", url: `${p}/versions/1/mesh` },
         { method: "GET", url: `${p}/download?format=stl` },
         { method: "POST", url: `${p}/exports`, payload: { format: "stl" } },
+        { method: "POST", url: `${p}/estimates`, payload: { version: latestSeq, plate: 1 } },
+        { method: "GET", url: `${p}/estimates?version=${latestSeq}&plate=1` },
         { method: "POST", url: `${p}/describe`, payload: { version: 1, entities: [{ part, kind: "face", id: 0 }] } },
         { method: "POST", url: `${p}/links`, payload: { version: 1, entities: [{ part, kind: "face", id: 0 }] } },
         { method: "GET", url: `/api/links/${link.id}` },

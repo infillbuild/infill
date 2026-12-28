@@ -5,11 +5,13 @@ import {
     RequirementSchema,
     EntityDescriptorSchema,
     EntityMatchSchema,
+    PrintEstimateSchema,
     WorkerBuildResultSchema,
     type EntityDescriptor,
     type EntityMatch,
     type EntityRef,
     type MeshPayload,
+    type PrintEstimate,
     type PrinterProfile,
     type WorkerBuildResult,
 } from "@infill/schemas";
@@ -171,6 +173,26 @@ export class GeometryWorker {
         return { ...out, data: bytes, bytes: bytes.length };
     }
 
+    /**
+     * What a plate takes to print, sliced as `print` says. The version's own profile builds the parts. Null when it gave way
+     * to another job (WorkerProcess.giveWay): ask again.
+     */
+    async estimate(
+        key: string,
+        files: Record<string, string>,
+        overrides: Record<string, unknown>,
+        profile: PrinterProfile,
+        print: PrinterProfile,
+        plate: number,
+        geometryDigest?: string,
+        savedPlates?: MeshPayload["plates"],
+    ): Promise<PrintEstimate | null> {
+        const params = { files, overrides, profile, printProfile: print, plate, geometryDigest, savedPlates };
+        // The slicer stops by itself after 90 s (slicer.py); the parts may have to be built again first.
+        const raw = await this.run(key, "estimate", params, config.buildTimeoutMs + 100_000);
+        return (raw as { none?: string }).none === "interrupted" ? null : PrintEstimateSchema.parse(raw);
+    }
+
     query(
         key: string,
         files: Record<string, string>,
@@ -209,7 +231,7 @@ export class GeometryWorker {
     }
 }
 
-/** One project's worker. It runs one job at a time; the rest wait in its queue. */
+/** One project's worker. It runs one job at a time; the rest wait in its queue, and an estimate makes way for any of them. */
 class WorkerProcess {
     private queue: Promise<unknown> = Promise.resolve();
     private handle: WorkerHandle | null = null;
@@ -223,6 +245,10 @@ class WorkerProcess {
     private replacing = false;
     /** Its project is gone, or the server is stopping: jobs still queued don't start another worker. */
     private stopped = false;
+    /** Jobs in the queue that aren't estimates. */
+    private waiting = 0;
+    /** The estimate it's working on, by the job's id. */
+    private estimating: number | null = null;
 
     constructor(
         private readonly project: string,
@@ -232,7 +258,16 @@ class WorkerProcess {
     ) {}
 
     run(method: string, params: unknown, budget: Budget): Promise<unknown> {
-        const job = () => this.call(method, params, budget);
+        const estimate = method === "estimate";
+        const job = () => {
+            if (!estimate) this.waiting--;
+            else if (this.waiting) return Promise.resolve({ none: "interrupted" });
+            return this.call(method, params, budget);
+        };
+        if (!estimate) {
+            this.waiting++;
+            this.giveWay();
+        }
         const result = this.queue.then(job, job);
         this.queue = result.then(
             () => undefined,
@@ -244,6 +279,13 @@ class WorkerProcess {
             const timer = setTimeout(() => reject(expired()), budget.deadline - performance.now());
             result.finally(() => clearTimeout(timer)).then(resolve, reject);
         });
+    }
+
+    /** Stops the estimate that's running, so the job that just came in doesn't wait for it. The worker answers "interrupted". */
+    private giveWay(): void {
+        if (this.estimating === null || !this.pending.has(this.estimating)) return;
+        this.handle?.send(JSON.stringify({ cancel: this.estimating }) + "\n").catch(() => undefined);
+        this.estimating = null;
     }
 
     stop(): void {
@@ -286,6 +328,10 @@ class WorkerProcess {
                 handle = this.handle!;
                 await handle.send(line);
             }
+            if (method === "estimate") {
+                this.estimating = id;
+                if (this.waiting) this.giveWay();
+            }
             return await result;
         } catch (err) {
             const p = this.pending.get(id);
@@ -296,6 +342,7 @@ class WorkerProcess {
             throw err instanceof WorkerError ? err : new WorkerError(`Could not reach the geometry worker: ${errorText(err)}`);
         } finally {
             clearInterval(watch);
+            if (this.estimating === id) this.estimating = null;
             const preview = method === "build" && (params as { preview?: boolean }).preview;
             this.options.onUsage?.(this.project, preview ? "preview" : method, performance.now() - startedAt);
             if (this.handle === handle) handle.idle();
@@ -437,7 +484,7 @@ class WorkerProcess {
 }
 
 function timeoutMessage(method: string, timeoutMs: number, stages: Stage[]): string {
-    const what = method === "query" ? "query" : method === "checks" ? "check run" : "build";
+    const what = method === "query" ? "query" : method === "checks" ? "check run" : method === "estimate" ? "estimate" : "build";
     const took = `The ${what} took longer than ${Math.round(timeoutMs / 1000)} s and was stopped`;
     const last = stages.at(-1);
     const stage = last && STAGES.get(last.name);

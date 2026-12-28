@@ -13,6 +13,7 @@ import {
     type PartSummary,
     type PrinterProfile,
     type Person,
+    type PrintEstimate,
     type PrintSettings,
     type ProjectMember,
     type ProjectSummary,
@@ -523,6 +524,26 @@ export class Store {
             const result = JSON.stringify({ ...JSON.parse(row.result), geometryDigest, savedPlates });
             await trx.updateTable("versions").set({ result }).where("project_id", "=", projectId).where("seq", "=", seq).execute();
         });
+    }
+
+    async getEstimate(projectId: string, seq: number, plate: number, settings: string): Promise<PrintEstimate | null> {
+        const row = await this.db
+            .selectFrom("estimates")
+            .select("result")
+            .where("project_id", "=", projectId)
+            .where("seq", "=", seq)
+            .where("plate", "=", plate)
+            .where("settings", "=", settings)
+            .executeTakeFirst();
+        return row ? (JSON.parse(row.result) as PrintEstimate) : null;
+    }
+
+    async addEstimate(projectId: string, seq: number, plate: number, settings: string, estimate: PrintEstimate): Promise<void> {
+        await this.db
+            .insertInto("estimates")
+            .values({ project_id: projectId, seq, plate, settings, result: JSON.stringify(estimate) })
+            .onConflict((oc) => oc.columns(["project_id", "seq", "plate", "settings"]).doNothing())
+            .execute();
     }
 
     async listVersions(projectId: string, before?: number): Promise<TimelineEntry[]> {

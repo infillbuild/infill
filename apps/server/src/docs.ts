@@ -298,6 +298,7 @@ Print settings (set_print_settings; they go into the Bambu Studio file)
 - Thin walls: a loop is about 0.45 mm on each side, so 3 loops fill a 3 mm wall and 6 fill one of 5.4 mm. For a load-carrying part with thinner walls than that, keep "standard" and set walls to what fills them (thickness ÷ 0.9): "strong" gives the same solid wall and takes longer.
 - wall_type "arachne" for walls and details that aren't a multiple of 0.4 mm. brim for tall or narrow parts: Bambu Studio often leaves it off by itself. infill_pattern "gyroid" or "cubic" when the load comes from several directions; walls add more strength than infill.
 - Leave everything else out, and apply what you'd recommend rather than only writing it in your answer.
+- estimate_print says what a version takes to print, and with compare what other settings would: about how much longer "strong" or a fourth wall takes, and how much more filament. Use its numbers instead of guessing print times.
 
 Assembly
 - Leave tool access to screws (screwdriver shaft ≈ 5–6 mm).

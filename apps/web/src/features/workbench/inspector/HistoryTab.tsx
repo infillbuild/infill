@@ -20,6 +20,7 @@ const TOOL_LABELS: Record<string, string> = {
     undo_edit: "Undid edit in",
     build: "Building",
     revert: "Reverting to",
+    estimate_print: "Estimated the print",
     export: "Exported",
     open_in_slicer: "Opened in",
     render: "Rendered",

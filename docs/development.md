@@ -27,6 +27,7 @@ Running locally differs from infill.build in a few defaults, all set by the vari
 - **Workers run in macOS's sandbox** (`sandbox-exec`) on a Mac; elsewhere pick `docker` or `e2b` with `INFILL_SANDBOX`. A server with a public URL refuses to run them unsandboxed.
 - **Data** lives in `~/Library/Application Support/Infill` on macOS, `~/.local/share/infill` elsewhere (override with `INFILL_HOME`).
 - **3MF exports** take Bambu Studio's presets from its installed copy (or `INFILL_BAMBU_PROFILES`); the production image carries a pinned release's.
+- **Print estimates** need the slicer in the worker images, which runs on x86-64 Linux only, so a server on a Mac has none.
 - `/` opens your projects; `INFILL_SITE=1` shows the public site there instead.
 
 ## Scripts
@@ -68,6 +69,7 @@ The server takes its settings from environment variables. `npm run dev` and `npm
 | `INFILL_ALLOWED_HOSTS`                               | none                                                    | More host names the server answers to (comma-separated), besides the public URL's and localhost                                                |
 | `INFILL_HOME`                                        | `~/Library/Application Support/Infill` (macOS)          | Data folder (database, exports)                                                                                                                |
 | `INFILL_BAMBU_PROFILES`                              | installed Bambu Studio's (the worker image has its own) | `BBL` system profiles folder the 3MF export takes its presets from                                                                             |
+| `INFILL_SLICER`                                      | none (the worker image has its own)                     | Folder with the slicer for print estimates (`worker/get_slicer.py <folder>`, x86-64 Linux only). Without it there are no estimates             |
 | `INFILL_BUILD_TIMEOUT_MS`                            | `120000`                                                | Build timeout before the worker is restarted                                                                                                   |
 | `INFILL_SANDBOX`                                     | `macos` on a Mac, else `off`                            | Where workers run: `macos`, `docker`, `off` or `e2b`. A public URL refuses `off`                                                               |
 | `INFILL_WORKER_MEMORY_MB`                            | `2048`                                                  | Memory a worker may use before its job is stopped                                                                                              |

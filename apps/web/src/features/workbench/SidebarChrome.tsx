@@ -27,6 +27,7 @@ import { Spinner } from "@infill/ui/components/spinner";
 import { DeleteProjectDialog } from "@/features/projects/DeleteProjectDialog";
 import { ProjectPrinter } from "@/features/profile/PrinterPicker";
 import { LeaveProjectDialog } from "@/features/projects/LeaveProjectDialog";
+import { PrintEstimate } from "./PrintEstimate";
 import { ShareMenu } from "./ShareMenu";
 
 /** The top of the left panel: the way back and the project. As tall as the bar atop the right panel, so the two line up. */
@@ -238,6 +239,7 @@ export function ShareBar({ project, viewingSeq, pair }: { project: ProjectDetail
 export function ExportFooter({
     project,
     version,
+    plate,
     plateLabel,
     onOpenInSlicer,
     opening,
@@ -248,6 +250,8 @@ export function ExportFooter({
     project: ProjectDetail;
     /** The version on screen, which is what is exported. */
     version: VersionSummary;
+    /** Which plate that is. */
+    plate: number;
     /** "plate 2 of 3" when there are several plates. */
     plateLabel: string | null;
     onOpenInSlicer: () => void;
@@ -266,6 +270,7 @@ export function ExportFooter({
                 {plateLabel && <span className="text-muted-foreground">{plateLabel}</span>}
             </div>
             {printer}
+            {version.plates.length > 0 && <PrintEstimate key={`${version.seq} ${plate}`} project={project} version={version} plate={plate} />}
             {tooBig.length > 0 && (
                 <p className="mb-2 flex gap-1.5 text-xs text-muted-foreground">
                     <AlertTriangle className="mt-px size-3.5 shrink-0 text-warning" />

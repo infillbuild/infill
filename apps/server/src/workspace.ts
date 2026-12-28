@@ -22,10 +22,12 @@ import {
     type EntityDescriptor,
     type EntityMatch,
     type EntityRef,
+    type EstimateReply,
     type LinkRecord,
     MeshPayloadSchema,
     type MeshPayload,
     type PrinterProfile,
+    type PrintEstimate,
     type PrintSettings,
     type ProjectDetail,
     type ProjectListItem,
@@ -164,6 +166,8 @@ export class Workspace {
     private undo = new Map<string, { content: string; userId: string }[]>();
     private fileLocks = new Map<string, Promise<unknown>>();
     private locks = new Map<string, Promise<unknown>>();
+    /** Print estimates being worked out, by project, version, plate and settings: whoever asks meanwhile waits for the same one. */
+    private estimating = new Map<string, Promise<PrintEstimate | null>>();
     /** Builds that save a version, by the owner of the project they ran for (config.limits.builds). */
     private readonly buildStarts = new RollingCount(BUILD_WINDOW_MS);
     private readonly limitRequests = new RollingCount(86_400_000);
@@ -1415,6 +1419,57 @@ export class Workspace {
         }
     }
 
+    /**
+     * What a plate of a version takes to print, with its own print settings or others: worked out once, then saved. Null when
+     * a newer version replaced it meanwhile, or the worker stayed busy with other jobs.
+     */
+    async estimate(v: VersionRecord, plate: number, print?: PrintSettings): Promise<PrintEstimate | null> {
+        if (plate > v.plates.length) throw new UserFacingError(`v${v.seq} has ${v.plates.length ? `${v.plates.length} plate(s)` : "nothing on a plate"}.`);
+        const profile = print ? makeProfile(v.profile.printer.id, v.profile.material.id, print) : v.profile;
+        const settings = profileKey(profile);
+        const saved = await this.store.getEstimate(v.projectId, v.seq, plate, settings);
+        if (saved) return saved;
+        const key = [v.projectId, v.seq, plate, settings].join(" ");
+        const running = this.estimating.get(key) ?? this.sliceWhenFree(v, plate, profile, settings).finally(() => this.estimating.delete(key));
+        this.estimating.set(key, running);
+        return running;
+    }
+
+    /** The estimate if there is one, or else whether it's being worked out. `waitMs`: start it, and wait that long for it. */
+    async estimateReply(projectId: string, seq: number, plate: number, waitMs?: number): Promise<EstimateReply> {
+        const v = await this.version(projectId, seq);
+        const settings = profileKey(v.profile);
+        if (waitMs === undefined) {
+            const estimate = await this.store.getEstimate(projectId, seq, plate, settings);
+            return { estimate, pending: !estimate && this.estimating.has([projectId, seq, plate, settings].join(" ")) };
+        }
+        const estimate = await within(this.estimate(v, plate), waitMs);
+        return { estimate: estimate ?? null, pending: estimate === undefined };
+    }
+
+    private async sliceWhenFree(v: VersionRecord, plate: number, profile: PrinterProfile, settings: string): Promise<PrintEstimate | null> {
+        const wasLatest = (await this.store.latestSeq(v.projectId)) === v.seq;
+        for (let attempt = 0; attempt < 5; attempt++) {
+            if (attempt) await new Promise((resolve) => setTimeout(resolve, 1000));
+            // After the build that's running, whose version may replace this one.
+            await this.withLock(v.projectId, async () => undefined);
+            if (wasLatest && (await this.store.latestSeq(v.projectId)) !== v.seq) return null;
+            try {
+                const out = await this.verified(v, (digest, plates) =>
+                    this.geometry.estimate(v.projectId, v.files, v.overrides, v.profile, profile, plate, digest, plates),
+                );
+                if (!out) continue;
+                // Another worker may have a slicer.
+                if (!("none" in out && out.none === "unavailable")) await this.store.addEstimate(v.projectId, v.seq, plate, settings, out);
+                return out;
+            } catch (err) {
+                if (err instanceof UserFacingError) throw err;
+                throw new UserFacingError(`Couldn't estimate the print. ${workerFailure(err).message}`);
+            }
+        }
+        return null;
+    }
+
     /** Run inspection code against a version's parts (default: latest). Returns text for the agent. */
     async query(user: User, projectId: string, code: string, seq?: number): Promise<string> {
         const [v, working] = await Promise.all([this.version(projectId, seq), this.store.getFiles(projectId)]);
@@ -1484,6 +1539,15 @@ export class Workspace {
     private withLock<T>(projectId: string, fn: () => Promise<T>): Promise<T> {
         return serially(this.locks, projectId, fn);
     }
+}
+
+/** What the promise comes to, or undefined if that takes longer than this. */
+export async function within<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<undefined>((resolve) => (timer = setTimeout(() => resolve(undefined), ms)));
+    // It goes on after this gave up on it, and may fail with nobody waiting.
+    promise.catch(() => undefined);
+    return Promise.race([promise, late]).finally(() => clearTimeout(timer));
 }
 
 /** Runs fn after everything queued before it under the same key has settled. */

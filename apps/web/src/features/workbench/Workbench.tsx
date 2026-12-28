@@ -501,6 +501,7 @@ function WorkbenchView({ pair, onCompare, projectId, seq, tab, link, onTabChange
                         <ExportFooter
                             project={project}
                             version={shownVersion}
+                            plate={plate}
                             plateLabel={`${pair ? "After · " : ""}v${version} · ${plateCount ? "Plate " + plate + " of " + plateCount : "Assembly"}`}
                             onOpenInSlicer={sendToSlicer}
                             opening={openInSlicer.isPending}

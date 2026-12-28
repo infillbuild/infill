@@ -12,6 +12,11 @@ RUN git clone -q --depth 1 --branch "$BAMBU_STUDIO" --filter=blob:none --sparse 
     && mkdir /presets && mv /bambu/resources/profiles/BBL.json /bambu/resources/profiles/BBL /presets/ \
     && find /presets -name '*.png' -delete
 
+# The slicer that print estimates come from (x86-64 only; elsewhere the folder is empty and there are no estimates).
+FROM python:3.12-slim AS slicer
+COPY get_slicer.py /
+RUN python3 /get_slicer.py /slicer
+
 FROM python:3.12-slim
 # OCP (OpenCascade) links against these even without a display.
 RUN apt-get update && apt-get install -y --no-install-recommends libgl1 libx11-6 libexpat1 && rm -rf /var/lib/apt/lists/*
@@ -25,8 +30,9 @@ RUN pip install --no-cache-dir uv==0.7.15 \
     && pip uninstall -y uv && rm -rf /root/.cache
 COPY src ./src
 COPY --from=presets /presets /presets
+COPY --from=slicer /slicer /slicer
 
 ENV PATH=/worker/.venv/bin:$PATH PYTHONPATH=/worker/src PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HOME=/scratch \
-    INFILL_BAMBU_PROFILES=/presets/BBL
+    INFILL_BAMBU_PROFILES=/presets/BBL INFILL_SLICER=/slicer
 USER 65534:65534
 ENTRYPOINT ["python", "-m", "infill_worker"]

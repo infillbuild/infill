@@ -8,6 +8,7 @@ import {
     CameraSpecSchema,
     DescribeReplySchema,
     EntityRefSchema,
+    EstimateReplySchema,
     ExportReplySchema,
     LinkRecordSchema,
     MeshPayloadSchema,
@@ -242,6 +243,34 @@ export const projectRoutes: FastifyPluginAsyncZod = async (app) => {
                 tooBig: out.tooBig,
             });
         },
+    );
+
+    app.get(
+        "/estimates",
+        {
+            config: viewing,
+            schema: {
+                tags,
+                summary: "What a plate of a version takes to print, if that has been worked out",
+                querystring: z.object({ version: Seq, plate: Seq }),
+                response: replies({ 200: EstimateReplySchema }),
+            },
+        },
+        async (req) => workspace.estimateReply(req.project.id, req.query.version, req.query.plate),
+    );
+
+    app.post(
+        "/estimates",
+        {
+            config: viewing,
+            schema: {
+                tags,
+                summary: "Work out what a plate of a version takes to print. Still pending after 20 s: ask again",
+                body: z.object({ version: Seq, plate: Seq }),
+                response: replies({ 200: EstimateReplySchema }),
+            },
+        },
+        async (req) => workspace.estimateReply(req.project.id, req.body.version, req.body.plate, 20_000),
     );
 
     // -- human edits: parameters, code, reverts -------------------------------------------

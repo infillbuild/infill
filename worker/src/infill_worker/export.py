@@ -12,16 +12,18 @@ from __future__ import annotations
 
 import base64
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from build123d import Compound, Mesher, export_step, export_stl
 
-from infill_worker import bambu
+from infill_worker import bambu, slicer
 from infill_worker.build import _profile, cached_or_build
 from infill_worker.design import BuiltInstance, Design
 from infill_worker.plates import layout
 from infill_worker.printability import location_from_matrix
+from infill_worker.tessellate import viewport_precision
 
 
 def export(
@@ -75,13 +77,8 @@ def export(
         if not 1 <= index <= len(plates):
             raise ValueError(f"there is no plate {index}; this build has {len(plates)} plate(s)")
         chosen_plate = plates[index - 1]
-        by_name = {p.name: p for p in design.parts}
-        shapes, names = [], []
-        for item in chosen_plate["items"]:
-            s = location_from_matrix(item["matrix"]) * by_name[item["part"]].shape
-            s.label = item["name"]
-            shapes.append(s)
-            names.append(item["name"])
+        shapes = _on_plate(design, chosen_plate)
+        names = [item["name"] for item in chosen_plate["items"]]
         plate_info = {"plate": index, "plates": len(plates)}
 
     presets = _bambu_presets(profile, chosen_plate) if fmt == "3mf" and chosen_plate else None
@@ -94,7 +91,7 @@ def export(
             mesher.add_shape(s, linear_deflection=0.01, angular_deflection=0.1, part_number=n)
         mesher.write(str(target))
     elif fmt == "stl":
-        export_stl(shapes[0] if len(shapes) == 1 else Compound(children=shapes), str(target), tolerance=0.01, angular_tolerance=0.1)
+        _write_stl(shapes, target)
     else:
         export_step(shapes[0] if len(shapes) == 1 else Compound(children=shapes), str(target))
 
@@ -102,6 +99,56 @@ def export(
     target.unlink()
     target.parent.rmdir()
     return {"data": base64.b64encode(data).decode("ascii"), "parts": names, **plate_info}
+
+
+FINE_FACES = 150  # up to here an estimate slices the mesh an export has
+
+
+def estimate(
+    files: dict[str, str],
+    overrides: dict[str, Any],
+    profile: dict[str, Any],
+    plate: int,
+    saved_plates: list[dict[str, Any]] | None = None,
+    print_profile: dict[str, Any] | None = None,
+    cancelled: Callable[[], bool] = lambda: False,
+) -> dict[str, Any]:
+    """Print time and filament of one plate (slicer.py). print_profile slices the same plate with other print settings."""
+    if slicer.folder() is None:
+        return {"none": "unavailable"}
+    design = cached_or_build(files, overrides, profile).design
+    plates = saved_plates if saved_plates is not None else layout(design, _profile(profile))
+    if not 1 <= plate <= len(plates):
+        raise ValueError(f"there is no plate {plate}; this build has {len(plates)} plate(s)")
+    chosen = plates[plate - 1]
+    target = Path(tempfile.mkdtemp(prefix="infill-estimate-")) / "plate.stl"
+    try:
+        shapes = _on_plate(design, chosen)
+        if sum(len(s.faces()) for s in shapes) <= FINE_FACES:
+            _write_stl(shapes, target)
+        else:
+            # As fine as the build meshed them: finer can take more memory than a worker has (hundreds of holes in a face).
+            precision = [viewport_precision(s) for s in shapes]
+            _write_stl(shapes, target, min(t for t, _ in precision), min(a for _, a in precision))
+        return slicer.estimate(target, print_profile or profile, str(chosen["material"]), cancelled)
+    finally:
+        target.unlink(missing_ok=True)
+        target.parent.rmdir()
+
+
+def _on_plate(design: Design, plate: dict[str, Any]) -> list[Any]:
+    """The plate's copies where they print, each labeled with its name."""
+    by_name = {p.name: p for p in design.parts}
+    shapes = []
+    for item in plate["items"]:
+        s = location_from_matrix(item["matrix"]) * by_name[item["part"]].shape
+        s.label = item["name"]
+        shapes.append(s)
+    return shapes
+
+
+def _write_stl(shapes: list[Any], target: Path, tolerance: float = 0.01, angular: float = 0.1) -> None:
+    export_stl(shapes[0] if len(shapes) == 1 else Compound(children=shapes), str(target), tolerance=tolerance, angular_tolerance=angular)
 
 
 def _bambu_presets(profile: dict[str, Any] | None, plate: dict[str, Any]) -> bambu.Presets | None:

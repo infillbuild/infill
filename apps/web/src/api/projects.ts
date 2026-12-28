@@ -5,6 +5,7 @@ import type {
     TimelineEntry,
     VersionSummary,
     BuildReply,
+    EstimateReply,
     ExportReply,
     MeshPayload,
     PreviewReply,
@@ -69,6 +70,19 @@ export const meshQuery = (id: string, seq: number) =>
         queryFn: ({ signal }) => request<MeshPayload>("GET", `/api/projects/${id}/versions/${seq}/mesh`, undefined, signal),
         staleTime: "static",
         gcTime: 10 * 60_000,
+    });
+
+/** What a plate takes to print. `start` works it out when there is no estimate yet, which can take a while (pending). */
+export const estimateQuery = (id: string, seq: number, plate: number, start: boolean) =>
+    queryOptions({
+        queryKey: ["estimates", id, seq, plate, start],
+        queryFn: () =>
+            start
+                ? request<EstimateReply>("POST", `/api/projects/${id}/estimates`, { version: seq, plate })
+                : request<EstimateReply>("GET", `/api/projects/${id}/estimates?version=${seq}&plate=${plate}`),
+        staleTime: "static",
+        retry: false,
+        refetchInterval: (query) => (query.state.data?.pending ? 2000 : false),
     });
 
 export function downloadUrl(id: string, format: "3mf" | "stl" | "step", version?: number, plate?: number): string {
