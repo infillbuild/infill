@@ -46,6 +46,16 @@ Your agent can set all of this too. Ask for it, or ask what it recommends:
 
 What the agent set shows in the dialog, where you can change it. Everything else, such as speeds, temperatures and supports, stays in Bambu Studio.
 
+## Print time and filament
+
+Above the export buttons, Infill shows about how long the plate on screen takes to print and how much filament it uses. It slices the plate with your print settings to find out, so the numbers appear a few seconds after a build.
+
+They are estimates: they leave out supports, and your slicer can come to a somewhat different time, most of all with Fine. A very complex plate may get no estimate. An older version without one has a button to work it out.
+
+Your agent can compare settings before you choose:
+
+> How much longer would this take with Strong, or with four walls?
+
 ## Open in Bambu Studio
 
 Choose **Open in Bambu Studio** to send the plate on screen straight to the slicer. Bambu Studio has to be installed on the computer you're using. The project opens with your printer, the filament for its material and the print settings already chosen; review them and slice as usual.
@@ -65,5 +75,5 @@ It replies with a download link that works for one day, or with a link that open
 ## Before you print
 
 - Check **Inspect** for parts marked as needing supports, and turn supports on in the slicer if so.
-- Look at the slicer's own preview. Infill's checks are estimates and don't replace it.
+- Look at the slicer's own preview. Infill's checks and print times are estimates and don't replace it.
 - For press and sliding fits on a printer you haven't calibrated, print a small test piece first.

@@ -16,6 +16,7 @@ const template = Template({ fileContextPath: config.workerDir, fileIgnorePattern
     // OCP (OpenCascade) links against these even without a display.
     .aptInstall(["libgl1", "libx11-6", "libexpat1", "git"])
     .copy(["pyproject.toml", "uv.lock"], `${WORKER}/`)
+    .copy("get_slicer.py", `${WORKER}/`)
     .copy("src", `${WORKER}/src`)
     .runCmd(`chown -R user:user ${WORKER}`, { user: "root" })
     .runCmd(
@@ -24,6 +25,7 @@ const template = Template({ fileContextPath: config.workerDir, fileIgnorePattern
     .runCmd(
         `git clone -q --depth 1 --branch ${BAMBU_STUDIO} --filter=blob:none --sparse https://github.com/bambulab/BambuStudio.git ${HOME}/bambu && git -C ${HOME}/bambu sparse-checkout set --no-cone /resources/profiles/BBL.json /resources/profiles/BBL/ && mkdir -p ${HOME}/presets && mv ${HOME}/bambu/resources/profiles/BBL.json ${HOME}/bambu/resources/profiles/BBL ${HOME}/presets/ && rm -rf ${HOME}/bambu && find ${HOME}/presets -name '*.png' -delete`,
     )
+    .runCmd(`python3 ${WORKER}/get_slicer.py ${HOME}/slicer`)
     .setEnvs({
         PYTHONPATH: `${WORKER}/src`,
         PYTHONUNBUFFERED: "1",
@@ -32,6 +34,7 @@ const template = Template({ fileContextPath: config.workerDir, fileIgnorePattern
         TMPDIR: "/tmp/scratch",
         XDG_CACHE_HOME: "/tmp/scratch",
         INFILL_BAMBU_PROFILES: `${HOME}/presets/BBL`,
+        INFILL_SLICER: `${HOME}/slicer`,
         INFILL_READY_FILE: READY,
     })
     .setStartCmd(`mkdir -p /tmp/scratch && exec ${WORKER}/.venv/bin/python -m infill_worker`, waitForFile(READY));

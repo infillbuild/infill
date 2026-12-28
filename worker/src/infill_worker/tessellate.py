@@ -42,11 +42,15 @@ def triangulate(shape: Any, tolerance: float, angular: float) -> tuple[list[Vect
     return vertices, triangles
 
 
-def tessellate_part(name: str, color: str | None, shape: Any) -> tuple[dict[str, Any], list[FaceTess]]:
+def viewport_precision(shape: Any) -> tuple[float, float]:
+    """How far the viewport's mesh may stray from the shape (mm), and turn between two triangles (radians)."""
     bb = shape.bounding_box()
     diag = math.sqrt(bb.size.X**2 + bb.size.Y**2 + bb.size.Z**2) or 1.0
-    tolerance = min(max(diag / 2000.0, 0.01), 0.2)
-    angular = 0.15
+    return min(max(diag / 2000.0, 0.01), 0.2), 0.15
+
+
+def tessellate_part(name: str, color: str | None, shape: Any) -> tuple[dict[str, Any], list[FaceTess]]:
+    tolerance, angular = viewport_precision(shape)
 
     positions = array("f")
     indices = array("I")

@@ -54,6 +54,8 @@ export interface Database {
     usage_days: { user_id: string; day: string; kind: string; count: number; ms: number };
     /** Accounts the limits on what one user may use (config.limits) don't apply to, and since when. */
     limit_exemptions: { user_id: string; since: string };
+    /** What a plate of a version takes to print with some settings (profileKey), as JSON (PrintEstimate). It never changes. */
+    estimates: { project_id: string; seq: number; plate: number; settings: string; result: string };
     links: { id: string; project_id: string; seq: number; created_at: string; label: string; entities: string; camera: string | null };
     /**
      * What people and their agents changed in a project, for since_last. Ids sort by time. `author` says whether the
@@ -406,6 +408,19 @@ export const migrations = (blobs: BlobStore): Record<string, SchemaMigration> =>
             await db.schema
                 .alterTable("projects")
                 .addColumn("print_settings", "text", (c) => c.notNull().defaultTo('{"quality":"standard"}'))
+                .execute();
+        },
+    },
+    "0011_estimates": {
+        async up(db: Kysely<any>) {
+            await db.schema
+                .createTable("estimates")
+                .addColumn("project_id", "text", (c) => c.notNull().references("projects.id").onDelete("cascade"))
+                .addColumn("seq", "integer", (c) => c.notNull())
+                .addColumn("plate", "integer", (c) => c.notNull())
+                .addColumn("settings", "text", (c) => c.notNull())
+                .addColumn("result", "text", (c) => c.notNull())
+                .addPrimaryKeyConstraint("estimates_pk", ["project_id", "seq", "plate", "settings"])
                 .execute();
         },
     },

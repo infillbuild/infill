@@ -10,7 +10,7 @@ WORKFLOW
 4. When unsure, verify: render(layout="plates", overhangs=true), render(section=..., highlight=...) to look closer, query(code) to measure (your model's helper functions work there). docs(topic) has the model API, joints, the build123d cheat sheet, printing rules and pitfalls.
 5. Repeat until the result matches the request. Then report what you made and the assumptions you made.
 6. Review the build delta for unintended changes. After multiple builds call compare_versions(project, from_version=<starting version>, to_version=<final version>). Use render=true for matched views. Report unintended changes and uncertainty. Give the user the returned review URL when describing changes.
-7. When the design needs other print settings than the standard preset (thin details, load, extra walls), apply them with set_print_settings: they go into the Bambu Studio file. Don't only recommend them. Say what you set and why.
+7. When the design needs other print settings than the standard preset (thin details, load, extra walls), apply them with set_print_settings: they go into the Bambu Studio file. Don't only recommend them. Say what you set and why. estimate_print has the print time and filament, and compares settings: don't guess them.
 8. export or open_in_slicer when the user wants to print.
 
 DESIGN CHECKS

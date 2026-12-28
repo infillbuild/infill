@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import Fastify from "fastify";
-import { carriesPrintSettings, DEFAULT_PROFILE, makeProfile, MATERIALS, PRESET_VALUES, PRINT_QUALITIES, PRINTERS } from "@infill/schemas";
+import { carriesPrintSettings, DEFAULT_PROFILE, INFILL_PATTERNS, makeProfile, MATERIALS, PRESET_VALUES, PRINT_QUALITIES, PRINTERS } from "@infill/schemas";
 
 // Long enough for a new E2B sandbox's first build, whose memory is still loading from the snapshot.
 const TIME_LIMIT_S = process.argv.includes("e2b") ? 40 : 10;
@@ -154,6 +154,47 @@ for (const mode of modes) {
                 if (carried !== carriesPrintSettings(profile)) wrong.push(`${printer.id} ${material.id}: ${JSON.stringify(used?.changed ?? null)}`);
             }
         check("a 3MF carries what a project sets, for every printer and material the app says so of", wrong.length === 0, wrong);
+    }
+    // The slicer in the worker images is for x86-64 only. Its catalog has to have every preset the app picks, by our names.
+    const box = { "model.py": model("pass") };
+    const estimateWith = (profile = DEFAULT_PROFILE) => pool.estimate("ok", box, {}, DEFAULT_PROFILE, profile, 1);
+    const first = await estimateWith();
+    if (mode === "off" || mode === "macos" || (mode === "docker" && process.arch !== "x64" && first && "none" in first))
+        check("without a slicer, an estimate says so", first !== null && "none" in first && first.none === "unavailable", first);
+    else {
+        const without: string[] = [];
+        for (const printer of PRINTERS) {
+            const profiles = [
+                ...PRINT_QUALITIES.map((q) => makeProfile(printer.id, "pla", { quality: q.id })),
+                ...MATERIALS.slice(1).map((m) => makeProfile(printer.id, m.id)),
+            ];
+            for (const profile of profiles) {
+                const e = await estimateWith(profile);
+                if (!e || !("seconds" in e && e.seconds > 60 && e.grams > 0.3 && e.grams < 3))
+                    without.push(`${printer.id} ${profile.print.quality} ${profile.material.id}: ${JSON.stringify(e)}`);
+            }
+        }
+        check("every printer's qualities and materials get a print estimate", without.length === 0, without);
+        const patterns: string[] = [];
+        for (const { id: infillPattern } of INFILL_PATTERNS) {
+            const e = await estimateWith(
+                makeProfile("bambu-a1", "pla", { quality: "standard", walls: 1, wallType: "arachne", infill: 40, infillPattern, brim: true }),
+            );
+            if (!e || "none" in e) patterns.push(`${infillPattern}: ${JSON.stringify(e)}`);
+        }
+        check("and every infill pattern", patterns.length === 0, patterns);
+        const solid = await estimateWith(makeProfile("bambu-a1", "pla", { quality: "standard", infill: 100 }));
+        const plain = await estimateWith(makeProfile("bambu-a1", "pla"));
+        check("more infill takes more filament", !!solid && !!plain && "grams" in solid && "grams" in plain && solid.grams > plain.grams, { solid, plain });
+
+        // A build that comes in while the slicer runs stops it, and the estimate has to be asked for again.
+        const cube = { "model.py": model("pass").replace("Box(10, 10, 10)", "Box(100, 100, 100)") };
+        const estimating = pool.estimate("ok", cube, {}, DEFAULT_PROFILE, makeProfile("bambu-a1", "pla", { quality: "fine" }), 1);
+        while (pool["workers"].get("ok")?.["estimating"] === null) await new Promise((r) => setTimeout(r, 5));
+        const asked = performance.now();
+        const next = await pool.build("ok", box, {}, DEFAULT_PROFILE);
+        const waited = performance.now() - asked;
+        check(`a build doesn't wait for an estimate (${Math.round(waited)} ms)`, next.ok && waited < 5000 && (await estimating) === null, await estimating);
     }
 
     for (const a of attacks) {

@@ -12,6 +12,10 @@ import {
     describePrintSettings,
     describeProcess,
     describeProfile,
+    formatFilament,
+    formatPrintTime,
+    makeProfile,
+    noEstimate,
     noPresetFor,
     profileKey,
     isPrintedPart,
@@ -22,6 +26,8 @@ import {
     type PartSummary,
     type PrintedPartSummary,
     type PrinterProfile,
+    type PrintEstimate,
+    type PrintSettings,
     type ProjectSummary,
     type TimelineEntry,
 } from "@infill/schemas";
@@ -33,7 +39,16 @@ import type { ExportResult } from "./geometry.ts";
 import { oneLine, otherPerson } from "./names.ts";
 import type { AgentRenderer } from "./renderer.ts";
 import type { User } from "./users.ts";
-import { numbered, UserFacingError, type BuildOutcome, type PrintSettingsOutcome, type ResolvedLink, type SinceLast, type Workspace } from "./workspace.ts";
+import {
+    numbered,
+    UserFacingError,
+    within,
+    type BuildOutcome,
+    type PrintSettingsOutcome,
+    type ResolvedLink,
+    type SinceLast,
+    type Workspace,
+} from "./workspace.ts";
 
 type Content = CallToolResult["content"][number];
 
@@ -50,6 +65,9 @@ type Call = {
     project: (ref: string) => Promise<ProjectSummary>;
     touch: (projectId: string) => void;
 };
+
+/** How long estimate_print waits: under the minute many clients give a tool call. */
+const ESTIMATE_WAIT_MS = 45_000;
 
 /** How much of one call's input, or one piece of its result, is recorded: a script's output can be any size. */
 const MAX_RECORDED_CHARS = 32 * 1024;
@@ -102,6 +120,7 @@ const TOOLS = {
     docs: { title: "Read Infill docs", effect: "reads" },
     get_printer_profile: { title: "Get printer profile", effect: "reads" },
     set_print_settings: { title: "Set print settings", effect: "changes" },
+    estimate_print: { title: "Estimate print time", effect: "reads" },
     export: { title: "Export for printing", effect: "adds" },
     open_in_slicer: { title: "Open in slicer", effect: "adds" },
 } as const satisfies Record<string, { title: string; effect: "reads" | "adds" | "changes" }>;
@@ -618,6 +637,56 @@ export function createMcpServer(ws: Workspace, renderer: AgentRenderer, user: Us
         },
     );
 
+    tool(
+        "estimate_print",
+        "About how long a version (default: latest) takes to print and how much filament it uses, from slicing its plates. With compare, also with other print settings, to choose between them before set_print_settings: nothing is changed or rebuilt. Approximate, and without supports: good for comparing, and the user's slicer has the final numbers. Usually takes a few seconds per plate and setting.",
+        {
+            project: projectArg,
+            version: z.number().int().optional(),
+            plate: z.number().int().min(1).optional().describe("Only this plate (1-based). Default: all of them."),
+            compare: z
+                .array(
+                    z.object({
+                        quality: PrintSettingsSchema.shape.quality.default("standard"),
+                        walls: PrintSettingsSchema.shape.walls,
+                        wall_type: PrintSettingsSchema.shape.wallType,
+                        infill: PrintSettingsSchema.shape.infill,
+                        infill_pattern: PrintSettingsSchema.shape.infillPattern,
+                        brim: PrintSettingsSchema.shape.brim,
+                    }),
+                )
+                .max(4)
+                .optional()
+                .describe(
+                    'Settings to compare with the version\'s own, as in set_print_settings: [{"quality": "strong"}, {"quality": "standard", "walls": 4}].',
+                ),
+        },
+        async ({ project, version, plate, compare = [] }, call) => {
+            const p = await call.project(project);
+            await ws.activity(user, p.id, "estimate_print", plate ? `plate ${plate}` : "");
+            const v = await ws.version(p.id, version);
+            const { printer, material } = v.profile;
+            const all = [
+                v.profile,
+                ...compare.map(({ wall_type: wallType, infill_pattern: infillPattern, ...rest }) =>
+                    makeProfile(printer.id, material.id, { ...rest, wallType, infillPattern }),
+                ),
+            ];
+            const profiles = [...new Map(all.map((x) => [profileKey(x), x])).values()];
+            const plates = plate ? [plate] : v.plates.map((x) => x.index);
+            if (!plates.length) throw new UserFacingError(`v${v.seq} has nothing on a plate to estimate.`);
+            // One deadline for all of it: what isn't there by then goes on, and is saved for the next call.
+            const until = performance.now() + ESTIMATE_WAIT_MS;
+            const rows = await Promise.all(
+                profiles.map(async (x, i) => ({
+                    print: x.print,
+                    plates: await Promise.all(plates.map((n) => within(ws.estimate(v, n, i ? x.print : undefined), Math.max(0, until - performance.now())))),
+                })),
+            );
+            return estimateText(v, plates, rows);
+        },
+    );
+
     // -- output ---------------------------------------------------------------
 
     tool(
@@ -995,6 +1064,46 @@ function presetNote(out: ExportResult & { name: string; version: number; profile
     return now
         ? `${settings} The project is now set to ${now.printer.name} · ${now.material.name} · ${describePrintSettings(now.print)}, which v${out.version} was built before: call build and export again to print with that.`
         : settings;
+}
+
+type EstimateRow = { print: PrintSettings; plates: (PrintEstimate | null | undefined)[] };
+
+/** What a version's plates take to print, with its own settings first and then each it's compared with. */
+function estimateText(v: { seq: number; profile: PrinterProfile }, plates: number[], rows: EstimateRow[]): string {
+    const { printer, material } = v.profile;
+    const total = (row: EstimateRow) => {
+        let [seconds, grams] = [0, 0];
+        for (const e of row.plates) {
+            if (!e || "none" in e) return null;
+            seconds += e.seconds;
+            grams += e.grams;
+        }
+        return { seconds, grams };
+    };
+    const takes = (e: { seconds: number; grams: number }) => `about ${formatPrintTime(e.seconds)}, ${formatFilament(e.grams)}`;
+    const signed = (n: number, format: (n: number) => string) => `${n < 0 ? "−" : "+"}${format(Math.abs(n))}`;
+    const own = total(rows[0]!);
+    const lines = [`v${v.seq}, ${plates.length === 1 ? `plate ${plates[0]}` : `${plates.length} plates in all`}, on the ${printer.name} in ${material.name}:`];
+    rows.forEach((row, i) => {
+        const label = `- ${describePrintSettings(row.print)}${i ? "" : " (as built)"}: `;
+        const t = total(row);
+        if (t) {
+            const more = i && own ? ` (${signed(t.seconds - own.seconds, formatPrintTime)}, ${signed(t.grams - own.grams, formatFilament)})` : "";
+            lines.push(label + takes(t) + more);
+        }
+        if (t && (plates.length === 1 || i)) return;
+        // Per plate: for the version's own settings, and where a plate has no estimate.
+        row.plates.forEach((e, k) => {
+            const what = !e
+                ? "not worked out yet, call this again in a moment"
+                : "none" in e
+                  ? `no estimate. ${oneLine(noEstimate(e, material.name))}`
+                  : takes(e);
+            lines.push(plates.length === 1 ? label + what : `${t || k ? "" : `${label.trimEnd()}\n`}  - plate ${plates[k]}: ${what}`);
+        });
+    });
+    lines.push("Approximate, without supports. The slicer on the user's computer has the final numbers.");
+    return lines.join("\n");
 }
 
 function f(n: number): string {

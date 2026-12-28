@@ -408,6 +408,20 @@ await call("export", { format: "3mf" }, { includes: ["Exported v2", "3 walls", "
 await call("undo_edit", { revision: 2 });
 await call("build", { summary: "Back to standard", render: false }, { includes: ["v3", "prints Standard (0.20 mm Standard)"] });
 
+// Print estimates: with numbers where the worker has a slicer (the x86-64 worker images), else saying it has none.
+const comparison = { version: 3, compare: [{ quality: "strong" }, { walls: 4, infill_pattern: "gyroid" }] };
+const estimated = await call("estimate_print", comparison, {
+    includes: ["v3, plate 1, on the", "- Standard (as built): ", "- Strong: ", "- Standard · 4 walls · Gyroid infill: "],
+});
+const sliced = !estimated.includes("no slicer");
+check(
+    "the estimate has numbers, or says why not",
+    !sliced || /as built\): about \d+ min, [\d.]+ g\n- Strong: about .* g \([+−]\d+ min, \+[\d.]+ g\)/.test(estimated),
+    estimated,
+);
+await call("estimate_print", { plate: 9 }, { error: true });
+await call("estimate_print", { compare: [{ quality: "strong", walls: 0 }] }, { error: true });
+
 // An infill pattern goes into the file too, but not at 100%, where there is none to pick.
 await call(
     "set_print_settings",

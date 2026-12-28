@@ -71,6 +71,7 @@ Results about a project also start with a note of anything you changed since the
 
 | Tool             | What it does                                                                                         |
 | ---------------- | ---------------------------------------------------------------------------------------------------- |
+| `estimate_print` | Estimates print time and filament, and compares print settings by them                               |
 | `export`         | Exports 3MF or STL per plate, or STEP of the assembly, and returns a download link valid for one day |
 | `open_in_slicer` | Returns a link that opens a plate in Bambu Studio                                                    |
 

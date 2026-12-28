@@ -801,6 +801,43 @@ export const ExportReplySchema = z.object({
 });
 export type ExportReply = z.infer<typeof ExportReplySchema>;
 
+/** What a plate takes to print, as a slicer in the worker works it out, or why there is no telling. */
+export const PrintEstimateSchema = z.union([
+    z.object({ seconds: z.number().nonnegative(), grams: z.number().nonnegative() }),
+    z.object({
+        /** No slicer on this server, no preset for the material, over the limits on time and memory, or the slicer refused. */
+        none: z.enum(["unavailable", "material", "complex", "failed"]),
+        /** The slicer's own words, when it refused. */
+        message: z.string().max(200).optional(),
+    }),
+]);
+export type PrintEstimate = z.infer<typeof PrintEstimateSchema>;
+
+/** …/estimates: null while there is none; pending while it's being worked out. */
+export const EstimateReplySchema = z.object({ estimate: PrintEstimateSchema.nullable(), pending: z.boolean() });
+export type EstimateReply = z.infer<typeof EstimateReplySchema>;
+
+/** Rounded to what an estimate can tell: "45 min", "3 h 5 min". */
+export function formatPrintTime(seconds: number): string {
+    const step = seconds < 3600 ? 1 : 5;
+    const minutes = Math.max(1, Math.round(seconds / 60 / step) * step);
+    const h = Math.floor(minutes / 60);
+    const min = minutes % 60;
+    return [h ? `${h} h` : "", min ? `${min} min` : ""].filter(Boolean).join(" ");
+}
+
+export function formatFilament(grams: number): string {
+    return `${grams < 10 ? Math.round(grams * 10) / 10 : Math.round(grams)} g`;
+}
+
+/** Why there is no estimate, in a sentence. */
+export function noEstimate(e: Extract<PrintEstimate, { none: string }>, material: string): string {
+    if (e.none === "unavailable") return "This server has no slicer to estimate with.";
+    if (e.none === "material") return `The slicer has no preset for ${material} on this printer.`;
+    if (e.none === "complex") return "This plate is too complex to estimate here. Your slicer can tell.";
+    return `The slicer couldn't slice this plate${e.message ? `: ${e.message}` : "."}`;
+}
+
 /**
  * The link that opens a downloadable 3MF in Bambu Studio, which fetches it itself (asking first whether to trust a site
  * it doesn't know). macOS registers its own scheme; Windows and Linux take the file as a query.
